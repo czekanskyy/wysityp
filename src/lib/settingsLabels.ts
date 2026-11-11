@@ -168,6 +168,7 @@ export function settingsCopy() {
     filesDraftsHasNotes: (name: string) =>
       m.settings_files_drafts_has_notes({ name }),
     filesDraftsTooWide: m.settings_files_drafts_too_wide(),
+    filesDraftsLink: (path: string) => m.settings_files_drafts_link({ path }),
     filesDraftsUnsaved: m.settings_files_drafts_unsaved(),
     filesDraftsOther: m.settings_files_drafts_other(),
     filesSettings: m.settings_files_settings(),

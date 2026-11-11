@@ -49,6 +49,8 @@
         return copy.filesDraftsHasNotes(problem.name);
       case "tooWide":
         return copy.filesDraftsTooWide;
+      case "link":
+        return copy.filesDraftsLink(problem.path);
       case "unsaved":
         return copy.filesDraftsUnsaved;
       default:

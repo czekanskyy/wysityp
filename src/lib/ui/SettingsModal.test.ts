@@ -1148,6 +1148,10 @@ describe("Pliki i foldery", () => {
         copy.filesDraftsHasNotes("wyklad.typ"),
       ],
       ["drafts-dir-too-wide: C:\\", copy.filesDraftsTooWide],
+      [
+        "drafts-link-refused: C:/d/untitled.assets/x",
+        copy.filesDraftsLink("C:/d/untitled.assets/x"),
+      ],
     ];
     for (const [error, shown] of cases) {
       await openModal({

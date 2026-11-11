@@ -159,6 +159,39 @@ fn first_typ_entry(dir: &Path) -> AppResult<Option<String>> {
     Ok(found.into_iter().next())
 }
 
+/// The first folder link or junction at `path` or anywhere inside it.
+/// A move would read such a link as a file and fail partway.
+fn find_dir_link(path: &Path) -> AppResult<Option<PathBuf>> {
+    let meta = std::fs::symlink_metadata(path).map_err(|err| AppError::io(path, err))?;
+    if is_dir_link(path, &meta.file_type()) {
+        return Ok(Some(path.to_path_buf()));
+    }
+    if !meta.is_dir() {
+        return Ok(None);
+    }
+    for entry in std::fs::read_dir(path).map_err(|err| AppError::io(path, err))? {
+        let entry = entry.map_err(|err| AppError::io(path, err))?;
+        if let Some(link) = find_dir_link(&entry.path())? {
+            return Ok(Some(link));
+        }
+    }
+    Ok(None)
+}
+
+fn is_dir_link(path: &Path, kind: &std::fs::FileType) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileTypeExt;
+        // A junction counts too: it is a directory reparse point.
+        let _ = path;
+        kind.is_symlink_dir()
+    }
+    #[cfg(not(windows))]
+    {
+        kind.is_symlink() && path.is_dir()
+    }
+}
+
 /// Every draft and its assets folder, with the place each one goes. Refuses
 /// the whole plan with `DraftNameTaken` when any name already exists in the
 /// target, compared without regard to case. Nothing is touched.
@@ -179,10 +212,15 @@ pub fn plan(source: &Path, target: &Path) -> AppResult<Vec<MoveItem>> {
         let mut assets_name = stem.to_os_string();
         assets_name.push(".assets");
         let assets = source.join(&assets_name);
-        let is_real_dir = std::fs::symlink_metadata(&assets)
-            .map(|meta| meta.is_dir())
-            .unwrap_or(false);
-        if is_real_dir {
+        let Ok(meta) = std::fs::symlink_metadata(&assets) else {
+            continue;
+        };
+        if let Some(link) = find_dir_link(&assets)? {
+            return Err(AppError::DraftsLinkRefused {
+                path: link.to_string_lossy().to_string(),
+            });
+        }
+        if meta.is_dir() {
             items.push(MoveItem {
                 from: assets,
                 to: target.join(assets_name),
@@ -300,7 +338,38 @@ where
 /// source is removed. Any failure leaves the source whole and the target
 /// gone. An existing target is never touched.
 pub fn move_entry(from: &Path, to: &Path) -> AppResult<()> {
-    move_entry_with(from, to, |from, to| std::fs::rename(from, to))
+    move_entry_with(from, to, rename_no_replace)
+}
+
+/// A rename that fails when `to` already exists, instead of replacing it.
+#[cfg(windows)]
+fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW};
+    use windows::core::PCWSTR;
+    let wide =
+        |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
+    let from_wide = wide(from);
+    let to_wide = wide(to);
+    // No MOVEFILE_REPLACE_EXISTING and no MOVEFILE_COPY_ALLOWED: an existing
+    // target or another drive makes the call fail, and the copy path runs.
+    // SAFETY: both buffers are NUL terminated and outlive the call.
+    unsafe {
+        MoveFileExW(
+            PCWSTR(from_wide.as_ptr()),
+            PCWSTR(to_wide.as_ptr()),
+            MOVE_FILE_FLAGS(0),
+        )
+    }
+    .map_err(|err| std::io::Error::from_raw_os_error(err.code().0 & 0xFFFF))
+}
+
+#[cfg(not(windows))]
+fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(to).is_ok() {
+        return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
+    }
+    std::fs::rename(from, to)
 }
 
 pub fn move_entry_with<R>(from: &Path, to: &Path, rename: R) -> AppResult<()>
@@ -314,8 +383,11 @@ where
     if rename(from, to).is_ok() {
         return Ok(());
     }
-    if let Err(err) = copy_new(from, to, meta.is_dir()) {
-        let _ = remove_tree(to);
+    // Every path this move makes, in order. Cleanup removes only these, so
+    // a file or folder that appeared from elsewhere is never deleted.
+    let mut created = Vec::new();
+    if let Err(err) = copy_new(from, to, meta.is_dir(), &mut created) {
+        remove_created(&created);
         return Err(err);
     }
     if meta.is_dir() {
@@ -324,39 +396,64 @@ where
             restore_missing(to, from).map_err(|_| AppError::DraftsMoveStranded {
                 paths: to.to_string_lossy().to_string(),
             })?;
-            let _ = remove_tree(to);
+            remove_created(&created);
             return Err(err);
         }
     } else if let Err(err) = std::fs::remove_file(from) {
-        let _ = std::fs::remove_file(to);
+        remove_created(&created);
         return Err(AppError::io(from, err));
     }
     Ok(())
 }
 
-fn copy_new(from: &Path, to: &Path, dir: bool) -> AppResult<()> {
+/// Remove what a move made, newest first. A folder that something else
+/// wrote into is not empty, so it stays with what was put there.
+fn remove_created(created: &[(PathBuf, bool)]) {
+    for (path, dir) in created.iter().rev() {
+        let _ = if *dir {
+            std::fs::remove_dir(path)
+        } else {
+            std::fs::remove_file(path)
+        };
+    }
+}
+
+fn copy_new(
+    from: &Path,
+    to: &Path,
+    dir: bool,
+    created: &mut Vec<(PathBuf, bool)>,
+) -> AppResult<()> {
     if !dir {
-        return copy_file_new(from, to);
+        return copy_file_new(from, to, created);
     }
     std::fs::create_dir(to).map_err(|err| AppError::io(to, err))?;
+    created.push((to.to_path_buf(), true));
     for entry in std::fs::read_dir(from).map_err(|err| AppError::io(from, err))? {
         let entry = entry.map_err(|err| AppError::io(from, err))?;
         let kind = entry
             .file_type()
             .map_err(|err| AppError::io(entry.path(), err))?;
-        copy_new(&entry.path(), &to.join(entry.file_name()), kind.is_dir())?;
+        copy_new(
+            &entry.path(),
+            &to.join(entry.file_name()),
+            kind.is_dir(),
+            created,
+        )?;
     }
     Ok(())
 }
 
 /// Copy bytes into a file that must not exist yet, then check the length.
-fn copy_file_new(from: &Path, to: &Path) -> AppResult<()> {
+/// The new file is recorded in `created` as soon as it exists.
+fn copy_file_new(from: &Path, to: &Path, created: &mut Vec<(PathBuf, bool)>) -> AppResult<()> {
     let mut source = std::fs::File::open(from).map_err(|err| AppError::io(from, err))?;
     let mut target = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(to)
         .map_err(|err| AppError::io(to, err))?;
+    created.push((to.to_path_buf(), false));
     let copied = std::io::copy(&mut source, &mut target).map_err(|err| AppError::io(to, err))?;
     target.flush().map_err(|err| AppError::io(to, err))?;
     target.sync_all().map_err(|err| AppError::io(to, err))?;
@@ -403,7 +500,7 @@ fn restore_missing(copy: &Path, dest: &Path) -> AppResult<()> {
         if kind.is_dir() {
             restore_missing(&entry.path(), &target)?;
         } else if std::fs::symlink_metadata(&target).is_err() {
-            copy_file_new(&entry.path(), &target)?;
+            copy_file_new(&entry.path(), &target, &mut Vec::new())?;
         }
     }
     Ok(())
@@ -616,6 +713,92 @@ mod tests {
         let inside = home.join("Szkice");
         std::fs::create_dir_all(&inside).unwrap();
         assert!(check_target_in(&s.source, &inside, None, Some(&home)).is_ok());
+    }
+
+    // covers: spec 0010 AC-34, a folder link in an assets folder is refused up front
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_in_an_assets_folder_refuses_the_change_before_anything_moves() {
+        let s = setup();
+        seed(&s.source);
+        let elsewhere = s.source.parent().unwrap().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("big.bin"), "x").unwrap();
+        let link = s.source.join("untitled.assets").join("linked");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&elsewhere)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let settings_before = std::fs::read(&s.settings).unwrap();
+        let err = change_drafts_dir(&s.settings, &s.source, &s.target, None, &mut move_entry)
+            .unwrap_err();
+        assert!(
+            err.to_string().starts_with("drafts-link-refused: "),
+            "{err}"
+        );
+        assert!(err.to_string().contains("linked"), "{err}");
+        assert!(s.source.join("untitled.typ").is_file());
+        assert!(s.source.join("untitled-2.typ").is_file());
+        assert!(std::fs::read_dir(&s.target).unwrap().next().is_none());
+        assert_eq!(std::fs::read(&s.settings).unwrap(), settings_before);
+        assert!(elsewhere.join("big.bin").is_file());
+        std::fs::remove_dir(&link).unwrap();
+    }
+
+    // covers: spec 0010 AC-34, the rename never replaces a file that is there
+    #[test]
+    fn the_rename_never_replaces_an_existing_file() {
+        let s = setup();
+        let from = s.source.join("a.typ");
+        let to = s.target.join("a.typ");
+        std::fs::write(&from, "draft").unwrap();
+        std::fs::write(&to, "student").unwrap();
+        assert!(rename_no_replace(&from, &to).is_err());
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "student");
+        assert_eq!(std::fs::read_to_string(&from).unwrap(), "draft");
+        // With the place free it is a plain rename.
+        let free = s.target.join("b.typ");
+        rename_no_replace(&from, &free).unwrap();
+        assert_eq!(std::fs::read_to_string(&free).unwrap(), "draft");
+        assert!(!from.exists());
+    }
+
+    // covers: spec 0010 AC-34, a target that appears mid move is never removed
+    #[test]
+    fn a_target_that_appears_during_the_move_is_left_alone() {
+        let s = setup();
+        seed(&s.source);
+        let before = snapshot(&s.source);
+        // Another program writes the target between the check and the copy.
+        let racing_rename = |_: &Path, to: &Path| -> std::io::Result<()> {
+            if to.extension().is_some_and(|ext| ext == "assets") {
+                std::fs::create_dir(to)?;
+                std::fs::write(to.join("theirs.png"), "theirs")?;
+            } else {
+                std::fs::write(to, "theirs")?;
+            }
+            Err(std::io::Error::other("cross device"))
+        };
+        for name in ["untitled.typ", "untitled.assets"] {
+            let from = s.source.join(name);
+            let to = s.target.join(name);
+            assert!(
+                move_entry_with(&from, &to, racing_rename).is_err(),
+                "{name}"
+            );
+        }
+        assert_eq!(snapshot(&s.source), before);
+        assert_eq!(
+            std::fs::read_to_string(s.target.join("untitled.typ")).unwrap(),
+            "theirs"
+        );
+        assert_eq!(
+            std::fs::read_to_string(s.target.join("untitled.assets").join("theirs.png")).unwrap(),
+            "theirs"
+        );
     }
 
     // covers: spec 0010 AC-34, an assets folder name clashes too

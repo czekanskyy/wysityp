@@ -61,6 +61,10 @@ pub enum AppError {
     /// The picked folder is a drive root or the user's home folder itself.
     #[error("drafts-dir-too-wide: {path}")]
     DraftsDirTooWide { path: String },
+    /// A draft's assets folder is, or holds, a folder link or junction.
+    /// Nothing moved.
+    #[error("drafts-link-refused: {path}")]
+    DraftsLinkRefused { path: String },
     #[error("settings are not ready yet")]
     SettingsNotReady,
     /// The page matches this prefix. The words after it are for logs.

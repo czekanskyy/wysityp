@@ -12,6 +12,7 @@ export type DraftsProblem =
   | { kind: "refused" }
   | { kind: "hasNotes"; name: string }
   | { kind: "tooWide" }
+  | { kind: "link"; path: string }
   | { kind: "unsaved" }
   | { kind: "other"; reason: string };
 
@@ -22,6 +23,7 @@ const PREFIXES = {
   refused: "drafts-dir-refused: ",
   hasNotes: "drafts-dir-has-notes: ",
   tooWide: "drafts-dir-too-wide: ",
+  link: "drafts-link-refused: ",
 } as const;
 
 /** Reads the error prefix Rust puts on a refused or failed change. */
@@ -43,6 +45,9 @@ export function draftsProblem(message: string): DraftsProblem {
     return { kind: "hasNotes", name: message.slice(PREFIXES.hasNotes.length) };
   }
   if (message.startsWith(PREFIXES.tooWide)) return { kind: "tooWide" };
+  if (message.startsWith(PREFIXES.link)) {
+    return { kind: "link", path: message.slice(PREFIXES.link.length) };
+  }
   if (message === DRAFTS_UNSAVED) return { kind: "unsaved" };
   return { kind: "other", reason: message };
 }
