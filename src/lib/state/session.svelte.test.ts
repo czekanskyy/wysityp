@@ -1,0 +1,804 @@
+// @vitest-environment jsdom
+import { flushSync } from "svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Settings } from "../../bindings";
+import type { StartupAppearance } from "../appearance";
+import { initLocale } from "../locale";
+
+const hoisted = vi.hoisted(() => ({
+  api: {
+    listTemplates: vi.fn(),
+    listGlobalRecents: vi.fn(),
+    restoreSession: vi.fn(),
+    saveSession: vi.fn(),
+    setTheme: vi.fn(),
+    setLocale: vi.fn(),
+    setPageColor: vi.fn(),
+    setFonts: vi.fn(),
+    setSetting: vi.fn(),
+    setKeys: vi.fn(),
+    chooseDraftsDir: vi.fn(),
+    holdClose: vi.fn(),
+  },
+  close: {
+    handler: null as null | ((event: { preventDefault(): void }) => unknown),
+    destroy: vi.fn(),
+  },
+}));
+
+vi.mock("../api", () => ({ api: hoisted.api }));
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "1.2.3" }));
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    onCloseRequested: async (
+      handler: (event: { preventDefault(): void }) => unknown,
+    ) => {
+      hoisted.close.handler = handler;
+      return () => undefined;
+    },
+    destroy: hoisted.close.destroy,
+  }),
+}));
+
+import { Session } from "./session.svelte";
+
+const api = hoisted.api;
+
+function settings(over: Partial<Settings> = {}): Settings {
+  return {
+    locale: "pl",
+    theme: "system",
+    page_color: "beige",
+    page_follow: false,
+    accent: "blue",
+    ui_size: "m",
+    source_font: "JetBrains Mono",
+    render_font: "Inter",
+    source_size: 13,
+    ligatures: false,
+    render_size: 17,
+    line_height: 1.65,
+    align: "left",
+    view: "split",
+    line_numbers: true,
+    wrap: true,
+    autopair: true,
+    list_continue: true,
+    autosave: true,
+    autosave_delay: 1,
+    restore_tabs: true,
+    pdf_paper: "A4",
+    pdf_margin: 2.5,
+    pdf_numbers: true,
+    pdf_open: false,
+    packages_online: true,
+    drafts_dir: "",
+    drafts_dir_in_use: "C:\\Data\\drafts",
+    keys: {},
+    preview_tabs: true,
+    confirm_delete: true,
+    spellcheck: false,
+    toolbar: "compact",
+    status_bar: true,
+    ui_style: "fixed",
+    top_autohide: false,
+    sb_autohide: false,
+    status_autohide: false,
+    vtb_autohide: true,
+    typst_version: "0.15.1",
+    ...over,
+  };
+}
+
+function startupFor(saved: Settings): StartupAppearance {
+  return {
+    theme: saved.theme as StartupAppearance["theme"],
+    pageColor: saved.page_color as StartupAppearance["pageColor"],
+    pageFollow: saved.page_follow,
+    accent: saved.accent as StartupAppearance["accent"],
+    uiSize: saved.ui_size as StartupAppearance["uiSize"],
+    restoreTabs: saved.restore_tabs,
+    sourceFont: saved.source_font,
+    renderFont: saved.render_font,
+    settings: saved,
+    error: "",
+  };
+}
+
+/** A stand in for Windows dark mode that the test can flip. */
+function fakeSystemTheme(initialDark: boolean) {
+  let dark = initialDark;
+  const listeners = new Set<() => void>();
+  const query = {
+    get matches() {
+      return dark;
+    },
+    media: "(prefers-color-scheme: dark)",
+    addEventListener: (_: string, listener: () => void) =>
+      listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) =>
+      listeners.delete(listener),
+  };
+  window.matchMedia = (() => query) as unknown as typeof window.matchMedia;
+  return {
+    set(next: boolean) {
+      dark = next;
+      for (const listener of [...listeners]) listener();
+      flushSync();
+    },
+    listeners,
+  };
+}
+
+let stop: (() => void) | undefined;
+
+async function start(saved: Settings = settings()) {
+  // main.ts does this before the page mounts. It also registers the
+  // custom strategy that lets applyLocale switch messages in memory.
+  initLocale(saved.locale);
+  let session!: Session;
+  stop = $effect.root(() => {
+    session = new Session(startupFor(saved));
+  });
+  flushSync();
+  await settle();
+  return session;
+}
+
+async function settle() {
+  for (let round = 0; round < 3; round += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+  }
+}
+
+function chord(init: KeyboardEventInit): KeyboardEvent {
+  return new KeyboardEvent("keydown", {
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+}
+
+const CTRL_COMMA = { key: ",", code: "Comma", ctrlKey: true };
+
+beforeEach(() => {
+  for (const fn of Object.values(api)) fn.mockReset();
+  api.listTemplates.mockResolvedValue({
+    shipped: [],
+    yours: [],
+    folder_ready: true,
+  });
+  api.listGlobalRecents.mockResolvedValue([]);
+  api.restoreSession.mockResolvedValue({ files: [], active: "" });
+  api.saveSession.mockResolvedValue(null);
+  api.holdClose.mockResolvedValue(undefined);
+  hoisted.close.handler = null;
+  hoisted.close.destroy.mockReset();
+  fakeSystemTheme(false);
+  delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.accent;
+  delete document.documentElement.dataset.uiSize;
+});
+
+afterEach(() => {
+  stop?.();
+  stop = undefined;
+  document.body.innerHTML = "";
+  vi.useRealTimers();
+});
+
+describe("restore_tabs", () => {
+  // covers: AC-15
+  it("opens the stored tabs when restore_tabs is on", async () => {
+    api.restoreSession.mockResolvedValue({
+      files: [
+        {
+          path: "C:\\Data\\drafts\\a.typ",
+          text: "= A",
+          fingerprint: { size: 3, modified: 1 },
+          draft: true,
+          template: false,
+        },
+      ],
+      active: "C:\\Data\\drafts\\a.typ",
+    });
+    const session = await start(settings({ restore_tabs: true }));
+    expect(api.restoreSession).toHaveBeenCalledTimes(1);
+    expect(session.tabs).toHaveLength(1);
+  });
+
+  // covers: AC-15
+  it("starts on the welcome page and never reads the stored session when it is off", async () => {
+    const session = await start(settings({ restore_tabs: false }));
+    expect(api.restoreSession).not.toHaveBeenCalled();
+    expect(session.tabs).toHaveLength(0);
+    // Templates and recents still load for the welcome page.
+    expect(api.listTemplates).toHaveBeenCalled();
+    expect(api.listGlobalRecents).toHaveBeenCalled();
+  });
+
+  // covers: AC-15
+  it("does not overwrite the stored session on close while it is off", async () => {
+    await start(settings({ restore_tabs: false }));
+    await hoisted.close.handler?.({ preventDefault: () => undefined });
+    expect(api.saveSession).not.toHaveBeenCalled();
+    expect(hoisted.close.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  // covers: AC-15
+  it("writes the session on close while it is on", async () => {
+    await start(settings({ restore_tabs: true }));
+    await hoisted.close.handler?.({ preventDefault: () => undefined });
+    expect(api.saveSession).toHaveBeenCalledTimes(1);
+    expect(hoisted.close.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  // covers: AC-15
+  it("starts writing the session again once it is turned back on", async () => {
+    const session = await start(settings({ restore_tabs: false }));
+    api.setSetting.mockResolvedValue(settings({ restore_tabs: true }));
+    await session.setSetting({ key: "restore_tabs", value: true });
+    expect(session.restoreTabs).toBe(true);
+    await hoisted.close.handler?.({ preventDefault: () => undefined });
+    expect(api.saveSession).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the view setting", () => {
+  // covers: AC-18
+  it("starts in the saved view, mapping page to the rendered view", async () => {
+    for (const [saved, shown] of [
+      ["source", "source"],
+      ["split", "split"],
+      ["page", "rendered"],
+    ] as const) {
+      const session = await start(settings({ view: saved }));
+      expect(session.viewMode, saved).toBe(shown);
+      stop?.();
+    }
+  });
+
+  // covers: AC-18
+  it("starts in split when the view is missing or unknown", async () => {
+    const session = await start(settings({ view: "wide" }));
+    expect(session.viewMode).toBe("split");
+  });
+
+  // covers: AC-18
+  it("saves and shows a view chosen in settings at once", async () => {
+    const session = await start(settings({ view: "split" }));
+    api.setSetting.mockResolvedValue(settings({ view: "page" }));
+    await session.setStartView("rendered");
+    expect(api.setSetting).toHaveBeenCalledWith({
+      key: "view",
+      value: "page",
+    });
+    expect(session.viewMode).toBe("rendered");
+    expect(session.settingsView.startView).toBe("rendered");
+  });
+
+  // covers: AC-18
+  it("keeps a toolbar or shortcut switch for the session and does not write it", async () => {
+    const session = await start(settings({ view: "split" }));
+    session.setView("source");
+    await settle();
+    expect(session.viewMode).toBe("source");
+    expect(api.setSetting).not.toHaveBeenCalled();
+    // The saved choice, shown in settings, is still split.
+    expect(session.settingsView.startView).toBe("split");
+  });
+
+  // covers: AC-8, AC-18
+  it("does not switch the view when the write is refused", async () => {
+    const session = await start(settings({ view: "split" }));
+    api.setSetting.mockRejectedValue(new Error("refused"));
+    await session.setStartView("source");
+    expect(session.viewMode).toBe("split");
+    expect(session.settingsView.startView).toBe("split");
+  });
+});
+
+describe("theme, accent, and UI size on html", () => {
+  // covers: AC-11
+  it("leaves data-theme off html for system and sets it for light and dark", async () => {
+    const session = await start();
+    const root = document.documentElement;
+    session.applySettings(settings({ theme: "dark" }));
+    expect(root.dataset.theme).toBe("dark");
+    session.applySettings(settings({ theme: "light" }));
+    expect(root.dataset.theme).toBe("light");
+    session.applySettings(settings({ theme: "system" }));
+    expect("theme" in root.dataset).toBe(false);
+    expect(root.hasAttribute("data-theme")).toBe(false);
+  });
+
+  // covers: AC-11
+  it("reads an unknown theme word as system", async () => {
+    const session = await start();
+    session.applySettings(settings({ theme: "dark" }));
+    session.applySettings(settings({ theme: "sepia" }));
+    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+    expect(session.theme).toBe("system");
+  });
+
+  // covers: AC-12
+  it("leaves data-accent off html for blue and sets it for the others", async () => {
+    const session = await start();
+    const root = document.documentElement;
+    for (const accent of ["teal", "violet", "amber", "green"]) {
+      session.applySettings(settings({ accent }));
+      expect(root.dataset.accent).toBe(accent);
+    }
+    session.applySettings(settings({ accent: "blue" }));
+    expect(root.hasAttribute("data-accent")).toBe(false);
+  });
+
+  // covers: AC-13
+  it("leaves data-ui-size off html for medium and sets it for small and large", async () => {
+    const session = await start();
+    const root = document.documentElement;
+    session.applySettings(settings({ ui_size: "l" }));
+    expect(root.dataset.uiSize).toBe("l");
+    session.applySettings(settings({ ui_size: "s" }));
+    expect(root.dataset.uiSize).toBe("s");
+    session.applySettings(settings({ ui_size: "m" }));
+    expect(root.hasAttribute("data-ui-size")).toBe(false);
+  });
+
+  // covers: AC-10
+  it("switches the language at once and shows the saved settings", async () => {
+    const session = await start();
+    api.setLocale.mockResolvedValue(settings({ locale: "en", theme: "dark" }));
+    await session.changeLocale("en");
+    expect(session.locale).toBe("en");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(session.settingsCopy.general).toBe("General");
+    api.setLocale.mockResolvedValue(settings({ locale: "pl" }));
+    await session.changeLocale("pl");
+    expect(session.settingsCopy.general).toBe("Ogólne");
+  });
+});
+
+describe("page_follow", () => {
+  // covers: AC-14
+  it("shows the stored page colour while page_follow is off", async () => {
+    const session = await start(settings({ page_color: "beige" }));
+    expect(session.pageColor).toBe("beige");
+    expect(session.settingsView.shownPage).toBe("beige");
+  });
+
+  // covers: AC-14
+  it("shows white on a light theme and graphite on a dark one, keeping page_color", async () => {
+    const session = await start(
+      settings({ page_follow: true, theme: "light", page_color: "oled" }),
+    );
+    expect(session.pageColor).toBe("white");
+    session.applySettings(
+      settings({ page_follow: true, theme: "dark", page_color: "oled" }),
+    );
+    expect(session.pageColor).toBe("graphite");
+    expect(session.settingsView.pageColor).toBe("oled");
+    expect(session.settingsView.shownPage).toBe("graphite");
+  });
+
+  // covers: AC-14
+  it("follows a Windows switch live when the theme is system", async () => {
+    const system = fakeSystemTheme(false);
+    const session = await start(
+      settings({ page_follow: true, theme: "system", page_color: "beige" }),
+    );
+    expect(session.pageColor).toBe("white");
+    system.set(true);
+    expect(session.pageColor).toBe("graphite");
+    expect(session.settingsView.systemDark).toBe(true);
+    system.set(false);
+    expect(session.pageColor).toBe("white");
+  });
+
+  // covers: AC-14
+  it("ignores Windows when the theme is forced, and when page_follow is off", async () => {
+    const system = fakeSystemTheme(false);
+    const forced = await start(
+      settings({ page_follow: true, theme: "light", page_color: "beige" }),
+    );
+    system.set(true);
+    expect(forced.pageColor).toBe("white");
+    stop?.();
+
+    const manual = await start(
+      settings({ page_follow: false, theme: "system", page_color: "beige" }),
+    );
+    system.set(false);
+    system.set(true);
+    expect(manual.pageColor).toBe("beige");
+  });
+
+  // covers: AC-14
+  it("stops listening to Windows when the session ends", async () => {
+    const system = fakeSystemTheme(false);
+    await start();
+    expect(system.listeners.size).toBe(1);
+    stop?.();
+    stop = undefined;
+    expect(system.listeners.size).toBe(0);
+  });
+});
+
+describe("opening and closing settings", () => {
+  // covers: AC-1
+  it("opens and closes from the settings action, as the Ctrl+Comma chord toggles it", async () => {
+    const session = await start();
+    const open = chord(CTRL_COMMA);
+    session.onWindowKey(open);
+    expect(open.defaultPrevented).toBe(true);
+    expect(session.settingsOpen).toBe(true);
+    const close = chord(CTRL_COMMA);
+    session.onWindowKey(close);
+    expect(close.defaultPrevented).toBe(true);
+    expect(session.settingsOpen).toBe(false);
+  });
+
+  // covers: AC-1
+  it("opens from the palette entry named Ustawienia", async () => {
+    const session = await start();
+    session.palette = "commands";
+    const entry = session.commands.find((command) => command.id === "settings");
+    expect(entry?.label).toBe("Ustawienia");
+    session.perform("settings");
+    expect(session.settingsOpen).toBe(true);
+    expect(session.palette).toBe("closed");
+  });
+
+  // covers: AC-1
+  it("has no appearance action any more", async () => {
+    const session = await start();
+    expect(
+      session.commands.some((command) => command.id === "appearance"),
+    ).toBe(false);
+    expect(session.perform("appearance")).toBe(false);
+    expect(session.settingsOpen).toBe(false);
+  });
+
+  // covers: AC-1
+  it("remembers the focused element and forgets the page body as an opener", async () => {
+    const session = await start();
+    const button = document.createElement("button");
+    document.body.append(button);
+    button.focus();
+    session.openSettings();
+    expect(session.settingsTrigger).toBe(button);
+    session.closeSettings();
+    button.blur();
+    session.openSettings();
+    expect(session.settingsTrigger).toBeNull();
+  });
+
+  // covers: AC-1
+  it("closes the palette and the shortcut sheet when it opens, and clears an old error", async () => {
+    const session = await start();
+    session.palette = "notes";
+    session.shortcutsOpen = true;
+    session.settingsError = "old";
+    session.openSettings();
+    expect(session.palette).toBe("closed");
+    expect(session.shortcutsOpen).toBe(false);
+    expect(session.settingsError).toBe("");
+  });
+
+  // covers: AC-1, AC-4
+  it("lets only its own chord through while the modal is open", async () => {
+    const session = await start();
+    session.openSettings();
+    const save = chord({ key: "s", code: "KeyS", ctrlKey: true });
+    session.onWindowKey(save);
+    // The modal owns the keyboard: the window did not run Save.
+    expect(save.defaultPrevented).toBe(false);
+    const newNote = chord({ key: "n", code: "KeyN", ctrlKey: true });
+    session.onWindowKey(newNote);
+    expect(newNote.defaultPrevented).toBe(false);
+    expect(session.settingsOpen).toBe(true);
+  });
+
+  // covers: AC-24
+  it("leaves every key to the recorder while a shortcut is recorded", async () => {
+    const session = await start();
+    session.openSettings();
+    session.recordingKeys = true;
+    const toggle = chord(CTRL_COMMA);
+    session.onWindowKey(toggle);
+    expect(toggle.defaultPrevented).toBe(false);
+    expect(session.settingsOpen).toBe(true);
+    session.recordingKeys = false;
+    session.onWindowKey(chord(CTRL_COMMA));
+    expect(session.settingsOpen).toBe(false);
+  });
+
+  // covers: AC-1
+  it("opens over the palette with the same chord", async () => {
+    const session = await start();
+    session.openPalette("commands");
+    session.onWindowKey(chord(CTRL_COMMA));
+    expect(session.settingsOpen).toBe(true);
+    expect(session.palette).toBe("closed");
+  });
+
+  // covers: AC-38
+  it("steps aside for the shortcut sheet from the About button", async () => {
+    const session = await start();
+    session.openSettings();
+    session.showShortcutsFromSettings();
+    expect(session.settingsOpen).toBe(false);
+    expect(session.shortcutsOpen).toBe(true);
+  });
+
+  // covers: AC-38
+  it("reads the app version from Tauri", async () => {
+    const session = await start();
+    await expect(session.appVersion()).resolves.toBe("1.2.3");
+  });
+});
+
+describe("writing a setting", () => {
+  // covers: AC-6
+  it("shows what Rust returned, not what the control asked for", async () => {
+    const session = await start();
+    api.setSetting.mockResolvedValue(settings({ accent: "teal" }));
+    await session.setSetting({ key: "accent", value: "violet" });
+    expect(session.accent).toBe("teal");
+    expect(document.documentElement.dataset.accent).toBe("teal");
+  });
+
+  // covers: AC-8
+  it("keeps the saved value and shows the reason in the open modal on a refusal", async () => {
+    const session = await start();
+    session.openSettings();
+    api.setSetting.mockRejectedValue(new Error("BadSetting: line_height"));
+    await session.setSetting({ key: "line_height", value: 1.33 });
+    expect(session.settingsView.prefs.lineHeight).toBe(1.65);
+    expect(session.settingsError).toContain("line_height");
+    expect(session.status).toBe("");
+  });
+
+  // covers: AC-8
+  it("puts the reason on the status line when the modal is closed", async () => {
+    const session = await start();
+    api.setSetting.mockRejectedValue(new Error("disk full"));
+    await session.setSetting({ key: "wrap", value: false });
+    expect(session.settingsError).toBe("");
+    expect(session.status).toContain("disk full");
+  });
+
+  // covers: AC-8
+  it("clears an old error after the next good write", async () => {
+    const session = await start();
+    session.openSettings();
+    api.setSetting.mockRejectedValueOnce(new Error("refused"));
+    await session.setSetting({ key: "wrap", value: false });
+    expect(session.settingsError).not.toBe("");
+    api.setSetting.mockResolvedValue(settings({ wrap: false }));
+    await session.setSetting({ key: "wrap", value: false });
+    expect(session.settingsError).toBe("");
+    expect(session.settingsView.prefs.wrap).toBe(false);
+  });
+
+  // covers: AC-8
+  it("shows a refused theme, page colour, font, and key write the same way", async () => {
+    const session = await start();
+    session.openSettings();
+    api.setTheme.mockRejectedValue(new Error("theme refused"));
+    await session.setTheme("dark");
+    expect(session.settingsError).toContain("theme refused");
+    api.setPageColor.mockRejectedValue(new Error("page refused"));
+    await session.setPageColor("oled");
+    expect(session.settingsError).toContain("page refused");
+    api.setFonts.mockRejectedValue(new Error("font refused"));
+    await session.setFonts("Nope", "Inter");
+    expect(session.settingsError).toContain("font refused");
+    api.setKeys.mockRejectedValue(new Error("BadShortcut: save"));
+    await session.setKeys({ save: "S" });
+    expect(session.settingsError).toContain("BadShortcut");
+    expect(session.theme).toBe("system");
+    expect(session.sourceFont).toBe("JetBrains Mono");
+  });
+
+  // covers: AC-6
+  it("serialises quick changes so they land in the order they were made", async () => {
+    const session = await start();
+    const order: string[] = [];
+    api.setSetting.mockImplementation(async (change: { key: string }) => {
+      order.push(`start:${change.key}`);
+      await new Promise((resolve) =>
+        setTimeout(resolve, change.key === "wrap" ? 20 : 0),
+      );
+      order.push(`end:${change.key}`);
+      return settings();
+    });
+    await Promise.all([
+      session.setSetting({ key: "wrap", value: false }),
+      session.setSetting({ key: "autopair", value: false }),
+    ]);
+    expect(order).toEqual([
+      "start:wrap",
+      "end:wrap",
+      "start:autopair",
+      "end:autopair",
+    ]);
+  });
+});
+
+describe("shortcut overrides", () => {
+  // covers: AC-25
+  it("takes effect at once for the window, the sheet, and the palette", async () => {
+    const session = await start();
+    expect(session.shortcutFor("show-shortcuts")).toEqual(["Ctrl", "/"]);
+    api.setKeys.mockResolvedValue(
+      settings({ keys: { "show-shortcuts": "Ctrl+Alt+J" } }),
+    );
+    await session.setKeys({ "show-shortcuts": "Ctrl+Alt+J" });
+    expect(session.shortcutFor("show-shortcuts")).toEqual(["Ctrl", "Alt", "J"]);
+
+    const old = chord({ key: "/", code: "Slash", ctrlKey: true });
+    session.onWindowKey(old);
+    expect(old.defaultPrevented).toBe(false);
+    expect(session.shortcutsOpen).toBe(false);
+
+    const fresh = chord({
+      key: "j",
+      code: "KeyJ",
+      ctrlKey: true,
+      altKey: true,
+    });
+    session.onWindowKey(fresh);
+    expect(fresh.defaultPrevented).toBe(true);
+    expect(session.shortcutsOpen).toBe(true);
+
+    const row = session.shortcutEntries.find(
+      (entry) => entry.id === "show-shortcuts",
+    );
+    expect(JSON.stringify(row)).toContain("J");
+  });
+
+  // covers: AC-26
+  it("ignores a bad entry on its own and applies the good one", async () => {
+    const session = await start(
+      settings({ keys: { save: "S", "toggle-sidebar": "Ctrl+Alt+J" } }),
+    );
+    expect(session.shortcutFor("save")).toEqual(["Ctrl", "S"]);
+    expect(session.shortcutFor("toggle-sidebar")).toEqual(["Ctrl", "Alt", "J"]);
+  });
+
+  // covers: AC-25
+  it("a removed shortcut stops running its action", async () => {
+    const session = await start(settings({ keys: { settings: "" } }));
+    const event = chord(CTRL_COMMA);
+    session.onWindowKey(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(session.settingsOpen).toBe(false);
+    expect(session.shortcutFor("settings")).toEqual([]);
+  });
+
+  // covers: AC-27
+  it("starts with Settings on Ctrl+Comma", async () => {
+    const session = await start();
+    expect(session.shortcutFor("settings")).toEqual(["Ctrl", ","]);
+  });
+});
+
+describe("what the modal is shown", () => {
+  // covers: AC-6
+  it("reads every resolved value from the saved settings", async () => {
+    const session = await start(
+      settings({
+        autosave: false,
+        autosave_delay: 5,
+        packages_online: false,
+        pdf_paper: "Letter",
+        pdf_margin: 3.5,
+        pdf_numbers: false,
+        pdf_open: true,
+        drafts_dir_in_use: "D:\\Notes",
+        typst_version: "0.15.9",
+        restore_tabs: false,
+        view: "source",
+      }),
+    );
+    const view = session.settingsView;
+    expect(view).toMatchObject({
+      autosave: false,
+      autosaveDelay: 5,
+      packagesOnline: false,
+      pdf: { paper: "Letter", marginCm: 3.5, numbers: false, open: true },
+      draftsDir: "D:\\Notes",
+      typstVersion: "0.15.9",
+      restoreTabs: false,
+      startView: "source",
+    });
+  });
+
+  // covers: AC-5
+  it("draws the preview from the same saved values", async () => {
+    const session = await start(
+      settings({
+        source_size: 18,
+        ligatures: true,
+        line_numbers: false,
+        render_size: 21,
+        line_height: 1.9,
+        align: "justify",
+        source_font: "Fira Code",
+        render_font: "Georgia",
+      }),
+    );
+    expect(session.previewLook).toEqual({
+      sourceFont: "Fira Code",
+      sourceSize: 18,
+      ligatures: true,
+      lineNumbers: false,
+      renderFont: "Georgia",
+      renderSize: 21,
+      lineHeight: 1.9,
+      align: "justify",
+    });
+    api.setSetting.mockResolvedValue(settings({ line_height: 1.95 }));
+    await session.setSetting({ key: "line_height", value: 1.95 });
+    expect(session.previewLook.lineHeight).toBe(1.95);
+  });
+
+  // covers: AC-7
+  it("opens on the defaults when the settings could not be read", async () => {
+    let session!: Session;
+    stop = $effect.root(() => {
+      session = new Session({
+        ...startupFor(settings()),
+        theme: "system",
+        pageColor: "white",
+        settings: null,
+        error: "settings.json is broken",
+      });
+    });
+    flushSync();
+    await settle();
+    expect(session.settingsView).toMatchObject({
+      autosave: true,
+      autosaveDelay: 1,
+      packagesOnline: true,
+      startView: "split",
+      pdf: { paper: "A4", marginCm: 2.5, numbers: true, open: false },
+    });
+    expect(session.status).toContain("settings.json is broken");
+  });
+});
+
+describe("changing the drafts folder", () => {
+  // covers: AC-33
+  it("returns null and changes nothing when the picker is cancelled", async () => {
+    const session = await start();
+    api.chooseDraftsDir.mockResolvedValue(null);
+    await expect(session.changeDraftsDir()).resolves.toBeNull();
+    expect(session.settingsView.draftsDir).toBe("C:\\Data\\drafts");
+  });
+
+  // covers: AC-33
+  it("shows the new folder and says how many drafts moved", async () => {
+    const session = await start();
+    api.chooseDraftsDir.mockResolvedValue({
+      settings: settings({ drafts_dir_in_use: "D:\\New" }),
+      moved: [
+        { from: "C:\\Data\\drafts\\a.typ", to: "D:\\New\\a.typ" },
+        { from: "C:\\Data\\drafts\\b.typ", to: "D:\\New\\b.typ" },
+      ],
+    });
+    await expect(session.changeDraftsDir()).resolves.toBe(2);
+    expect(session.settingsView.draftsDir).toBe("D:\\New");
+  });
+
+  // covers: AC-34
+  it("passes Rust's refusal on and keeps the old folder", async () => {
+    const session = await start();
+    api.chooseDraftsDir.mockRejectedValue(new Error("DraftNameTaken: a.typ"));
+    await expect(session.changeDraftsDir()).rejects.toThrow("DraftNameTaken");
+    expect(session.settingsView.draftsDir).toBe("C:\\Data\\drafts");
+  });
+});
