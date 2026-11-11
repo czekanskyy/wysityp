@@ -478,6 +478,43 @@ describe("accessibility of every control", () => {
   });
 
   // covers: AC-4
+  it("keeps the preview boxes out of the Tab order", async () => {
+    await openModal();
+    await goTo("Wygląd");
+    const aside = document.querySelector<HTMLElement>(".st-pv");
+    const source = document.querySelector<HTMLElement>(".st-pv pre.src-prev");
+    expect(aside?.tabIndex).toBe(-1);
+    expect(source?.tabIndex).toBe(-1);
+  });
+
+  // covers: AC-1, AC-4
+  it("shows no focus ring on the section after a mouse open, until a key is pressed", async () => {
+    const props = makeProps();
+    mounted = render(SettingsModal, props);
+    await settle();
+    const dialog = document.querySelector("dialog") as HTMLDialogElement;
+    window.dispatchEvent(new Event("pointerdown"));
+    props.open = true;
+    await settle();
+    expect(dialog.classList.contains("quiet")).toBe(true);
+    key(dialog, "ArrowDown");
+    await settle();
+    expect(dialog.classList.contains("quiet")).toBe(false);
+  });
+
+  // covers: AC-1, AC-4
+  it("keeps the focus ring when the keyboard opened it", async () => {
+    const props = makeProps();
+    mounted = render(SettingsModal, props);
+    await settle();
+    const dialog = document.querySelector("dialog") as HTMLDialogElement;
+    key(window, ",", { ctrlKey: true });
+    props.open = true;
+    await settle();
+    expect(dialog.classList.contains("quiet")).toBe(false);
+  });
+
+  // covers: AC-4
   it("uses real buttons for switches and describes them with their hint", async () => {
     await openModal();
     for (const name of ["Ogólne", "Wygląd", "Edytor źródła", "Eksport PDF"]) {
@@ -728,10 +765,57 @@ describe("Edytor źródła", () => {
       key: "source_size",
       value: 14,
     });
+    // Rust answers with the saved value before the next click.
+    props.view.prefs = { ...props.view.prefs, sourceSize: 14 };
+    await settle();
     less?.click();
     expect(props.onSetting).toHaveBeenLastCalledWith({
       key: "source_size",
-      value: 12,
+      value: 13,
+    });
+  });
+
+  // covers: AC-16
+  it("counts two quick clicks as two steps before the saved value comes back", async () => {
+    const { props } = await openModal();
+    await goTo("Edytor źródła");
+    const group = byName('[role="group"]', copy.sourceSizeLabel);
+    const more = group.querySelectorAll("button")[1];
+    more?.click();
+    more?.click();
+    expect(props.onSetting).toHaveBeenNthCalledWith(1, {
+      key: "source_size",
+      value: 14,
+    });
+    expect(props.onSetting).toHaveBeenNthCalledWith(2, {
+      key: "source_size",
+      value: 15,
+    });
+    // Once the saved value arrives, the next click builds on it.
+    props.view.prefs = { ...props.view.prefs, sourceSize: 15 };
+    await settle();
+    more?.click();
+    expect(props.onSetting).toHaveBeenLastCalledWith({
+      key: "source_size",
+      value: 16,
+    });
+  });
+
+  // covers: AC-16
+  it("drops the pending step when the write fails", async () => {
+    const { props } = await openModal();
+    await goTo("Edytor źródła");
+    const group = byName('[role="group"]', copy.sourceSizeLabel);
+    const more = group.querySelectorAll("button")[1];
+    more?.click();
+    props.error = "Nie udało się zapisać.";
+    await settle();
+    props.error = "";
+    await settle();
+    more?.click();
+    expect(props.onSetting).toHaveBeenLastCalledWith({
+      key: "source_size",
+      value: 14,
     });
   });
 
@@ -900,10 +984,12 @@ describe("Strona", () => {
       key: "line_height",
       value: 1.7,
     });
+    props.view.prefs = { ...props.view.prefs, lineHeight: 1.7 };
+    await settle();
     group()[0]?.click();
     expect(props.onSetting).toHaveBeenLastCalledWith({
       key: "line_height",
-      value: 1.6,
+      value: 1.65,
     });
     props.view.prefs = { ...props.view.prefs, lineHeight: 2 };
     await settle();
@@ -1102,6 +1188,25 @@ describe("Pakiety Typst", () => {
   });
 
   // covers: AC-32
+  it("reads the list again each time the modal opens on this section", async () => {
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(cached);
+    const { props } = await openModal({ onListPackages: list });
+    await goTo("Pakiety Typst");
+    await settle();
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".pk")).toBeNull();
+    props.open = false;
+    await settle();
+    props.open = true;
+    await settle();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(document.querySelectorAll(".pk li")).toHaveLength(2);
+  });
+
+  // covers: AC-32
   it("shows why a clear failed instead of a freed size", async () => {
     await openModal({
       onListPackages: vi.fn(async () => cached),
@@ -1240,6 +1345,19 @@ describe("Pliki i foldery", () => {
     expect(byName("button", copy.filesHide).getAttribute("aria-expanded")).toBe(
       "true",
     );
+  });
+
+  // covers: AC-35
+  it("keeps each path and its button in one row, so a long path wraps in its own box", async () => {
+    await openModal();
+    await goTo("Pliki i foldery");
+    await settle();
+    const rows = document.querySelectorAll(".st-pathrow");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.querySelector("button")).not.toBeNull();
+      expect(row.querySelector("code.st-path, .st-note")).not.toBeNull();
+    }
   });
 
   // covers: AC-36

@@ -121,6 +121,8 @@
       event.stopPropagation();
       if (MODIFIER_KEYS.has(event.key)) return;
       if (event.key === "Escape") {
+        // Cancelling also clears a refusal the recording showed.
+        notice = null;
         stop();
         return;
       }

@@ -98,6 +98,7 @@
 <pre
   class="src-prev"
   aria-hidden="true"
+  tabindex="-1"
   style:font-family={fontFamilyStack("source", look.sourceFont)}
   style:font-size="{look.sourceSize}px"
   style:line-height="1.6"

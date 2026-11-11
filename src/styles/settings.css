@@ -107,6 +107,50 @@ dialog.palette,
 }
 
 /* ---------- Settings modal ---------- */
+/* Thin, quiet scrollbars inside the modal: a rounded thumb that only
+   darkens on hover, no arrows, no track. */
+dialog.settings-modal {
+  --sb-thumb: color-mix(in srgb, var(--color-text) 22%, transparent);
+  --sb-thumb-hover: color-mix(in srgb, var(--color-text) 38%, transparent);
+  --sb-thumb-active: color-mix(in srgb, var(--color-text) 50%, transparent);
+}
+
+dialog.settings-modal ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+dialog.settings-modal ::-webkit-scrollbar-track,
+dialog.settings-modal ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+dialog.settings-modal ::-webkit-scrollbar-thumb {
+  background: var(--sb-thumb) padding-box;
+  border: 3px solid transparent;
+  border-radius: 10px;
+}
+
+dialog.settings-modal ::-webkit-scrollbar-thumb:hover {
+  background-color: var(--sb-thumb-hover);
+  border-width: 2px;
+}
+
+dialog.settings-modal ::-webkit-scrollbar-thumb:active {
+  background-color: var(--sb-thumb-active);
+}
+
+dialog.settings-modal ::-webkit-scrollbar-button {
+  display: none;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  dialog.settings-modal * {
+    scrollbar-color: var(--sb-thumb) transparent;
+    scrollbar-width: thin;
+  }
+}
+
 dialog.settings-modal {
   position: fixed;
   inset: 28px;
@@ -231,6 +275,12 @@ dialog.settings-modal[open]::backdrop {
   cursor: pointer;
 }
 
+/* Reopened by mouse: the section that gets focus shows no ring until a key
+   is pressed (the class is set in SettingsModal.svelte). */
+dialog.settings-modal.quiet .st-nav button:focus-visible {
+  outline: none;
+}
+
 .st-nav button:hover {
   background: var(--color-hover);
 }
@@ -344,9 +394,11 @@ dialog.settings-modal[open]::backdrop {
   color: var(--color-text-muted);
 }
 
+/* The prototype lets the hint keep the browser's 1em paragraph margin at the
+   bottom, so every row with a hint is one line of air taller. */
 .st-set .hint {
   grid-column: 2;
-  margin-top: -4px;
+  margin: -4px 0 1em;
 }
 
 .st-note {
@@ -644,8 +696,10 @@ button.pc[aria-checked="true"] {
   border-left: 1px solid var(--color-border);
 }
 
+/* The prototype's captions are paragraphs, so they keep a 1em margin above
+   and below on top of the 12px gap. */
 .st-pv .cap {
-  margin: 0;
+  margin: 1em 0;
   font-size: 12px;
   line-height: 1.45;
   color: var(--color-text-muted);
@@ -1022,9 +1076,19 @@ button.krec:focus-visible {
 
 /* Pliki i foldery */
 .st-main code.st-path {
+  flex: 1 1 0;
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: 12px;
+}
+
+/* The buttons stay beside the path: a long path wraps inside its own box. */
+.st-main .row2.st-pathrow {
+  flex-wrap: nowrap;
+}
+
+.st-main .row2.st-pathrow > :not(code) {
+  flex: none;
 }
 
 .st-file {

@@ -193,6 +193,19 @@ describe("recording a shortcut", () => {
     expect(props.onRecording).toHaveBeenLastCalledWith(false);
   });
 
+  // covers: AC-23, AC-24
+  it("Esc also clears a refusal the recording showed", async () => {
+    await show();
+    recorder("save").click();
+    press("KeyB", { key: "b" });
+    await settle();
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    press("Escape", { key: "Escape" });
+    await settle();
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(document.querySelector(".st-warn")).toBeNull();
+  });
+
   // covers: AC-23
   it("keeps Esc from reaching the modal while it records", async () => {
     await show();

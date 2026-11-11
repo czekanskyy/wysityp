@@ -98,7 +98,7 @@
 <section class="st-sec" aria-label={copy.files}>
   <div class="st-set">
     <span class="lab">{copy.filesDrafts}</span>
-    <div class="row2">
+    <div class="row2 st-pathrow">
       <code class="st-path">{draftsDir}</code>
       <button
         type="button"
@@ -118,7 +118,7 @@
   {#if done}<p class="st-note" role="status">{done}</p>{/if}
   <div class="st-set">
     <span class="lab">{copy.filesSettings}</span>
-    <div class="row2">
+    <div class="row2 st-pathrow">
       {#if file}
         <code class="st-path">{file.path}</code>
       {:else if !readFailure}

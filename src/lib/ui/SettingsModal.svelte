@@ -20,6 +20,7 @@
     PDF_PAPERS,
     RENDER_SIZE_RANGE,
     SOURCE_SIZE_RANGE,
+    type StepRange,
     atMax,
     atMin,
     formatDecimal,
@@ -137,6 +138,10 @@
   let clearAsk = $state(false);
   let fileShown = $state(false);
   let wasOpen = false;
+  // The last input before the modal opened. When it was not the keyboard,
+  // the section that gets focus shows no ring until a key is pressed.
+  let lastInputKey = true;
+  let quiet = $state(false);
 
   const nav = $derived<NavGroup[]>([
     {
@@ -272,45 +277,47 @@
     if (next !== view.pageColor) onPageColor(next);
   }
 
-  function stepSourceSize(direction: 1 | -1) {
-    const value = stepValue(
-      view.prefs.sourceSize,
-      direction,
-      SOURCE_SIZE_RANGE,
-    );
-    if (value !== view.prefs.sourceSize) {
-      onSetting({ key: "source_size", value });
-    }
+  type StepKey = "source_size" | "render_size" | "line_height" | "pdf_margin";
+
+  // The value each stepper last asked for. Rust answers a moment later, so a
+  // second click before then steps from this value, not from the old one.
+  const requested: Partial<Record<StepKey, number>> = {};
+
+  function shown(): Record<StepKey, number> {
+    return {
+      source_size: view.prefs.sourceSize,
+      render_size: view.prefs.renderSize,
+      line_height: view.prefs.lineHeight,
+      pdf_margin: view.pdf.marginCm,
+    };
   }
 
-  function stepRenderSize(direction: 1 | -1) {
-    const value = stepValue(
-      view.prefs.renderSize,
-      direction,
-      RENDER_SIZE_RANGE,
-    );
-    if (value !== view.prefs.renderSize) {
-      onSetting({ key: "render_size", value });
-    }
+  function stepSetting(key: StepKey, range: StepRange, direction: 1 | -1) {
+    const from = requested[key] ?? shown()[key];
+    const value = stepValue(from, direction, range);
+    if (value === from) return;
+    requested[key] = value;
+    onSetting({ key, value });
   }
 
-  function stepLineHeight(direction: 1 | -1) {
-    const value = stepValue(
-      view.prefs.lineHeight,
-      direction,
-      LINE_HEIGHT_RANGE,
-    );
-    if (value !== view.prefs.lineHeight) {
-      onSetting({ key: "line_height", value });
-    }
-  }
+  const stepSourceSize = (direction: 1 | -1) =>
+    stepSetting("source_size", SOURCE_SIZE_RANGE, direction);
+  const stepRenderSize = (direction: 1 | -1) =>
+    stepSetting("render_size", RENDER_SIZE_RANGE, direction);
+  const stepLineHeight = (direction: 1 | -1) =>
+    stepSetting("line_height", LINE_HEIGHT_RANGE, direction);
+  const stepPdfMargin = (direction: 1 | -1) =>
+    stepSetting("pdf_margin", PDF_MARGIN_RANGE, direction);
 
-  function stepPdfMargin(direction: 1 | -1) {
-    const value = stepValue(view.pdf.marginCm, direction, PDF_MARGIN_RANGE);
-    if (value !== view.pdf.marginCm) {
-      onSetting({ key: "pdf_margin", value });
+  $effect(() => {
+    // Once the saved value is the one asked for, or a write failed, the
+    // shown value is the truth again.
+    const failed = error !== "";
+    const now = shown();
+    for (const key of Object.keys(requested) as StepKey[]) {
+      if (failed || now[key] === requested[key]) delete requested[key];
     }
-  }
+  });
 
   function chooseSection(next: SectionId) {
     section = next;
@@ -356,9 +363,21 @@
   }
 
   $effect(() => {
+    const byKey = () => (lastInputKey = true);
+    const byPointer = () => (lastInputKey = false);
+    window.addEventListener("keydown", byKey, true);
+    window.addEventListener("pointerdown", byPointer, true);
+    return () => {
+      window.removeEventListener("keydown", byKey, true);
+      window.removeEventListener("pointerdown", byPointer, true);
+    };
+  });
+
+  $effect(() => {
     const dialog = dialogEl;
     if (!dialog) return;
     if (open && !wasOpen) {
+      quiet = !lastInputKey;
       if (!dialog.open) dialog.showModal();
       queueMicrotask(focusCurrent);
     } else if (!open && dialog.open) {
@@ -401,7 +420,9 @@
   class="settings-modal"
   aria-label={copy.title}
   bind:this={dialogEl}
+  class:quiet
   oncancel={onCancel}
+  onkeydown={() => (quiet = false)}
   onmousedown={onDialogDown}
   onclick={onDialogClick}
 >
@@ -785,6 +806,7 @@
       {:else if section === "packages"}
         <SettingsPackages
           {copy}
+          active={open}
           locale={view.locale}
           online={view.packagesOnline}
           {error}
@@ -976,7 +998,9 @@
       {/if}
     </div>
 
-    <aside class="st-pv" aria-label={copy.previewCaption}>
+    <!-- The preview only shows. A scrolling box with nothing to press would
+         otherwise be one more empty Tab stop at the end of the cycle. -->
+    <aside class="st-pv" aria-label={copy.previewCaption} tabindex="-1">
       <SettingsPreview {copy} {look} pageColor={view.shownPage} />
     </aside>
   </div>

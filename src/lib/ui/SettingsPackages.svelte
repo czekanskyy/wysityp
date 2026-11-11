@@ -6,6 +6,7 @@
 
   let {
     copy,
+    active,
     locale,
     online,
     error,
@@ -16,6 +17,8 @@
     clear,
   }: {
     copy: SettingsCopy;
+    /** The modal is open. Each opening reads the cache folder again. */
+    active: boolean;
     locale: "pl" | "en";
     online: boolean;
     error: string;
@@ -70,6 +73,10 @@
   }
 
   $effect(() => {
+    // The modal stays mounted while it is closed, so a mount is not enough.
+    if (!active) return;
+    cleared = "";
+    failure = "";
     void load();
   });
 
