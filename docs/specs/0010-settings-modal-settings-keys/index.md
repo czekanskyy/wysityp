@@ -40,7 +40,7 @@ Ogólne and Wygląd
 - **AC-12**: Accent `blue` leaves `data-accent` off `html`. `teal`, `violet`, `amber`, and `green` set `data-accent` and change the accent tokens in light and dark.
 - **AC-13**: UI size `s`, `m`, `l` scales the chrome (sidebar, tab strip, toolbar, status bar, menus, dialogs, the settings modal) by 0.92, 1, and 1.15. Note text in the source and page views keeps its own size. Drag handles (sidebar width, split ratio) still follow the pointer exactly at every size.
 - **AC-14**: With `page_follow` on, the page is white when the resolved theme is light and graphite when it is dark, and it updates live when `system` follows a Windows change. The swatches dim, and `page_color` stays stored as it was. With it off, `page_color` decides, as today.
-- **AC-15**: With `restore_tabs` off, the app starts with no tabs (the welcome page). The stored session stays on disk, so turning it back on restores at the next start.
+- **AC-15**: With `restore_tabs` off, the app starts with no tabs (the welcome page), except that drafts holding text in the drafts folder still open. The stored session is not read and stays on disk, so turning it back on restores at the next start.
 
 Edytor źródła and Strona
 - **AC-16**: Source font, source size (11 to 20 px), and ligatures apply to the source pane at once.
@@ -49,7 +49,7 @@ Edytor źródła and Strona
 - **AC-19**: `line_numbers` shows or hides line numbers in the source pane (source and split views). The rendered view never shows them. `wrap` turns line wrapping on or off in the source pane. The rendered page always wraps.
 - **AC-20**: With `autopair` on, typing `$`, `(`, `[`, or `"` also inserts its closer, and typing the closer over an auto inserted one steps over it. Off, nothing extra is inserted.
 - **AC-21**: With `list_continue` on, Enter at the end of a `- ` or `+ ` item starts a new item with the same marker, Enter on a `N. ` item starts `N+1. `, and Enter on an empty item removes its marker. Off, Enter only breaks the line.
-- **AC-22**: With `autosave` on, a note saves `autosave_delay` seconds (0.5, 1, 2, or 5) after typing stops. Off, there is no timed save, while `Ctrl+S`, the tab close prompt, and the window close flush still work.
+- **AC-22**: With `autosave` on, a note saves `autosave_delay` seconds (0.5, 1, 2, or 5) after typing stops. Off, there is no timed save and no save when the window loses focus, while `Ctrl+S`, the tab close prompt, and the window close flush still work.
 
 Shortcuts
 - **AC-23**: "Skróty klawiszowe" lists every action of `ACTION_SPECS` that has or may have a shortcut, grouped as the palette groups them, with a filter by name or key. Clicking a shortcut records the next combination. `Esc` cancels. `Backspace` or `Delete` removes the shortcut. A changed row shows "domyślnie X" and an undo button. A "Zmienione: N" count and "Przywróć domyślne" appear when anything changed.
@@ -144,7 +144,7 @@ Out of range numbers read as the default. They are not clamped. `ai_*` keys are 
 | `set_locale`, `set_theme`, `set_page_color`, `set_fonts` (existing) | as today | as today | as today |
 | `set_setting` (new) | `change: SettingChange`, a tagged enum with one variant per simple key in the table, typed (`bool`, `f64`, or a string enum) | `Settings` | `BadSetting { key }`, broken JSON |
 | `set_keys` (new) | `keys: Record<string, string>`, the full override map | `Settings` | `BadShortcut { id }`, broken JSON |
-| `choose_drafts_dir` (new) | none (Rust opens the native folder picker) | `{ settings: Settings, moved: { from, to }[] } \| null` when cancelled | `DraftNameTaken { name }`, `DraftsMoveFailed`, broken JSON |
+| `choose_drafts_dir` (new) | none (Rust opens the native folder picker) | `{ settings: Settings, moved: { from, to }[] } \| null` when cancelled | `DraftNameTaken { name }`, `DraftsDirHasNotes { name }`, `DraftsDirTooWide { path }`, `DraftsLinkRefused { path }`, `DraftsMoveFailed`, broken JSON |
 | `read_settings_file` (new) | none | `{ path, text }` | read failure |
 | `list_packages` (new) | none | `{ namespace, name, version, bytes }[]` | read failure |
 | `clear_package_cache` (new) | none | `{ freed_bytes }` | delete failure |
@@ -230,6 +230,11 @@ Actions with no feature (subscript, superscript, symbol, clear formatting) are n
 - Font pickers keep the app's custom font input next to the list.
 - `view-source` is `Ctrl+Alt+K`, `toggle-sidebar` is `Ctrl+Alt+B`, subscript is `Ctrl+=`.
 - UI size scales the chrome, not the editor pane, so CodeMirror measurement stays exact.
+- Only `.typ` files directly in the drafts folder are drafts. Notes in its subfolders are ordinary files the gate does not allow on the drafts rule.
+- `choose_drafts_dir` refuses a folder that already holds a `.typ` file, a drive root, and the home folder, each with its own message. It also refuses an `.assets` folder that is or holds a folder link or junction, before anything moves. The move never replaces an existing file, and a rollback removes only what the move made. The default drafts folder behaves as before.
+- With `restore_tabs` off, drafts that hold text still open at start (`restore_drafts`), because no other place in the app lists the drafts folder. Blank drafts do not open, and the stored session is neither read nor written.
+- With `autosave` off, the save when the window loses focus is skipped too. `Ctrl+S`, the tab close prompt, and the window close flush still save.
+- `split` is the source editor plus the preview pane. The decorated rendered editor shows only in the `page` view.
 
 ### Assumptions
 
