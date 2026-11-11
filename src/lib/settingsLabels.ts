@@ -10,6 +10,7 @@ export function settingsCopy() {
     closeKey: m.settings_close_key(),
     groupApp: m.settings_group_app(),
     groupWriting: m.settings_group_writing(),
+    groupFiles: m.settings_group_files(),
     saveFailed: m.save_failed(),
 
     general: m.settings_general(),
@@ -116,6 +117,23 @@ export function settingsCopy() {
     stepLess: m.settings_step_less(),
     stepMore: m.settings_step_more(),
     px: (value: number) => m.settings_px({ value }),
+    cm: (value: string) => m.settings_cm({ value }),
+
+    pdf: m.settings_pdf(),
+    pdfLead: m.settings_pdf_lead(),
+    pdfPaper: m.settings_pdf_paper(),
+    pdfPaperHint: m.settings_pdf_paper_hint(),
+    pdfPapers: {
+      A4: m.settings_pdf_paper_a4(),
+      A5: m.settings_pdf_paper_a5(),
+      Letter: m.settings_pdf_paper_letter(),
+    },
+    pdfMargin: m.settings_pdf_margin(),
+    pdfNumbers: m.settings_pdf_numbers(),
+    pdfNumbersHint: m.settings_pdf_numbers_hint(),
+    pdfOpen: m.settings_pdf_open(),
+    pdfOpenHint: m.settings_pdf_open_hint(),
+    pdfNote: m.settings_pdf_note(),
     fontOther: m.font_other(),
     fontOtherHint: m.font_other_hint(),
 

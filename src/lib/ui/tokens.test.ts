@@ -63,6 +63,7 @@ const iconIds = [
   "numberedList",
   "warning",
   "palette",
+  "pdf",
   "monitor",
   "type",
   "underline",

@@ -6,6 +6,17 @@ export type StepRange = { min: number; max: number; step: number };
 export const SOURCE_SIZE_RANGE: StepRange = { min: 11, max: 20, step: 1 };
 export const RENDER_SIZE_RANGE: StepRange = { min: 13, max: 24, step: 1 };
 export const LINE_HEIGHT_RANGE: StepRange = { min: 1.3, max: 2, step: 0.05 };
+/** PDF margin in centimetres. */
+export const PDF_MARGIN_RANGE: StepRange = { min: 1, max: 4, step: 0.5 };
+
+/** The paper sizes Rust accepts for `pdf_paper`. */
+export const PDF_PAPERS = ["A4", "A5", "Letter"] as const;
+export type PdfPaper = (typeof PDF_PAPERS)[number];
+
+/** A stored `pdf_paper` value, or A4 for anything else. */
+export function pdfPaper(value: string | undefined): PdfPaper {
+  return PDF_PAPERS.find((paper) => paper === value) ?? "A4";
+}
 
 /**
  * One step up or down from `current`, kept on the grid and inside the range.
@@ -47,8 +58,13 @@ export function formatLineHeight(value: number, locale: "pl" | "en"): string {
   return locale === "pl" ? text.replace(".", ",") : text;
 }
 
-/** Seconds as the reader writes them: `0,5` in Polish, `0.5` in English. */
-export function formatSeconds(value: number, locale: "pl" | "en"): string {
+/** A short decimal as the reader writes it: `0,5` in Polish, `0.5` in English. */
+export function formatDecimal(value: number, locale: "pl" | "en"): string {
   const text = String(value);
   return locale === "pl" ? text.replace(".", ",") : text;
+}
+
+/** Seconds as the reader writes them: `0,5` in Polish, `0.5` in English. */
+export function formatSeconds(value: number, locale: "pl" | "en"): string {
+  return formatDecimal(value, locale);
 }

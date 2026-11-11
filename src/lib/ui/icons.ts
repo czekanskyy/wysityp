@@ -53,6 +53,13 @@ export const icons = {
   ],
   // Eksportuj do PDF
   export: [path("M12 4v11"), path("m7 10 5 5 5-5"), path("M5 20h14")],
+  // Eksport PDF
+  pdf: [
+    path("M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"),
+    path("M14 3v5h5"),
+    path("M12 11v6"),
+    path("m9.5 14.5 2.5 2.5 2.5-2.5"),
+  ],
   // Strona
   page: [
     path("M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"),

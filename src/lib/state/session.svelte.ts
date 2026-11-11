@@ -51,7 +51,7 @@ import {
   writeEditorState,
 } from "../editorTabs";
 import { prefsFromSettings } from "../editorPrefs";
-import { settingFromView, viewFromSetting } from "../editorSettings";
+import { pdfPaper, settingFromView, viewFromSetting } from "../editorSettings";
 import { DEFAULT_RENDER_FONT, DEFAULT_SOURCE_FONT } from "../fonts";
 import { applyLocale, currentLocale, type AppLocale } from "../locale";
 import { settingsCopy } from "../settingsLabels";
@@ -274,6 +274,12 @@ export class Session {
       startView: viewFromSetting(this.settings?.view),
       autosave: this.settings?.autosave ?? true,
       autosaveDelay: this.settings?.autosave_delay ?? 1,
+      pdf: {
+        paper: pdfPaper(this.settings?.pdf_paper),
+        marginCm: this.settings?.pdf_margin ?? 2.5,
+        numbers: this.settings?.pdf_numbers ?? true,
+        open: this.settings?.pdf_open ?? false,
+      },
     };
   }
 

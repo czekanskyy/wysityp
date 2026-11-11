@@ -1,5 +1,6 @@
 import type { Settings } from "../bindings";
 import type { EditorPrefs } from "./editorPrefs";
+import type { PdfPaper } from "./editorSettings";
 import type { NoteView } from "./noteSafety";
 import type { NotePageColor } from "./ui/types";
 
@@ -56,6 +57,13 @@ export type SettingsView = {
   autosave: boolean;
   /** Seconds of quiet before a note is written. */
   autosaveDelay: number;
+  /** PDF page defaults and the open switch, as Rust saved them. */
+  pdf: {
+    paper: PdfPaper;
+    marginCm: number;
+    numbers: boolean;
+    open: boolean;
+  };
 };
 
 /** What the live preview draws with. Missing settings fall back to the defaults. */

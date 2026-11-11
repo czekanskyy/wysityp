@@ -12,10 +12,13 @@
   import type { ActionGroup, LabelKey } from "../actions";
   import {
     LINE_HEIGHT_RANGE,
+    PDF_MARGIN_RANGE,
+    PDF_PAPERS,
     RENDER_SIZE_RANGE,
     SOURCE_SIZE_RANGE,
     atMax,
     atMin,
+    formatDecimal,
     formatLineHeight,
     formatSeconds,
     stepValue,
@@ -31,7 +34,8 @@
   import Stepper from "./Stepper.svelte";
   import type { NotePageColor, SegmentOptions } from "./types";
 
-  type SectionId = "general" | "appearance" | "keys" | "editor" | "page";
+  type SectionId =
+    "general" | "appearance" | "keys" | "editor" | "page" | "pdf";
   type NavGroup = {
     label: string;
     items: { id: SectionId; label: string; icon: IconId }[];
@@ -116,6 +120,10 @@
         { id: "editor", label: copy.editor, icon: "code" },
         { id: "page", label: copy.page, icon: "type" },
       ],
+    },
+    {
+      label: copy.groupFiles,
+      items: [{ id: "pdf", label: copy.pdf, icon: "pdf" }],
     },
   ]);
 
@@ -250,6 +258,13 @@
     );
     if (value !== view.prefs.lineHeight) {
       onSetting({ key: "line_height", value });
+    }
+  }
+
+  function stepPdfMargin(direction: 1 | -1) {
+    const value = stepValue(view.pdf.marginCm, direction, PDF_MARGIN_RANGE);
+    if (value !== view.pdf.marginCm) {
+      onSetting({ key: "pdf_margin", value });
     }
   }
 
@@ -697,6 +712,74 @@
               </select>
             </div>
           </div>
+        </section>
+      {:else if section === "pdf"}
+        <h2>{copy.pdf}</h2>
+        <p class="st-lead">{copy.pdfLead}</p>
+        {#if error}<p class="st-error" role="alert">{error}</p>{/if}
+        <section class="st-sec" aria-label={copy.pdf}>
+          <div class="st-set">
+            <label class="lab" for="st-pdf-paper">{copy.pdfPaper}</label>
+            <div class="row2">
+              <select
+                id="st-pdf-paper"
+                class="st-select"
+                value={view.pdf.paper}
+                aria-describedby="st-pdf-paper-hint"
+                onchange={(event) =>
+                  onSetting({
+                    key: "pdf_paper",
+                    value: event.currentTarget.value,
+                  })}
+              >
+                {#each PDF_PAPERS as paper (paper)}
+                  <option value={paper}>{copy.pdfPapers[paper]}</option>
+                {/each}
+              </select>
+            </div>
+            {@render hint(copy.pdfPaperHint, "st-pdf-paper-hint")}
+          </div>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.pdfMargin}</span>
+            <div class="row2">
+              <Stepper
+                label={copy.pdfMargin}
+                text={copy.cm(formatDecimal(view.pdf.marginCm, view.locale))}
+                lessLabel={copy.stepLess}
+                moreLabel={copy.stepMore}
+                atMin={atMin(view.pdf.marginCm, PDF_MARGIN_RANGE)}
+                atMax={atMax(view.pdf.marginCm, PDF_MARGIN_RANGE)}
+                onstep={stepPdfMargin}
+              />
+            </div>
+          </div>
+          <div class="cd">
+            <div class="r">
+              <div class="t">
+                <b>{copy.pdfNumbers}</b>
+                <small id="st-pdf-numbers-hint">{copy.pdfNumbersHint}</small>
+              </div>
+              {@render switchButton(
+                view.pdf.numbers,
+                copy.pdfNumbers,
+                (next) => onSetting({ key: "pdf_numbers", value: next }),
+                "st-pdf-numbers-hint",
+              )}
+            </div>
+            <div class="r">
+              <div class="t">
+                <b>{copy.pdfOpen}</b>
+                <small id="st-pdf-open-hint">{copy.pdfOpenHint}</small>
+              </div>
+              {@render switchButton(
+                view.pdf.open,
+                copy.pdfOpen,
+                (next) => onSetting({ key: "pdf_open", value: next }),
+                "st-pdf-open-hint",
+              )}
+            </div>
+          </div>
+          <p class="st-note">{copy.pdfNote}</p>
         </section>
       {:else}
         <h2>{copy.page}</h2>
