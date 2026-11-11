@@ -58,6 +58,7 @@ export function actionCopy(): ActionCopy {
     theme_system: m.theme_system(),
     theme_light: m.theme_light(),
     theme_dark: m.theme_dark(),
+    cycle_theme: m.cycle_theme(),
     page_white: m.page_white(),
     page_beige: m.page_beige(),
     page_graphite: m.page_graphite(),

@@ -51,48 +51,64 @@ export type CommandItem = {
   group?: string;
 };
 
-export type SidebarSectionAction = {
+/** A small icon button on a root row, shown on hover or keyboard focus. */
+export type SidebarAction = {
   label: string;
-  disabled?: boolean;
+  icon: IconId;
   onclick: () => void;
+  disabled?: boolean;
 };
 
-export type SidebarLanguage = {
-  label: string;
-  value: string;
-  options: readonly { value: string; label: string }[];
-  onChange: (value: string) => void;
-};
-
-export type SidebarSection = {
+/** A root section of the sidebar body: the open folder, loose files, drafts. */
+export type SidebarRoot = {
   id: string;
+  name: string;
+  /** The tooltip of the root row. */
   title: string;
+  count: number;
   expanded: boolean;
   onToggle: () => void;
-  action?: SidebarSectionAction;
-  notice?: string;
-  busy?: boolean;
+  actions?: readonly SidebarAction[];
+  /** The last hover action: a menu button. */
+  menu?: { label: string; entries: readonly MenuEntry[] };
+  /** Shown inside the open root when it has no rows. */
+  empty?: string;
 };
 
 export type SidebarItem = {
   id: string;
+  /** The root this row belongs to. */
   sectionId: string;
   label: string;
   level: number;
   kind: "folder" | "note";
   expanded?: boolean;
+  /** A folder chosen as the place for new notes. */
   selected?: boolean;
   unsaved?: boolean;
+  conflict?: boolean;
   title?: string;
   count?: number;
+  /** The row of the note open in the active tab. */
   current?: boolean;
   menu?: readonly MenuEntry[];
   menuLabel?: string;
 };
 
-export type SidebarFooterEntry = {
-  label: string;
-  onclick: () => void;
+/** One note text hit, shown in the sidebar body while the search box holds text. */
+export type SidebarHit = {
+  id: string;
+  path: string;
+  name: string;
+  line: number;
+  snippet: string;
+};
+
+export type SidebarSearch = {
+  pending: boolean;
+  hits: readonly SidebarHit[];
+  /** The searching or empty sentence, or "" when there are hits. */
+  status: string;
 };
 
 export type ToolbarItem = {

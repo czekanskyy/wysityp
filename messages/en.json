@@ -384,5 +384,22 @@
   "settings_sample_comment": "important",
   "toast_close": "Close",
   "dlg_close": "Close (Esc)",
-  "confirm_delete_title": "Delete “{name}”?"
+  "confirm_delete_title": "Delete “{name}”?",
+  "sb_collapse_all": "Collapse all folders",
+  "sb_folder_more": "More folder actions",
+  "sb_folder_empty": "This folder is empty. Create your first note with the + button.",
+  "sb_no_folder": "No folder is open. You can write notes as drafts or open a single file.",
+  "sb_open_folder": "Open folder…",
+  "sb_empty_folder": "Empty folder",
+  "sb_unsaved": "Unsaved changes",
+  "sb_conflict": "Changed on disk",
+  "sb_theme": "Theme: {current}. Click to switch to {next}.",
+  "sb_theme_system": "system",
+  "sb_theme_light": "light",
+  "sb_theme_dark": "dark",
+  "cycle_theme": "Switch theme",
+  "sb_edge": "Hide or show the sidebar ({key})",
+  "sb_resize": "Drag to change the width. Double click restores the default.",
+  "menu_collapse_all": "Collapse all",
+  "menu_open_file": "Open file…"
 }

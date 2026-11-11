@@ -88,6 +88,18 @@ export const icons = {
   ],
   // disclosure chevron
   chevronDown: [path("m6 9 6 6 6-6")],
+  // Schowaj pasek boczny
+  chevronLeft: [path("m15 6-6 6 6 6")],
+  // Zwiń wszystkie
+  chevronUp: [path("m6 15 6-6 6 6")],
+  // Nowy folder
+  folderPlus: [
+    path(
+      "M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v6.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z",
+    ),
+    path("M12 10.5v5"),
+    path("M9.5 13h5"),
+  ],
   // Usuń
   delete: [
     path("M4 7h16"),

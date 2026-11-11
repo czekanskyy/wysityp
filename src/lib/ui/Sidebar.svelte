@@ -9,86 +9,116 @@
 
 <script lang="ts">
   import { tick } from "svelte";
-  import AppIcon from "./AppIcon.svelte";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import Menu from "./Menu.svelte";
-  import type {
-    SidebarFooterEntry,
-    SidebarItem,
-    SidebarLanguage,
-    SidebarSection,
-  } from "./types";
+  import type { IconId } from "./icons";
+  import type { SidebarItem, SidebarRoot, SidebarSearch } from "./types";
 
   type Props = {
     navLabel: string;
-    workspaceName: string;
+    brandName: string;
+    mark: string;
     newLabel: string;
+    newShortcut?: readonly string[];
     onNew: () => void;
     searchLabel: string;
-    onSearch: (query: string) => void;
-    sections: readonly SidebarSection[];
-    items: readonly SidebarItem[];
-    onOpen: (id: string) => void;
-    onToggle: (id: string) => void;
-    saveStatus: string;
-    footer: readonly SidebarFooterEntry[];
-    mark?: string;
-    brand?: boolean;
-    onWorkspace?: () => void;
-    newDisabled?: boolean;
     searchDisabled?: boolean;
     searchValue?: string;
-    expandLabel?: string;
-    collapseLabel?: string;
+    onSearch: (query: string) => void;
+    /** Not null while the search box holds text: hits replace the tree. */
+    search?: SidebarSearch | null;
+    onHit?: (path: string) => void;
+    roots: readonly SidebarRoot[];
+    items: readonly SidebarItem[];
+    /** The body with no folder open: a sentence and an open folder button. */
+    noFolder?: { text: string; openLabel: string; onOpen: () => void } | null;
+    onOpen: (id: string) => void;
+    onToggle: (id: string) => void;
     onChoose?: (id: string) => void;
-    language?: SidebarLanguage;
+    expandLabel: string;
+    collapseLabel: string;
+    unsavedLabel: string;
+    conflictLabel: string;
+    emptyFolderLabel: string;
+    settingsLabel: string;
+    settingsPressed: boolean;
+    onSettings: () => void;
+    themeLabel: string;
+    themeIcon: IconId;
+    onTheme: () => void;
   };
 
   let {
     navLabel,
-    workspaceName,
+    brandName,
+    mark,
     newLabel,
+    newShortcut,
     onNew,
     searchLabel,
-    onSearch,
-    sections,
-    items,
-    onOpen,
-    onToggle,
-    saveStatus,
-    footer,
-    mark,
-    brand = false,
-    onWorkspace,
-    newDisabled = false,
     searchDisabled = false,
     searchValue,
+    onSearch,
+    search = null,
+    onHit,
+    roots,
+    items,
+    noFolder = null,
+    onOpen,
+    onToggle,
+    onChoose,
     expandLabel,
     collapseLabel,
-    onChoose,
-    language,
+    unsavedLabel,
+    conflictLabel,
+    emptyFolderLabel,
+    settingsLabel,
+    settingsPressed,
+    onSettings,
+    themeLabel,
+    themeIcon,
+    onTheme,
   }: Props = $props();
 
-  let activeBySection = $state<Record<string, string>>({});
-  const searchId = nextSearchId();
-  const shownMark = $derived(mark ?? Array.from(workspaceName)[0] ?? "");
-  const twistNamed = $derived(Boolean(expandLabel && collapseLabel));
+  type Branch = { item: SidebarItem; kids: Branch[] };
 
-  function rowsIn(section: SidebarSection): SidebarItem[] {
-    if (!section.expanded) return [];
-    return items.filter((item) => item.sectionId === section.id);
+  let activeByRoot = $state<Record<string, string>>({});
+  let fadeTop = $state(false);
+  let fadeBottom = $state(false);
+  const searchId = nextSearchId();
+
+  function rowsIn(root: SidebarRoot): SidebarItem[] {
+    if (!root.expanded) return [];
+    return items.filter((item) => item.sectionId === root.id);
   }
 
-  function tabFor(section: SidebarSection, item: SidebarItem): number {
-    const rows = rowsIn(section);
-    const current = activeBySection[section.id];
+  /** The flat rows of one root as nested branches, by level. */
+  function branches(root: SidebarRoot): Branch[] {
+    const top: Branch[] = [];
+    const stack: Branch[] = [];
+    for (const item of rowsIn(root)) {
+      const branch: Branch = { item, kids: [] };
+      while (
+        stack.length > 0 &&
+        stack[stack.length - 1].item.level >= item.level
+      )
+        stack.pop();
+      (stack.length > 0 ? stack[stack.length - 1].kids : top).push(branch);
+      stack.push(branch);
+    }
+    return top;
+  }
+
+  function tabFor(root: SidebarRoot, item: SidebarItem): number {
+    const rows = rowsIn(root);
+    const current = activeByRoot[root.id];
     const chosen = rows.find((row) => row.id === current) ?? rows[0];
     return chosen?.id === item.id ? 0 : -1;
   }
 
-  function remember(sectionId: string, itemId: string) {
-    activeBySection = { ...activeBySection, [sectionId]: itemId };
+  function remember(rootId: string, itemId: string) {
+    activeByRoot = { ...activeByRoot, [rootId]: itemId };
   }
 
   function eventInsideMenu(event: Event): boolean {
@@ -102,16 +132,22 @@
     else onToggle(item.id);
   }
 
-  function twistLabel(item: SidebarItem): string {
-    return item.expanded ? (collapseLabel ?? "") : (expandLabel ?? "");
+  /** Right click on a row opens its menu, as the menu button would. */
+  function openRowMenu(event: MouseEvent) {
+    const row = event.currentTarget;
+    if (!(row instanceof HTMLElement)) return;
+    const trigger = row.querySelector<HTMLButtonElement>(".tree-menu button");
+    if (!trigger) return;
+    event.preventDefault();
+    if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();
   }
 
   async function onRowKey(
     event: KeyboardEvent,
-    section: SidebarSection,
+    root: SidebarRoot,
     item: SidebarItem,
   ) {
-    const rows = rowsIn(section);
+    const rows = rowsIn(root);
     const index = rows.findIndex((row) => row.id === item.id);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -122,7 +158,7 @@
       if (!next) return;
       const row = event.currentTarget;
       if (!(row instanceof HTMLElement)) return;
-      remember(section.id, next.id);
+      remember(root.id, next.id);
       await tick();
       const tree = row.closest("[role='tree']");
       tree
@@ -144,223 +180,299 @@
       onToggle(item.id);
       return;
     }
-    if (event.key === "Enter" || event.key === " ") {
-      if (item.kind === "note") {
+    if (
+      event.key === "ContextMenu" ||
+      (event.shiftKey && event.key === "F10")
+    ) {
+      const row = event.currentTarget;
+      const trigger =
+        row instanceof HTMLElement
+          ? row.querySelector<HTMLButtonElement>(".tree-menu button")
+          : null;
+      if (trigger) {
         event.preventDefault();
-        onOpen(item.id);
-      } else if (onChoose) {
-        event.preventDefault();
-        onChoose(item.id);
+        trigger.click();
       }
+      return;
     }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      choose(item);
+    }
+  }
+
+  /** The body fades at an edge only while it can scroll that way (AC-10). */
+  function watchFade(node: HTMLElement) {
+    const update = () => {
+      fadeTop = node.scrollTop > 1;
+      fadeBottom = node.scrollTop + node.clientHeight < node.scrollHeight - 1;
+    };
+    update();
+    node.addEventListener("scroll", update, { passive: true });
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(node);
+    const content = new MutationObserver(update);
+    content.observe(node, { childList: true, subtree: true });
+    return () => {
+      node.removeEventListener("scroll", update);
+      observer?.disconnect();
+      content.disconnect();
+    };
   }
 </script>
 
-{#snippet languageSelect()}
-  {#if language}
-    <label class="locale-select">
-      <span class="visually-hidden">{language.label}</span>
-      <select
-        aria-label={language.label}
-        value={language.value}
-        onchange={(event) => {
-          const select = event.currentTarget;
-          language?.onChange(select.value);
-          if (language) select.value = language.value;
-        }}
-      >
-        {#each language.options as option (option.value)}
-          <option value={option.value}>{option.label}</option>
-        {/each}
-      </select>
-    </label>
-  {/if}
+{#snippet row(root: SidebarRoot, item: SidebarItem)}
+  <div
+    class={[
+      "tree-row",
+      item.kind,
+      { active: item.current, selected: item.selected },
+    ]}
+    role="treeitem"
+    data-id={item.id}
+    aria-level={item.level}
+    aria-selected={item.current || item.selected ? "true" : "false"}
+    aria-current={item.current ? "page" : undefined}
+    aria-expanded={item.kind === "folder"
+      ? item.expanded
+        ? "true"
+        : "false"
+      : undefined}
+    tabindex={tabFor(root, item)}
+    style:--level={item.level}
+    title={item.title ?? item.label}
+    onclick={(event) => {
+      if (eventInsideMenu(event)) return;
+      remember(root.id, item.id);
+      choose(item);
+    }}
+    oncontextmenu={openRowMenu}
+    onkeydown={(event) => {
+      if (eventInsideMenu(event)) return;
+      void onRowKey(event, root, item);
+    }}
+  >
+    <span class="tw">
+      {#if item.kind === "folder"}
+        <button
+          type="button"
+          class="twist-btn"
+          tabindex="-1"
+          aria-label={item.expanded ? collapseLabel : expandLabel}
+          onclick={(event) => {
+            event.stopPropagation();
+            onToggle(item.id);
+          }}
+          onkeydown={(event) => event.stopPropagation()}
+        >
+          <Icon id="chevronRight" size="sm" />
+        </button>
+      {/if}
+    </span>
+    <span class="kind">
+      <Icon
+        id={item.kind === "folder"
+          ? item.expanded
+            ? "openFolder"
+            : "folder"
+          : "note"}
+        size="sm"
+      />
+    </span>
+    <span class="lbl">{item.label}</span>
+    {#if item.unsaved}
+      <span class="dirty" title={unsavedLabel}>
+        <span class="visually-hidden">{unsavedLabel}</span>
+      </span>
+    {/if}
+    {#if item.conflict}
+      <span class="badge conflict" title={conflictLabel}>
+        <Icon id="warning" size="sm" />
+        <span class="visually-hidden">{conflictLabel}</span>
+      </span>
+    {/if}
+    {#if item.count !== undefined}
+      <span class="badge">{item.count}</span>
+    {/if}
+    {#if item.menu && item.menu.length > 0 && item.menuLabel}
+      <span class="tree-menu">
+        <Menu
+          label={item.menuLabel}
+          entries={item.menu}
+          icon="more"
+          tabindex={-1}
+        />
+      </span>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet branchList(root: SidebarRoot, list: Branch[])}
+  {#each list as branch (branch.item.id)}
+    {#if branch.item.kind === "folder"}
+      <div class="grp" role="group">
+        {@render row(root, branch.item)}
+        {#if branch.item.expanded}
+          <div class="kids" style:--level={branch.item.level}>
+            {#if branch.kids.length > 0}
+              {@render branchList(root, branch.kids)}
+            {:else}
+              <div
+                class="empty-tree"
+                style:padding-left="calc({branch.item.level} * 16px + 28px)"
+              >
+                {emptyFolderLabel}
+              </div>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {:else}
+      {@render row(root, branch.item)}
+    {/if}
+  {/each}
 {/snippet}
 
 <nav class="sidebar" aria-label={navLabel}>
-  <div class="sidebar-head">
-    <div class="workspace">
-      {#if brand}
-        <AppIcon size={24} />
-      {:else if shownMark}
-        <span class="workspace-mark" aria-hidden="true">{shownMark}</span>
-      {/if}
-      {#if onWorkspace}
-        <button
-          type="button"
-          class="workspace-name one-line"
-          title={workspaceName}
-          onclick={onWorkspace}
-        >
-          {workspaceName}
-        </button>
-      {:else}
-        <span class="workspace-name one-line" title={workspaceName}>
-          {workspaceName}
-        </span>
-      {/if}
+  <div class="sb-head">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">{mark}</span>
+      <span class="name">{brandName}</span>
       <IconButton
         label={newLabel}
+        shortcut={newShortcut}
         icon="plus"
         size="sm"
-        disabled={newDisabled}
         onclick={onNew}
       />
     </div>
-    <div class="search-wrap">
-      <Icon id="search" size="sm" />
-      <label class="visually-hidden" for={searchId}>{searchLabel}</label>
-      <input
-        id={searchId}
-        class="sidebar-search"
-        type="search"
-        placeholder={searchLabel}
-        title={searchLabel}
-        autocomplete="off"
-        spellcheck="false"
-        disabled={searchDisabled}
-        value={searchValue}
-        oninput={(event) => {
-          if (searchDisabled) return;
-          onSearch(event.currentTarget.value);
-        }}
-      />
+    <div class="sb-find" role="search">
+      <div class="inbox">
+        <span class="ic"><Icon id="search" size="sm" /></span>
+        <label class="visually-hidden" for={searchId}>{searchLabel}</label>
+        <input
+          id={searchId}
+          class="sidebar-search"
+          type="search"
+          placeholder={searchLabel}
+          title={searchLabel}
+          autocomplete="off"
+          spellcheck="false"
+          disabled={searchDisabled}
+          value={searchValue}
+          oninput={(event) => {
+            if (searchDisabled) return;
+            onSearch(event.currentTarget.value);
+          }}
+        />
+      </div>
     </div>
   </div>
-  <div class="sidebar-body">
-    {#each sections as section (section.id)}
-      <section aria-busy={section.busy ? "true" : undefined}>
-        <div class="section-head">
-          <button
-            type="button"
-            class="section-title"
-            aria-expanded={section.expanded}
-            title={section.title}
-            onclick={() => section.onToggle()}
-          >
-            <Icon
-              id={section.expanded ? "chevronDown" : "chevronRight"}
-              size="sm"
-            />
-            <span class="one-line">{section.title}</span>
-          </button>
-          {#if section.action}
-            <button
-              type="button"
-              class="section-action"
-              title={section.action.label}
-              disabled={section.action.disabled}
-              onclick={() => section.action?.onclick()}
-            >
-              <span class="one-line">{section.action.label}</span>
-            </button>
-          {/if}
+
+  <div
+    class={["sb-body", { "fade-top": fadeTop, "fade-bottom": fadeBottom }]}
+    {@attach watchFade}
+  >
+    {#if search}
+      <section class="sp-body" aria-busy={search.pending ? "true" : undefined}>
+        <div class="sp-sum" aria-live="polite">
+          {#if search.status}<span class="grow">{search.status}</span>{/if}
         </div>
-        {#if section.expanded && section.notice}
-          <p class="section-notice">{section.notice}</p>
-        {/if}
-        {#if section.expanded}
-          <div class="tree" role="tree" aria-label={section.title}>
-            {#each rowsIn(section) as item (item.id)}
-              <div
-                class="tree-row"
-                class:selected={item.selected}
-                class:current={item.current}
-                role="treeitem"
-                data-id={item.id}
-                aria-level={item.level}
-                aria-selected={item.selected ? "true" : "false"}
-                aria-current={item.current ? "page" : undefined}
-                aria-expanded={item.kind === "folder"
-                  ? item.expanded
-                    ? "true"
-                    : "false"
-                  : undefined}
-                tabindex={tabFor(section, item)}
-                style:--level={item.level}
-                title={item.title ?? item.label}
-                onclick={(event) => {
-                  if (eventInsideMenu(event)) return;
-                  remember(section.id, item.id);
-                  choose(item);
-                }}
-                onkeydown={(event) => {
-                  if (eventInsideMenu(event)) return;
-                  onRowKey(event, section, item);
-                }}
+        {#if search.hits.length > 0}
+          <div class="sp-res">
+            {#each search.hits as hit (hit.id)}
+              <button
+                type="button"
+                class="res"
+                title={hit.path}
+                onclick={() => onHit?.(hit.path)}
               >
-                <span class="tree-twist">
-                  {#if item.kind === "folder" && twistNamed}
-                    <button
-                      type="button"
-                      class="twist-btn"
-                      tabindex="-1"
-                      aria-label={twistLabel(item)}
-                      aria-expanded={item.expanded ? "true" : "false"}
-                      onclick={(event) => {
-                        event.stopPropagation();
-                        onToggle(item.id);
-                      }}
-                      onkeydown={(event) => event.stopPropagation()}
-                    >
-                      <Icon
-                        id={item.expanded ? "chevronDown" : "chevronRight"}
-                        size="sm"
-                      />
-                    </button>
-                  {:else if item.kind === "folder"}
-                    <Icon
-                      id={item.expanded ? "chevronDown" : "chevronRight"}
-                      size="sm"
-                    />
-                  {/if}
-                </span>
-                <span class="tree-kind">
-                  <Icon
-                    id={item.kind === "folder"
-                      ? item.expanded
-                        ? "openFolder"
-                        : "folder"
-                      : "note"}
-                    size="sm"
-                  />
-                </span>
-                <span class="tree-label one-line">{item.label}</span>
-                {#if item.unsaved}
-                  <span class="unsaved-dot" aria-hidden="true">●</span>
-                {/if}
-                {#if item.count !== undefined}
-                  <span class="tree-count">{item.count}</span>
-                {/if}
-                {#if item.menu && item.menu.length > 0 && item.menuLabel}
-                  <span class="tree-menu">
-                    <Menu label={item.menuLabel} entries={item.menu} />
-                  </span>
-                {/if}
-              </div>
+                <span class="ln">{hit.line}</span>
+                <span class="tx">{hit.snippet}</span>
+                <span class="p">{hit.name}</span>
+              </button>
             {/each}
           </div>
         {/if}
       </section>
-    {/each}
-  </div>
-  <div class="sidebar-foot">
-    {#each footer as entry, index (index)}
-      <button
-        type="button"
-        class="foot-btn"
-        title={entry.label}
-        onclick={() => entry.onclick()}
-      >
-        <span class="one-line">{entry.label}</span>
-      </button>
-      {#if index === 0}
-        {@render languageSelect()}
+    {:else}
+      {#if noFolder}
+        <section class="root">
+          <div class="empty-tree">{noFolder.text}</div>
+          <div class="no-folder-actions">
+            <button
+              type="button"
+              class="btn secondary sm"
+              onclick={noFolder.onOpen}
+            >
+              <Icon id="openFolder" size="sm" />
+              <span class="one-line">{noFolder.openLabel}</span>
+            </button>
+          </div>
+        </section>
       {/if}
-    {/each}
-    {#if footer.length === 0}
-      {@render languageSelect()}
+      {#each roots as root (root.id)}
+        <section class="root">
+          <div class="root-row">
+            <button
+              type="button"
+              class="root-btn"
+              aria-expanded={root.expanded}
+              title={root.title}
+              onclick={() => root.onToggle()}
+            >
+              <span class="tw"><Icon id="chevronRight" size="sm" /></span>
+              <span class="lbl">{root.name}</span>
+              <span class="badge">{root.count}</span>
+            </button>
+            {#if (root.actions && root.actions.length > 0) || root.menu}
+              <span class="root-act">
+                {#each root.actions ?? [] as action (action.label)}
+                  <button
+                    type="button"
+                    class="ibtn xs"
+                    aria-label={action.label}
+                    title={action.label}
+                    disabled={action.disabled}
+                    onclick={action.onclick}
+                  >
+                    <Icon id={action.icon} size="sm" />
+                  </button>
+                {/each}
+                {#if root.menu}
+                  <Menu
+                    label={root.menu.label}
+                    entries={root.menu.entries}
+                    icon="more"
+                  />
+                {/if}
+              </span>
+            {/if}
+          </div>
+          {#if root.expanded}
+            {@const list = branches(root)}
+            <div class="tree" role="tree" aria-label={root.name}>
+              {#if list.length > 0}
+                {@render branchList(root, list)}
+              {:else if root.empty}
+                <div class="empty-tree">{root.empty}</div>
+              {/if}
+            </div>
+          {/if}
+        </section>
+      {/each}
     {/if}
-    <span class="save-status one-line" title={saveStatus}>{saveStatus}</span>
+  </div>
+
+  <div class="sb-foot">
+    <IconButton
+      label={settingsLabel}
+      icon="settings"
+      pressed={settingsPressed}
+      onclick={onSettings}
+    />
+    <span class="grow"></span>
+    <IconButton label={themeLabel} icon={themeIcon} onclick={onTheme} />
   </div>
 </nav>

@@ -79,6 +79,12 @@ import {
 } from "../noteSafety";
 import { welcomeRecents } from "../recents";
 import {
+  clampSidebarWidth,
+  countNotes,
+  nextTheme,
+  SIDEBAR_START,
+} from "../sidebarModel";
+import {
   byteOffsetToUtf16,
   debounce,
   preloadImage,
@@ -116,10 +122,12 @@ import {
 import { m } from "../../paraglide/messages.js";
 import type {
   CommandItem,
+  MenuEntry,
   NotePageColor,
   SegmentOptions,
   SidebarItem,
-  SidebarSection,
+  SidebarRoot,
+  SidebarSearch,
 } from "../ui";
 
 export type NewChoice = {
@@ -192,9 +200,10 @@ export class Session {
   exporting = $state(false);
   viewMode = $state<NoteView>("split");
   namingFolder = $state(false);
-  recentExpanded = $state(true);
   notesExpanded = $state(true);
   sidebarCollapsed = $state(false);
+  /** The sidebar width for this session only. It is never written to disk. */
+  sidebarWidth = $state(SIDEBAR_START);
   newNoteOpen = $state(false);
   highlight = $state(0);
   tabs = $state<TabModel[]>([]);
@@ -529,11 +538,7 @@ export class Session {
   }
 
   get showFollow(): boolean {
-    return (
-      (this.rootName !== "" && (this.searchPending || this.searchTouched)) ||
-      this.namingFolder ||
-      this.renamingPath !== ""
-    );
+    return this.namingFolder || this.renamingPath !== "";
   }
 
   /** The title of the delete confirm dialog: the name of the row being deleted. */
@@ -555,15 +560,16 @@ export class Session {
     this.toasts = removeToast(this.toasts, id);
   }
 
-  get sidebarModel(): { sections: SidebarSection[]; items: SidebarItem[] } {
-    const notes: SidebarItem[] = [];
+  /** The rows of every root section, flat, in tree order (spec 0011, AC-7). */
+  get sidebarItems(): SidebarItem[] {
+    const rows: SidebarItem[] = [];
     const walk = (nodes: TreeNode[], level: number) => {
       for (const node of nodes) {
         const isFolder = node.kind === "folder";
         const expanded = isFolder && this.openFolders.includes(node.path);
-        notes.push({
+        rows.push({
           id: node.path,
-          sectionId: "notes",
+          sectionId: "folder",
           label: node.name,
           title: node.path,
           level,
@@ -572,76 +578,155 @@ export class Session {
           selected: isFolder && this.selectedFolder === node.path,
           current: !isFolder && this.tabIsCurrent(node.path),
           unsaved: !isFolder && this.tabIsDirty(node.path),
-          count: isFolder ? node.children.length : undefined,
+          conflict: !isFolder && this.tabHasConflict(node.path),
+          count: isFolder ? countNotes(node.children) : undefined,
           ...this.entryMenu(node.path, node.name),
         });
         if (isFolder && expanded) walk(node.children, level + 1);
       }
     };
     if (this.rootName) walk(this.tree, 1);
+    return rows;
+  }
 
-    const recentReady = !this.recentPending && this.recentError === "";
-    const recent: SidebarItem[] = recentReady
-      ? this.recentNotes.map((path) => ({
-          id: path,
-          sectionId: "recent",
-          label: fileName(path),
-          title: path,
-          level: 1,
-          kind: "note" as const,
-          current: this.tabIsCurrent(path),
-          unsaved: this.tabIsDirty(path),
-        }))
-      : [];
-
-    let notice: string | undefined;
-    if (this.recentError) notice = this.recentError;
-    else if (this.recentPending) notice = this.labels.recentLoading;
-    else if (this.recentNotes.length === 0) notice = this.labels.recentEmpty;
-
-    const sections: SidebarSection[] = [
+  /** The root sections of the sidebar body. M4 adds loose files and drafts. */
+  get sidebarRoots(): SidebarRoot[] {
+    if (!this.rootName) return [];
+    void this.locale;
+    const labels = this.labels;
+    return [
       {
-        id: "recent",
-        title: this.labels.recentNotes,
-        expanded: this.recentExpanded,
-        onToggle: () => {
-          this.recentExpanded = !this.recentExpanded;
-        },
-        notice,
-        busy: this.recentPending,
-      },
-      {
-        id: "notes",
-        title: this.labels.notesHeading,
+        id: "folder",
+        name: this.rootName,
+        title: this.rootName,
+        count: countNotes(this.tree),
         expanded: this.notesExpanded,
         onToggle: () => {
           this.notesExpanded = !this.notesExpanded;
         },
-        action: {
-          label: this.labels.newFolder,
-          disabled: this.rootName === "",
-          onclick: () => this.openNameField(),
-        },
+        actions: [
+          {
+            label: labels.newNote,
+            icon: "plus",
+            onclick: () => void this.requestNewNote(),
+          },
+          {
+            label: labels.newFolder,
+            icon: "folderPlus",
+            onclick: () => this.openNameField(),
+          },
+          {
+            label: m.sb_collapse_all(),
+            icon: "chevronUp",
+            onclick: () => this.collapseAll(),
+          },
+        ],
+        menu: { label: m.sb_folder_more(), entries: this.folderMenu },
+        empty: m.sb_folder_empty(),
       },
     ];
-    return { sections, items: [...recent, ...notes] };
   }
 
-  get footerEntries(): { label: string; onclick: () => void }[] {
-    const entries: { label: string; onclick: () => void }[] = [
-      { label: this.labels.openFolder, onclick: () => void this.openFolder() },
-    ];
-    if (this.rootName) {
-      entries.push({
-        label: this.labels.createSample,
+  /** The folder menu (spec 0011, AC-6). Zamknij folder comes in milestone 4. */
+  get folderMenu(): MenuEntry[] {
+    void this.locale;
+    const labels = this.labels;
+    return [
+      {
+        label: labels.newNote,
+        icon: "plus",
+        onclick: () => void this.requestNewNote(),
+      },
+      {
+        label: labels.newFolder,
+        icon: "folderPlus",
+        onclick: () => this.openNameField(),
+      },
+      {
+        label: m.menu_collapse_all(),
+        icon: "chevronUp",
+        onclick: () => this.collapseAll(),
+      },
+      { separator: true },
+      {
+        label: m.sb_open_folder(),
+        icon: "openFolder",
+        onclick: () => void this.openFolder(),
+      },
+      {
+        label: m.menu_open_file(),
+        icon: "note",
+        onclick: () => void this.openLoose(),
+      },
+      {
+        label: labels.createSample,
+        icon: "note",
         onclick: () => void this.createSample(),
-      });
-    }
-    entries.push({
-      label: this.labels.settingsLabel,
-      onclick: () => this.openSettings(),
+      },
+    ];
+  }
+
+  /** Note text hits shown in place of the tree while the box holds text (AC-12). */
+  get sidebarSearch(): SidebarSearch | null {
+    if (!this.rootName || this.searchQuery.trim() === "") return null;
+    if (!this.searchPending && !this.searchTouched) return null;
+    void this.locale;
+    let status = "";
+    if (this.searchPending) status = this.labels.searchSearching;
+    else if (this.searchHits.length === 0) status = this.labels.searchEmpty;
+    return {
+      pending: this.searchPending,
+      status,
+      hits: this.searchHits.map((hit) => ({
+        id: `${hit.path}:${hit.line}`,
+        path: hit.path,
+        name: fileName(hit.path),
+        line: hit.line,
+        snippet: hit.snippet,
+      })),
+    };
+  }
+
+  /** Sidebar strings that only the sidebar reads (spec 0011, Copy table). */
+  get sidebarCopy() {
+    void this.locale;
+    return {
+      noFolder: m.sb_no_folder(),
+      openFolder: m.sb_open_folder(),
+      unsaved: m.sb_unsaved(),
+      conflict: m.sb_conflict(),
+      emptyFolder: m.sb_empty_folder(),
+      resize: m.sb_resize(),
+    };
+  }
+
+  /** The tooltip of the foot theme button: the current and the next theme. */
+  get themeTip(): string {
+    void this.locale;
+    const name = (theme: AppTheme) =>
+      theme === "light"
+        ? m.sb_theme_light()
+        : theme === "dark"
+          ? m.sb_theme_dark()
+          : m.sb_theme_system();
+    return m.sb_theme({
+      current: name(this.theme),
+      next: name(nextTheme(this.theme)),
     });
-    return entries;
+  }
+
+  get themeIcon(): "monitor" | "light" | "dark" {
+    return this.theme === "light"
+      ? "light"
+      : this.theme === "dark"
+        ? "dark"
+        : "monitor";
+  }
+
+  /** The edge button name, with the toggle sidebar shortcut in it. */
+  get edgeLabel(): string {
+    void this.locale;
+    return m.sb_edge({ key: this.shortcutFor("toggle-sidebar").join("+") });
   }
 
   editorAttachment(node: HTMLDivElement): () => void {
@@ -789,6 +874,19 @@ export class Session {
   reorderTabs(from: number, to: number): void {
     this.tabs = moveItem(this.tabs, from, to);
     this.persist();
+  }
+
+  setSidebarWidth(width: number): void {
+    this.sidebarWidth = clampSidebarWidth(width);
+  }
+
+  /** Closes every folder of the tree (the folder root stays open). */
+  collapseAll(): void {
+    this.openFolders = [];
+  }
+
+  cycleTheme(): Promise<void> {
+    return this.setTheme(nextTheme(this.theme));
   }
 
   toggleSidebar(): void {
@@ -1079,6 +1177,9 @@ export class Session {
         return false;
       case "theme-dark":
         void this.setTheme("dark");
+        return false;
+      case "cycle-theme":
+        void this.cycleTheme();
         return false;
       case "page-white":
         void this.setPageColor("white");
@@ -1524,6 +1625,13 @@ export class Session {
         tab.kind !== "template" &&
         pathsMatch(tab.key, path) &&
         (tab.dirty || tab.conflict || tab.savePhase !== "saved"),
+    );
+  }
+
+  private tabHasConflict(path: string): boolean {
+    return this.tabs.some(
+      (tab) =>
+        tab.kind !== "template" && pathsMatch(tab.key, path) && tab.conflict,
     );
   }
 

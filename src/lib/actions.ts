@@ -57,6 +57,7 @@ export type LabelKey =
   | "theme_system"
   | "theme_light"
   | "theme_dark"
+  | "cycle_theme"
   | "page_white"
   | "page_beige"
   | "page_graphite"
@@ -288,6 +289,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     labelKey: "theme_dark",
     group: "settings",
     icon: "dark",
+    keyless: true,
+  },
+  {
+    id: "cycle-theme",
+    labelKey: "cycle_theme",
+    group: "settings",
+    icon: "monitor",
     keyless: true,
   },
   {

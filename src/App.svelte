@@ -11,7 +11,9 @@
   import ShortcutSheet from "./lib/shell/ShortcutSheet.svelte";
   import Toasts from "./lib/ui/Toasts.svelte";
   import Welcome from "./lib/shell/Welcome.svelte";
+  import { registerLayer } from "./lib/layers";
   import { createSession } from "./lib/state/session.svelte";
+  import { SIDEBAR_START } from "./lib/sidebarModel";
   import type { StartupAppearance } from "./lib/appearance";
   import { DEFAULT_RENDER_FONT, DEFAULT_SOURCE_FONT } from "./lib/fonts";
 
@@ -33,6 +35,55 @@
   } = $props();
 
   const session = createSession(untrack(() => startup));
+
+  /** At 760 px or less the visible sidebar floats over the note (AC-4). */
+  let narrow = $state(false);
+  let dragging = $state(false);
+
+  $effect(() => {
+    const query = window.matchMedia("(max-width: 760px)");
+    narrow = query.matches;
+    const update = () => (narrow = query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  });
+
+  // Esc hides the overlay sidebar, after every layer above it (AC-41).
+  $effect(() => {
+    if (!narrow || session.sidebarCollapsed) return;
+    return registerLayer("sidebar", () => session.toggleSidebar());
+  });
+
+  function cssZoom(element: HTMLElement): number {
+    const zoom = (element as HTMLElement & { currentCSSZoom?: number })
+      .currentCSSZoom;
+    return typeof zoom === "number" && zoom > 0 ? zoom : 1;
+  }
+
+  /** Drags the sidebar edge. The pointer delta is divided by the UI zoom (AC-2). */
+  function startResize(event: PointerEvent) {
+    if (event.button !== 0) return;
+    const handle = event.currentTarget;
+    if (!(handle instanceof HTMLElement)) return;
+    event.preventDefault();
+    const zoom = cssZoom(handle);
+    const startX = event.clientX;
+    const startWidth = session.sidebarWidth;
+    handle.setPointerCapture(event.pointerId);
+    dragging = true;
+    const move = (next: PointerEvent) => {
+      session.setSidebarWidth(startWidth + (next.clientX - startX) / zoom);
+    };
+    const stop = () => {
+      dragging = false;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", stop);
+      handle.removeEventListener("pointercancel", stop);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", stop);
+    handle.addEventListener("pointercancel", stop);
+  }
 </script>
 
 <svelte:window
@@ -41,80 +92,89 @@
   onblur={() => session.onWindowBlur()}
 />
 
-<div class={["shell", { "nav-collapsed": session.sidebarCollapsed }]}>
-  <div class="workarea">
-    <div class="nav-column">
-      <button
-        type="button"
-        class="nav-rail"
-        aria-label={session.labels.sidebarExpand}
-        aria-hidden={session.sidebarCollapsed ? undefined : "true"}
-        tabindex={session.sidebarCollapsed ? 0 : -1}
-        onclick={() => session.toggleSidebar()}
-      >
-        {session.workspaceMark}
-      </button>
-      <div
-        class="nav-rest"
-        inert={session.sidebarCollapsed}
-        aria-hidden={session.sidebarCollapsed ? "true" : undefined}
-      >
-        <div class="nav-tools">
-          <button
-            type="button"
-            class="nav-collapse"
-            aria-label={session.labels.sidebarCollapse}
-            onclick={() => session.toggleSidebar()}
-          >
-            <Icon id="panel" size="sm" />
-          </button>
-        </div>
-        <Sidebar
-          navLabel={session.labels.appName}
-          workspaceName={session.rootName || session.labels.noFolder}
-          mark={session.workspaceMark}
-          brand={!session.rootName}
-          onWorkspace={() => session.clearPlace()}
-          newLabel={session.labels.newNote}
-          onNew={() => void session.requestNewNote()}
-          searchLabel={session.labels.searchLabel}
-          searchDisabled={!session.rootName}
-          searchValue={session.searchQuery}
-          onSearch={(value) => session.onSearchInput(value)}
-          sections={session.sidebarModel.sections}
-          items={session.sidebarModel.items}
-          onOpen={(id) => void session.openNote(id)}
-          onToggle={(id) => session.toggleFolder(id)}
-          onChoose={(id) => session.chooseFolder(id)}
-          expandLabel={session.labels.expandFolder}
-          collapseLabel={session.labels.collapseFolder}
-          saveStatus=""
-          footer={session.footerEntries}
-          language={{
-            label: session.labels.language,
-            value: session.locale,
-            options: [
-              { value: "pl", label: "Polski" },
-              { value: "en", label: "English" },
-            ],
-            onChange: (value) => {
-              if (value === "pl" || value === "en")
-                void session.changeLocale(value);
-            },
+<div
+  class={["shell", { "no-sb": session.sidebarCollapsed, narrow, dragging }]}
+  style:--sb-w="{session.sidebarWidth}px"
+>
+  <aside
+    class="sb"
+    inert={session.sidebarCollapsed}
+    aria-hidden={session.sidebarCollapsed ? "true" : undefined}
+  >
+    <Sidebar
+      navLabel={session.labels.appName}
+      brandName={session.labels.appName}
+      mark={session.workspaceMark}
+      newLabel={session.labels.newNote}
+      newShortcut={session.shortcutFor("new-note")}
+      onNew={() => void session.requestNewNote()}
+      searchLabel={session.labels.searchLabel}
+      searchDisabled={!session.rootName}
+      searchValue={session.searchQuery}
+      onSearch={(value) => session.onSearchInput(value)}
+      search={session.sidebarSearch}
+      onHit={(path) => void session.openNote(path)}
+      roots={session.sidebarRoots}
+      items={session.sidebarItems}
+      noFolder={session.rootName
+        ? null
+        : {
+            text: session.sidebarCopy.noFolder,
+            openLabel: session.sidebarCopy.openFolder,
+            onOpen: () => void session.openFolder(),
           }}
-        />
-        <NavFollow {session} />
-      </div>
-    </div>
+      onOpen={(id) => void session.openNote(id)}
+      onToggle={(id) => session.toggleFolder(id)}
+      onChoose={(id) => session.chooseFolder(id)}
+      expandLabel={session.labels.expandFolder}
+      collapseLabel={session.labels.collapseFolder}
+      unsavedLabel={session.sidebarCopy.unsaved}
+      conflictLabel={session.sidebarCopy.conflict}
+      emptyFolderLabel={session.sidebarCopy.emptyFolder}
+      settingsLabel={session.labels.settingsLabel}
+      settingsPressed={session.settingsOpen}
+      onSettings={() => session.openSettings()}
+      themeLabel={session.themeTip}
+      themeIcon={session.themeIcon}
+      onTheme={() => void session.cycleTheme()}
+    />
+    <NavFollow {session} />
+  </aside>
+  <div
+    class="sb-resize"
+    role="separator"
+    aria-orientation="vertical"
+    aria-hidden="true"
+    title={session.sidebarCopy.resize}
+    onpointerdown={startResize}
+    ondblclick={() => session.setSidebarWidth(SIDEBAR_START)}
+  ></div>
+  <button
+    type="button"
+    class="sb-edge"
+    aria-label={session.edgeLabel}
+    title={session.edgeLabel}
+    aria-expanded={!session.sidebarCollapsed}
+    onclick={() => session.toggleSidebar()}
+  >
+    <Icon
+      id={session.sidebarCollapsed ? "chevronRight" : "chevronLeft"}
+      size="sm"
+    />
+  </button>
 
-    <main class="stage">
-      {#if session.active}
-        <NoteStage {session} />
-      {:else}
-        <Welcome {session} />
-      {/if}
-    </main>
-  </div>
+  <main
+    class="stage"
+    onpointerdown={() => {
+      if (narrow && !session.sidebarCollapsed) session.toggleSidebar();
+    }}
+  >
+    {#if session.active}
+      <NoteStage {session} />
+    {:else}
+      <Welcome {session} />
+    {/if}
+  </main>
 
   <NewNoteDialog {session} />
   <ConfirmDialog

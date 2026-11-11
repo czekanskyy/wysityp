@@ -26,9 +26,11 @@ export type {
   NotePageColor,
   SegmentOption,
   SegmentOptions,
-  SidebarFooterEntry,
+  SidebarAction,
+  SidebarHit,
   SidebarItem,
-  SidebarSection,
+  SidebarRoot,
+  SidebarSearch,
   TagColor,
   ToolbarItem,
 } from "./types";

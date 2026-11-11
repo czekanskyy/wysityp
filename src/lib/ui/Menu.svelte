@@ -3,6 +3,7 @@
   import { registerLayer } from "../layers";
   import Icon from "./Icon.svelte";
   import Kbd from "./Kbd.svelte";
+  import type { IconId } from "./icons";
   import type { MenuEntry, MenuHeader, MenuItem } from "./types";
 
   let {
@@ -11,6 +12,8 @@
     compact = false,
     wide = false,
     returnFocus = true,
+    icon,
+    tabindex = 0,
     onClose,
   }: {
     label: string;
@@ -18,6 +21,9 @@
     compact?: boolean;
     wide?: boolean;
     returnFocus?: boolean;
+    /** Draws the trigger as a small icon button with the label as its name. */
+    icon?: IconId;
+    tabindex?: number;
     onClose?: () => void;
   } = $props();
 
@@ -160,15 +166,21 @@
 <span class="menu-wrap">
   <button
     type="button"
-    class={compact ? "menu-trigger" : "btn ghost"}
+    class={icon ? "ibtn xs" : compact ? "menu-trigger" : "btn ghost"}
     aria-haspopup="menu"
     aria-expanded={open}
+    aria-label={icon ? label : undefined}
     title={label}
+    {tabindex}
     bind:this={triggerEl}
     onclick={toggle}
   >
-    <span class="one-line">{label}</span>
-    <Icon id="chevronDown" size="sm" />
+    {#if icon}
+      <Icon id={icon} size="sm" />
+    {:else}
+      <span class="one-line">{label}</span>
+      <Icon id="chevronDown" size="sm" />
+    {/if}
   </button>
   {#if open}
     <div

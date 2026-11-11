@@ -79,18 +79,9 @@ html[data-ui-size="l"] {
   --ui-zoom: 1.15;
 }
 
-.workarea {
-  grid-template-columns: calc(var(--sidebar-width) * var(--ui-zoom)) minmax(
-      0,
-      1fr
-    );
-}
-
-.shell.nav-collapsed .workarea {
-  grid-template-columns: calc(2.5rem * var(--ui-zoom)) minmax(0, 1fr);
-}
-
-.nav-column,
+.sb,
+.sb-resize,
+.sb-edge,
 .tab-strip,
 .editor-toolbar,
 .status-bar,
@@ -99,12 +90,6 @@ dialog.palette,
 dialog.dlg,
 .settings {
   zoom: var(--ui-zoom);
-}
-
-@media (max-width: 900px) {
-  .workarea {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* ---------- Settings modal ---------- */

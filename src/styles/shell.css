@@ -1,5 +1,5 @@
 /* The fixed style shell (spec 0011). Values come from the approved prototype
-   in design/prototype/css/app.css. Sections: base, toasts, scrollbars.
+   in design/prototype/css/app.css. Sections: base, toasts, scrollbars, frame and sidebar.
    Later milestones add the scrim, dialog, menu, and popover sections. */
 
 /* ---------- Base ---------- */
@@ -444,4 +444,586 @@ dialog.dlg.sheet .palette-query {
 
 .palette-option[aria-selected="true"] mark {
   color: inherit;
+}
+
+/* ---------- Frame and sidebar ---------- */
+/* The window row: sidebar, resize handle, edge button, then main
+   (spec 0011, AC-1 to AC-4). The width lives in --sb-w on .shell. */
+.sb {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: var(--sb-w);
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--color-bg);
+  border-right: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-size: 13px;
+  transition:
+    width 0.18s ease,
+    border-color 0.18s;
+}
+
+.sb > * {
+  min-width: calc(var(--sb-w) - 1px);
+}
+
+.shell.no-sb .sb {
+  width: 0;
+  border-right-color: transparent;
+}
+
+.shell.dragging .sb,
+.shell.dragging .sb-edge {
+  transition: none;
+}
+
+.sb-resize {
+  flex: none;
+  position: relative;
+  z-index: 6;
+  width: 6px;
+  margin: 0 -3px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sb-resize:hover,
+.shell.dragging .sb-resize {
+  background: linear-gradient(
+    90deg,
+    transparent 2px,
+    var(--color-accent) 2px,
+    var(--color-accent) 4px,
+    transparent 4px
+  );
+}
+
+.shell.no-sb .sb-resize {
+  display: none;
+}
+
+/* The edge button sticks out of the sidebar's right edge and stays when
+   the sidebar is hidden. */
+button.sb-edge {
+  position: absolute;
+  z-index: 7;
+  top: 50%;
+  left: calc(var(--sb-w) - 1px);
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  background: var(--color-bg);
+  color: var(--color-text-faint);
+  cursor: pointer;
+  transition:
+    left 0.18s ease,
+    color 0.12s,
+    background 0.12s,
+    width 0.12s;
+}
+
+button.sb-edge:hover {
+  width: 18px;
+  color: var(--color-text);
+  background: var(--color-surface-sunken);
+}
+
+button.sb-edge:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-focus-ring);
+}
+
+button.sb-edge .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.shell.no-sb .sb-edge {
+  left: 0;
+}
+
+nav.sidebar {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Head: brand, new note, then the search box. */
+.sb-head {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px 10px 8px;
+}
+
+.sb .brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding-left: 2px;
+}
+
+.sb .brand .mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: 700 14px var(--font-prose);
+}
+
+.sb .brand .name {
+  flex: 1 0 auto;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.sb-find {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.sb-find .inbox {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px 0 7px;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.sb-find .inbox:focus-within {
+  border-color: var(--color-focus-ring);
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+
+.sb-find .inbox .ic {
+  display: inline-grid;
+  flex: none;
+  margin-right: 2px;
+  color: var(--color-text-faint);
+}
+
+.sb-find input.sidebar-search {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  box-shadow: none;
+  color: var(--color-text);
+  font: 13px var(--font-ui);
+}
+
+.sb-find input.sidebar-search::placeholder {
+  color: var(--color-text-faint);
+}
+
+.sb-find input.sidebar-search:disabled {
+  cursor: default;
+}
+
+button.ibtn.xs {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+}
+
+/* Body: the root sections. It fades over 16 px at an edge only while it can
+   scroll that way (AC-10). */
+.sb-body {
+  --ft: 0px;
+  --fb: 0px;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 10px;
+  min-height: 0;
+  padding: 2px 8px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--ft),
+    #000 calc(100% - var(--fb)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--ft),
+    #000 calc(100% - var(--fb)),
+    transparent 100%
+  );
+}
+
+.sb-body.fade-top {
+  --ft: 16px;
+}
+
+.sb-body.fade-bottom {
+  --fb: 16px;
+}
+
+.sb .root {
+  min-width: 0;
+}
+
+.sb .root-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+/* Tree rows and root rows share one row look. */
+.sb .tree-row,
+.sb button.root-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-sm);
+  padding: 0 4px 0 calc(4px + (var(--level, 1) - 1) * 16px);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb .tree-row:hover,
+.sb button.root-btn:hover {
+  background: var(--color-hover);
+}
+
+.sb button.root-btn {
+  height: 26px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sb button.root-btn:hover {
+  color: var(--color-text);
+}
+
+.sb button.root-btn:focus-visible,
+nav.sidebar .tree-row:focus-visible,
+.sb button.res:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--color-focus-ring);
+}
+
+.sb .root-act {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-left: 6px;
+  background: var(--color-bg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.1s;
+}
+
+.sb .root-row:hover .root-act,
+.sb .root-row:focus-within .root-act,
+.sb .root-act:has([aria-expanded="true"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sb .root-row:hover .root-btn .badge,
+.sb .root-row:focus-within .root-btn .badge {
+  visibility: hidden;
+}
+
+.sb .tw {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  color: var(--color-text-faint);
+}
+
+.sb .tw .icon {
+  transition: transform 0.12s;
+}
+
+.sb [aria-expanded="true"] > .tw .icon {
+  transform: rotate(90deg);
+}
+
+.sb button.twist-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sb .kind {
+  display: inline-grid;
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.sb .tree-row.active .kind {
+  color: inherit;
+}
+
+.sb .lbl {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    #000 calc(100% - 20px),
+    transparent
+  );
+  mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
+}
+
+.sb .badge {
+  flex: none;
+  min-width: 14px;
+  color: var(--color-text-faint);
+  font-size: 11px;
+  text-align: right;
+}
+
+.sb .badge.conflict {
+  display: inline-grid;
+  color: var(--color-warning);
+}
+
+.sb .dirty {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+}
+
+.sb .tree-row.active .dirty {
+  background: currentColor;
+}
+
+.sb .tree-row.active {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-text);
+  font-weight: 500;
+}
+
+.sb .tree-row.folder {
+  font-weight: 500;
+}
+
+/* The row menu button shows on hover or focus, like the root actions. */
+.sb .tree-menu {
+  display: inline-flex;
+  flex: none;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.sb .tree-row:hover .tree-menu,
+.sb .tree-row:focus-within .tree-menu,
+.sb .tree-menu:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+
+.sb .tree {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  margin-top: 2px;
+}
+
+.sb .grp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+}
+
+.sb .tree .grp:not(:first-child),
+.sb .tree .grp + .tree-row {
+  margin-top: 6px;
+}
+
+.sb .kids {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+}
+
+.sb .kids::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 2px;
+  left: calc(10.5px + (var(--level) - 1) * 16px);
+  width: 1px;
+  background: var(--color-border);
+  pointer-events: none;
+}
+
+.sb .empty-tree {
+  padding: 8px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sb .no-folder-actions {
+  display: grid;
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+/* Search hits in place of the tree (AC-12). */
+.sb .sp-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sb .sp-sum {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  padding: 4px 4px 4px 8px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.sb .sp-sum .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.sb .sp-res {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+}
+
+.sb button.res {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 6px 3px 18px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--color-text-muted);
+  font: 12.5px/1.45 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sb button.res:hover {
+  background: var(--color-hover);
+}
+
+.sb .res .ln {
+  flex: none;
+  min-width: 22px;
+  color: var(--color-text-faint);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sb .res .tx {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb .res .p {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--color-text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Foot: settings, then the theme cycle button. */
+.sb-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.sb-foot .grow {
+  flex: 1;
+}
+
+/* At 760 px or less the visible sidebar floats over the note (AC-4). */
+@media (max-width: 760px) {
+  .shell .sb {
+    position: absolute;
+    z-index: 40;
+    height: 100%;
+    box-shadow: var(--shadow-lg);
+  }
+
+  .shell.no-sb .sb {
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb,
+  button.sb-edge,
+  .sb .tw .icon {
+    transition: none;
+  }
 }

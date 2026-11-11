@@ -74,10 +74,10 @@ input:focus-visible {
 }
 
 .shell {
+  position: relative;
   height: 100vh;
   min-height: 0;
   display: flex;
-  flex-direction: column;
   overflow: hidden;
 }
 
@@ -125,39 +125,6 @@ input:focus-visible {
   padding: 0.4rem 0.55rem;
   background: var(--surface-strong);
   color: var(--ink);
-}
-
-.workarea {
-  flex: 1;
-  display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  min-height: 0;
-  transition: grid-template-columns var(--motion-slow) var(--ease-standard);
-}
-
-.nav-column {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  background: var(--color-bg);
-  border-inline-end: 1px solid var(--color-border);
-}
-
-.nav-rest {
-  display: flex;
-  flex-direction: column;
-  width: var(--sidebar-width);
-  min-width: var(--sidebar-width);
-  height: 100%;
-  min-height: 0;
-}
-
-.nav-rest > nav.sidebar {
-  flex: 1;
-  border-inline-end: 0;
 }
 
 .nav-follow {
@@ -229,11 +196,6 @@ input:focus-visible {
   font-size: 0.85rem;
 }
 
-.root-name {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
 .folder-name.chosen,
 .note-name.active {
   border-color: var(--accent);
@@ -270,90 +232,10 @@ input:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.row-actions,
-.tree-actions {
+.row-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-}
-
-.tree {
-  list-style: none;
-  margin: 0.6rem 0 0;
-  padding: 0;
-  display: grid;
-  gap: 0.55rem;
-}
-
-.tree .tree {
-  margin: 0.45rem 0 0 0.35rem;
-  padding-left: 0.7rem;
-  border-left: 2px solid var(--line);
-}
-
-.tree-row {
-  display: flex;
-  gap: 0.35rem;
-  align-items: stretch;
-}
-
-.folder-name,
-.note-name {
-  flex: 1;
-  text-align: left;
-  overflow-wrap: anywhere;
-  font-weight: 700;
-}
-
-.note-name {
-  font-weight: 400;
-}
-
-.folder-name::before,
-.note-name::before {
-  content: "";
-  display: inline-block;
-  margin-right: 0.45rem;
-  vertical-align: -0.05rem;
-  border: 2px solid currentColor;
-  border-radius: 2px;
-}
-
-.folder-name::before {
-  width: 0.95rem;
-  height: 0.7rem;
-}
-
-.note-name::before {
-  width: 0.7rem;
-  height: 0.9rem;
-}
-
-.twist {
-  width: 2.4rem;
-  min-height: 2.4rem;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.chevron {
-  width: 0.45rem;
-  height: 0.45rem;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: rotate(-45deg);
-  margin-top: -0.15rem;
-}
-
-.chevron.open {
-  transform: rotate(45deg);
-  margin-top: 0.1rem;
-}
-
-.nested-empty {
-  margin: 0.35rem 0 0.2rem;
 }
 
 button.danger {
@@ -371,6 +253,7 @@ button.danger {
 }
 
 .stage {
+  flex: 1;
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -507,27 +390,6 @@ button.danger {
   font-size: 0.9rem;
 }
 
-.search-results,
-.recent-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.35rem;
-}
-
-.search-hit,
-.recent-hit {
-  width: 100%;
-  text-align: left;
-  display: grid;
-  gap: 0.25rem;
-}
-
-.search-snippet {
-  overflow-wrap: anywhere;
-}
-
 .diagnostics ul {
   list-style: none;
   margin: 0;
@@ -547,49 +409,6 @@ button.danger {
 .diagnostic.error {
   background: var(--danger-bg);
   border-color: var(--danger);
-}
-
-.shell.nav-collapsed .workarea {
-  grid-template-columns: 2.5rem minmax(0, 1fr);
-}
-
-.nav-rail {
-  position: absolute;
-  z-index: 2;
-  top: 0.15rem;
-  left: 0;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--motion-fast) var(--ease-standard);
-}
-
-.shell.nav-collapsed .nav-rail {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.nav-rail,
-.nav-collapse {
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-}
-
-.nav-rail {
-  height: 2.5rem;
-  width: 2.5rem;
-  font-weight: 650;
-}
-
-.nav-tools {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0.15rem 0.35rem 0;
-}
-
-.nav-collapse {
-  padding: 0.2rem;
-  border-radius: 6px;
 }
 
 .stage-body,
@@ -939,24 +758,10 @@ button.table-cell.on {
 }
 
 @media (max-width: 900px) {
-  .workarea {
-    grid-template-columns: 1fr;
-    overflow: auto;
-  }
-
-  .nav-column {
-    max-height: none;
-  }
-
   .panes,
   .panes.split,
   .panes.source,
   .panes.rendered {
     grid-template-columns: 1fr;
-  }
-
-  .nav-column {
-    border-inline-end: 0;
-    border-bottom: 1px solid var(--color-border);
   }
 }
