@@ -50,6 +50,8 @@ Evidence: scripts `S\t60.mjs` to `S\t80.mjs`, screenshots `S\shots\83-close-prom
 
 Next: `/debug` it, then a regression test.
 
+Resolution (2026-11-11, `/debug`): fixed in a `fix(tabs)` commit on this branch. The cause was not the `untrack` change. When the active tab changes, Svelte reruns the editor attachment, and its teardown (`editorAttachment` in `src/lib/state/session.svelte.ts`) ran `snapshotActive()`. Svelte runs a teardown with the `$state` values from before the flush, so the teardown saw the old `activeId` and the old tab list. The snapshot then wrote the editor text (already the neighbour's) into the closed tab and assigned that stale list back to `tabs`, which brought the closed tab back. The same teardown also gave the previous tab the next tab's text on a plain tab switch. `origin/main` has the bug too: the same probe test run on an `origin/main` worktree brought the closed tab back with the neighbour's text. The fix records which tab the editor document belongs to in a plain field (`editorTabId`). The teardown only snapshots when the editor still holds its own tab, and a save, snapshot or Save As only takes editor text for the tab that text was loaded for. Regression tests: "closing the active tab" in `src/lib/state/session.svelte.test.ts` (close with autosave on and off, and a tab switch), mounted with the real `NoteStage`. They fail without the fix and pass with it. Not run again in the native app yet: verify again.
+
 ## Per criterion verdicts
 
 Verdict words: met, specced but missing, specced but not applied, blocked. "Rust tests" means the Rust unit tests named in the cell passed in the `cargo test` run above.
