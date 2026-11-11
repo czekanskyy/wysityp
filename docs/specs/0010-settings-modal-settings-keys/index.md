@@ -235,6 +235,12 @@ Actions with no feature (subscript, superscript, symbol, clear formatting) are n
 - With `restore_tabs` off, drafts that hold text still open at start (`restore_drafts`), because no other place in the app lists the drafts folder. Blank drafts do not open, and the stored session is neither read nor written.
 - With `autosave` off, the save when the window loses focus is skipped too. `Ctrl+S`, the tab close prompt, and the window close flush still save.
 - `split` is the source editor plus the preview pane. The decorated rendered editor shows only in the `page` view.
+- The shortcut list takes its groups and labels from the app's own action table in `src/lib/actions.ts`, not from the prototype's `ACTIONS`. So the groups are PLIK, EDYCJA, WIDOK and so on, labels such as "Zapisz notatkę" and "Eksportuj PDF" follow the app menus, and prototype rows for actions the app does not have are absent.
+- The page font hint "Czcionka zainstalowana na tym komputerze. Plik notatki się nie zmienia." (`font_other_hint`) is app text for the custom installed-font field, which the prototype does not have. It extends the font input difference above.
+- The ligature hint is set in the code font, so with ligatures on it shows `=>` and `!=` as the joined glyph. The prototype shows plain characters. The hint is meant to show what the switch does.
+- At 820 px and below, so at 760 px too, each row stacks its label above its control (AC-2). The prototype keeps them side by side there.
+- The segmented control keeps its shared 28 px option height (`--control-sm`) inside the modal, not the prototype's 22 px, so rows with one are about 6 px taller. Shrinking it would drop the target under 24 px for the whole app. Other row spacing follows the prototype: a hint keeps a 1em bottom margin, the preview captions keep a 1em margin above and below, and the section scrollbar is the prototype's thin one.
+- **AC-21** keeps the editor's rule from spec 0002 (AC-9): Enter on an empty list item removes its marker and leaves a blank line above the caret. The list ends there, and the blank line keeps the next sentence from becoming a continuation of the item, which Enter would turn back into a marker. This is on purpose, not a leftover.
 
 ### Assumptions
 

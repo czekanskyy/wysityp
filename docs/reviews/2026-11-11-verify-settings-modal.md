@@ -162,3 +162,32 @@ Compared at 1440 by 900 in light and dark, and the modal at 760, after resetting
 ## Clean up
 
 The app, the dev command, the prototype server and the headless Edge were stopped. The Claude preview server on port 1420 was left alone. The fake package folders were removed. The settings file was restored byte for byte (hash above).
+
+## Resolution of the observations and differences (2026-11-11)
+
+F1 was fixed earlier (see its own resolution above). This pass handled "Other observations" and "Differences the spec does not record". Each fix has a jsdom test where the page can reach it. The look was compared with the prototype at 1440 by 900 in light and dark, on the Vite page with a mocked backend.
+
+Fixed in code:
+
+- Package list on reopen: `SettingsPackages.svelte` now takes an `active` prop (the modal's `open`) and reloads each time the modal opens on it, as well as when the section is entered.
+- Stepper double click: a click now steps from the value last requested, not from the value still shown, so two quick clicks count two steps. The pending value is dropped once the saved value arrives or a write fails.
+- Esc in a shortcut recording also clears an older notice or refusal.
+- The extra empty Tab stop at the end of the focus cycle: Chromium made the preview box and the source `pre` focusable because they scroll and hold no control. Both have `tabindex="-1"` now.
+- Nav focus ring: reopening the modal by mouse no longer shows a ring on the section. It shows when the last input was the keyboard, and as soon as a key is pressed.
+- Differences 3, 4 and 7: preview captions keep a 1em margin above and below, as the prototype's paragraphs do (card top at 74 against 74.3, "Źródło" caption at 509 against 511.6). A hint keeps a 1em bottom margin. The modal's scrollbar is the prototype's thin one, which also gives the content its 10 px back, so hints wrap where the prototype's do.
+- Difference 6: the path and its button stay in one row. A long path wraps inside its own box.
+
+Recorded in the spec (`### Recorded differences from the prototype`) and not changed:
+
+- Differences 1, 2, 5 and 9 (shortcut groups and labels, the page font hint, the ligature glyphs, the stacked rows at 760).
+- The segmented control keeps its 28 px option height, so Wygląd rows with one stay about 6 px taller than the prototype's. The first row of Edytor źródła is taller for the custom font field.
+- Enter on an empty list item (AC-21) removes the marker and leaves a blank line. That is the rule of spec 0002 (AC-9), so the code stays.
+
+Not reproduced:
+
+- "A clean tab can show a dirty dot after you leave it." This was the same teardown bug as F1. After the F1 fix, a jsdom session test that switches away from a clean tab and back finds every tab clean and saved, with no write. The test fails against the code before that fix.
+
+Not touched:
+
+- The low contrast of source text on the dark theme with the beige page colour (not measured).
+- A related finding from the test above: switching away from a clean note that has CRLF line endings saves it with LF, with no edit. That is the existing line ending follow-up in the spec.
