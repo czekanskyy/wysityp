@@ -322,7 +322,7 @@ Every string below is new unless marked *existing*. Keys are a suggestion; `/dev
 | `dlg_close` | Zamknij (Esc) | Close (Esc) |
 | `dlg_cancel` | Anuluj | Cancel |
 | `confirm_delete_title` | Usunąć „{name}”? | Delete “{name}”? |
-| `confirm_delete_text` | Plik zostanie usunięty z dysku. Tego nie da się cofnąć. | The file is deleted from disk. This cannot be undone. |
+| `confirm_delete` *existing* | Usunąć tę notatkę albo ten folder? Folder zabiera ze sobą wszystko, co jest w środku. Tego nie da się cofnąć. | Delete this note or folder? A folder takes everything inside it with it. You cannot undo this. |
 | `home_greeting_day` / `home_greeting_evening` | Dzień dobry. Co dziś notujemy? / Dobry wieczór. Co dziś notujemy? | Good morning. What are we noting today? / Good evening. What are we noting today? |
 | `home_open_other` | Otwórz inny folder | Open another folder |
 | `home_templates` | Zacznij od szablonu | Start from a template |
@@ -395,7 +395,8 @@ Settled here because the owner was away and the call is not theirs. Each is the 
 17. The card menu has no Eksportuj do PDF: export works on the open note only today.
 18. The pin buttons (sidebar head, status bar, view bar) are not drawn. They belong to autohide in slice 4.
 19. The AI button in the top bar is not drawn.
-20. Copy path writes the absolute path for a loose note or a draft, and the folder relative key joined to the folder path for a folder note.
+20. Delete always asks first. `confirm_delete` keeps no control and is not read, because delete is still permanent (spec 0010, line 220). The confirm dialog's text is the existing `confirm_delete` sentence.
+21. Copy path writes the absolute path for a loose note or a draft, and the folder relative key joined to the folder path for a folder note.
 
 ## Decisions waiting for the user
 
@@ -447,7 +448,7 @@ Spec 0011 changes these lines when it is built. Until then they describe the app
 | 0010, line 219 | Układ hidden until slice 2 | Shown (AC-37) |
 | 0010, line 229 | No toast system | Toasts in the shell; the modal stays inline |
 
-Stale lines from spec 0010 that this slice does not touch were fixed in place in the same change as this spec: 0001 lines 56 and 74 (PDF export compiles a wrapper with the page defaults), 0004 line 33 (the appearance dialog is gone), 0006 line 435 (PDF defaults are stored), 0007 lines 8, 20, 24, 27, and 33 (the drafts folder can be chosen, `restore_tabs`, `autosave_delay`), and 0009 line 18 (the sidebar chord).
+Stale lines from spec 0010 that this slice does not touch were fixed in place in the same change as this spec: 0001 lines 56 and 74 (PDF export compiles a wrapper with the page defaults), 0004 line 33 (the appearance dialog is gone), 0006 line 435 (PDF defaults are stored), 0007 lines 8, 20, 24, 27, 33, and 35 (the drafts folder can be chosen, `restore_tabs`, `autosave_delay`, the view switch on the toolbar), and 0009 line 18 (the sidebar chord). The lines this slice changes carry a short italic pointer to spec 0011.
 
 ## Build plan
 
