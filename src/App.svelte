@@ -170,5 +170,7 @@
     onRestoreTabs={(next) =>
       void session.setSetting({ key: "restore_tabs", value: next })}
     onFonts={(source, render) => void session.setFonts(source, render)}
+    onSetting={(change) => void session.setSetting(change)}
+    onStartView={(next) => void session.setStartView(next)}
   />
 </div>

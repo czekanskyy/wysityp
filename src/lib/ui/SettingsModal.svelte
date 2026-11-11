@@ -8,12 +8,25 @@
     type UiSize,
   } from "../appearance";
   import { RENDER_FONT_CHOICES, SOURCE_FONT_CHOICES } from "../fonts";
+  import type { SettingChange } from "../../bindings";
+  import {
+    LINE_HEIGHT_RANGE,
+    RENDER_SIZE_RANGE,
+    SOURCE_SIZE_RANGE,
+    atMax,
+    atMin,
+    formatLineHeight,
+    formatSeconds,
+    stepValue,
+  } from "../editorSettings";
   import type { AppLocale } from "../locale";
+  import { AUTOSAVE_DELAYS, type NoteView } from "../noteSafety";
   import { hintParts, type SettingsCopy } from "../settingsLabels";
   import Icon from "./Icon.svelte";
   import type { IconId } from "./icons";
   import SegmentedControl from "./SegmentedControl.svelte";
   import SettingsPreview from "./SettingsPreview.svelte";
+  import Stepper from "./Stepper.svelte";
   import type { NotePageColor, SegmentOptions } from "./types";
 
   type SectionId = "general" | "appearance" | "editor" | "page";
@@ -46,6 +59,8 @@
     onPageFollow,
     onRestoreTabs,
     onFonts,
+    onSetting,
+    onStartView,
   }: {
     open: boolean;
     restore: HTMLElement | null;
@@ -63,6 +78,8 @@
     onPageFollow: (next: boolean) => void;
     onRestoreTabs: (next: boolean) => void;
     onFonts: (source: string, render: string) => void;
+    onSetting: (change: SettingChange) => void;
+    onStartView: (next: NoteView) => void;
   } = $props();
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
@@ -103,6 +120,17 @@
     { value: "s", label: copy.uiSizes.s },
     { value: "m", label: copy.uiSizes.m },
     { value: "l", label: copy.uiSizes.l },
+  ] as SegmentOptions);
+
+  const viewOptions = $derived([
+    { value: "source", label: copy.views.source },
+    { value: "split", label: copy.views.split },
+    { value: "rendered", label: copy.views.rendered },
+  ] as SegmentOptions);
+
+  const alignOptions = $derived([
+    { value: "left", label: copy.alignLeft },
+    { value: "justify", label: copy.alignJustify },
   ] as SegmentOptions);
 
   function listed(choices: readonly string[], value: string): boolean {
@@ -176,6 +204,39 @@
     // A swatch picks a colour by hand, so it turns matching off first.
     if (view.pageFollow) onPageFollow(false);
     if (next !== view.pageColor) onPageColor(next);
+  }
+
+  function stepSourceSize(direction: 1 | -1) {
+    const value = stepValue(
+      view.prefs.sourceSize,
+      direction,
+      SOURCE_SIZE_RANGE,
+    );
+    if (value !== view.prefs.sourceSize) {
+      onSetting({ key: "source_size", value });
+    }
+  }
+
+  function stepRenderSize(direction: 1 | -1) {
+    const value = stepValue(
+      view.prefs.renderSize,
+      direction,
+      RENDER_SIZE_RANGE,
+    );
+    if (value !== view.prefs.renderSize) {
+      onSetting({ key: "render_size", value });
+    }
+  }
+
+  function stepLineHeight(direction: 1 | -1) {
+    const value = stepValue(
+      view.prefs.lineHeight,
+      direction,
+      LINE_HEIGHT_RANGE,
+    );
+    if (value !== view.prefs.lineHeight) {
+      onSetting({ key: "line_height", value });
+    }
   }
 
   function chooseSection(next: SectionId) {
@@ -470,6 +531,143 @@
             </div>
             {@render hint(copy.sourceFontHint, "st-source-hint")}
           </div>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.sourceSizeLabel}</span>
+            <div class="row2">
+              <Stepper
+                label={copy.sourceSizeLabel}
+                text={copy.px(view.prefs.sourceSize)}
+                lessLabel={copy.stepLess}
+                moreLabel={copy.stepMore}
+                atMin={atMin(view.prefs.sourceSize, SOURCE_SIZE_RANGE)}
+                atMax={atMax(view.prefs.sourceSize, SOURCE_SIZE_RANGE)}
+                onstep={stepSourceSize}
+              />
+            </div>
+          </div>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.ligaturesLabel}</span>
+            <div class="row2">
+              {@render switchButton(
+                view.prefs.ligatures,
+                copy.ligaturesLabel,
+                (next) => onSetting({ key: "ligatures", value: next }),
+                "st-ligatures-hint",
+              )}
+            </div>
+            {@render hint(copy.ligaturesHint, "st-ligatures-hint")}
+          </div>
+        </section>
+        <section class="st-sec" aria-labelledby="st-typing">
+          <h3 id="st-typing">{copy.typingHeading}</h3>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.startViewLabel}</span>
+            <div class="row2">
+              <SegmentedControl
+                label={copy.startViewLabel}
+                options={viewOptions}
+                value={view.startView}
+                onchange={(next) => {
+                  if (
+                    next === "source" ||
+                    next === "split" ||
+                    next === "rendered"
+                  )
+                    onStartView(next);
+                  return false;
+                }}
+              />
+            </div>
+          </div>
+          <div class="cd">
+            <div class="r">
+              <div class="t"><b>{copy.lineNumbers}</b></div>
+              {@render switchButton(
+                view.prefs.lineNumbers,
+                copy.lineNumbers,
+                (next) => onSetting({ key: "line_numbers", value: next }),
+              )}
+            </div>
+            <div class="r">
+              <div class="t"><b>{copy.wrap}</b></div>
+              {@render switchButton(view.prefs.wrap, copy.wrap, (next) =>
+                onSetting({ key: "wrap", value: next }),
+              )}
+            </div>
+            <div class="r">
+              <div class="t">
+                <b>{copy.autopair}</b>
+                <small id="st-autopair-hint">
+                  {#each hintParts(copy.autopairHint) as part, index (index)}{#if part.code}<code
+                        >{part.text}</code
+                      >{:else}{part.text}{/if}{/each}
+                </small>
+              </div>
+              {@render switchButton(
+                view.prefs.autopair,
+                copy.autopair,
+                (next) => onSetting({ key: "autopair", value: next }),
+                "st-autopair-hint",
+              )}
+            </div>
+            <div class="r">
+              <div class="t">
+                <b>{copy.listContinue}</b>
+                <small id="st-list-hint">
+                  {#each hintParts(copy.listContinueHint) as part, index (index)}{#if part.code}<code
+                        >{part.text}</code
+                      >{:else}{part.text}{/if}{/each}
+                </small>
+              </div>
+              {@render switchButton(
+                view.prefs.listContinue,
+                copy.listContinue,
+                (next) => onSetting({ key: "list_continue", value: next }),
+                "st-list-hint",
+              )}
+            </div>
+          </div>
+        </section>
+        <section class="st-sec" aria-labelledby="st-saving">
+          <h3 id="st-saving">{copy.savingHeading}</h3>
+          <div class="cd">
+            <div class="r">
+              <div class="t">
+                <b>{copy.autosave}</b>
+                <small id="st-autosave-hint">{copy.autosaveHint}</small>
+              </div>
+              {@render switchButton(
+                view.autosave,
+                copy.autosave,
+                (next) => onSetting({ key: "autosave", value: next }),
+                "st-autosave-hint",
+              )}
+            </div>
+            <div class="r">
+              <div class="t">
+                <b id="st-delay-label">{copy.autosaveDelay}</b>
+              </div>
+              <select
+                class="st-select"
+                aria-labelledby="st-delay-label"
+                value={String(view.autosaveDelay)}
+                disabled={!view.autosave}
+                onchange={(event) =>
+                  onSetting({
+                    key: "autosave_delay",
+                    value: Number(event.currentTarget.value),
+                  })}
+              >
+                {#each AUTOSAVE_DELAYS as seconds (seconds)}
+                  <option value={String(seconds)}
+                    >{copy.autosaveAfter(
+                      formatSeconds(seconds, view.locale),
+                    )}</option
+                  >
+                {/each}
+              </select>
+            </div>
+          </div>
         </section>
       {:else}
         <h2>{copy.page}</h2>
@@ -511,6 +709,49 @@
               `${copy.renderFontHint} ${copy.fontOtherHint}`,
               "st-render-hint",
             )}
+          </div>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.renderSizeLabel}</span>
+            <div class="row2">
+              <Stepper
+                label={copy.renderSizeLabel}
+                text={copy.px(view.prefs.renderSize)}
+                lessLabel={copy.stepLess}
+                moreLabel={copy.stepMore}
+                atMin={atMin(view.prefs.renderSize, RENDER_SIZE_RANGE)}
+                atMax={atMax(view.prefs.renderSize, RENDER_SIZE_RANGE)}
+                onstep={stepRenderSize}
+              />
+            </div>
+          </div>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.lineHeightLabel}</span>
+            <div class="row2">
+              <Stepper
+                label={copy.lineHeightLabel}
+                text={formatLineHeight(view.prefs.lineHeight, view.locale)}
+                lessLabel={copy.stepLess}
+                moreLabel={copy.stepMore}
+                atMin={atMin(view.prefs.lineHeight, LINE_HEIGHT_RANGE)}
+                atMax={atMax(view.prefs.lineHeight, LINE_HEIGHT_RANGE)}
+                onstep={stepLineHeight}
+              />
+            </div>
+          </div>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.alignLabel}</span>
+            <div class="row2">
+              <SegmentedControl
+                label={copy.alignLabel}
+                options={alignOptions}
+                value={view.prefs.align}
+                onchange={(next) => {
+                  if (next === "left" || next === "justify")
+                    onSetting({ key: "align", value: next });
+                  return false;
+                }}
+              />
+            </div>
           </div>
         </section>
       {/if}

@@ -11,6 +11,7 @@ export { default as SegmentedControl } from "./SegmentedControl.svelte";
 export { default as SettingsModal } from "./SettingsModal.svelte";
 export { default as SettingsPreview } from "./SettingsPreview.svelte";
 export { default as Sidebar } from "./Sidebar.svelte";
+export { default as Stepper } from "./Stepper.svelte";
 export { default as Tag } from "./Tag.svelte";
 export { default as TextField } from "./TextField.svelte";
 export { default as Toolbar } from "./Toolbar.svelte";
