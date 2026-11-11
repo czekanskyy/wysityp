@@ -276,9 +276,11 @@ dialog.settings-modal[open]::backdrop {
 }
 
 /* Reopened by mouse: the section that gets focus shows no ring until a key
-   is pressed (the class is set in SettingsModal.svelte). */
+   is pressed (the class is set in SettingsModal.svelte). The ring is the
+   box-shadow from `button:focus-visible` in app.css, so both go. */
 dialog.settings-modal.quiet .st-nav button:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 
 .st-nav button:hover {
@@ -892,19 +894,17 @@ button.pc[aria-checked="true"] {
   color: var(--color-text);
 }
 
-.src-prev .s {
-  font-weight: 700;
-}
-
 .src-prev .mth {
   color: var(--color-math);
 }
 
+/* Markup signs (`=`, `*`, `-`) are muted, as in the source editor. */
 .src-prev .mk {
   color: var(--color-markup);
 }
 
 .src-prev .c {
+  font-style: italic;
   color: var(--syntax-comment);
 }
 
@@ -1074,15 +1074,20 @@ button.krec:focus-visible {
   margin-top: 4px;
 }
 
-/* Pliki i foldery */
+/* Pliki i foldery: a plain path in the text colour, no tinted box, with the
+   button right after it. */
 .st-main code.st-path {
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-width: 0;
+  padding: 0;
   overflow-wrap: anywhere;
   font-size: 12px;
+  color: var(--color-text);
+  background: none;
+  border-radius: 0;
 }
 
-/* The buttons stay beside the path: a long path wraps inside its own box. */
+/* The buttons stay beside the path: a long path wraps in its own column. */
 .st-main .row2.st-pathrow {
   flex-wrap: nowrap;
 }

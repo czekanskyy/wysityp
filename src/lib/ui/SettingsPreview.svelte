@@ -4,7 +4,7 @@
   import type { SettingsCopy } from "../settingsLabels";
   import type { NotePageColor } from "./types";
 
-  type Token = { text: string; kind?: "k" | "h" | "s" | "mth" | "mk" | "c" };
+  type Token = { text: string; kind?: "k" | "h" | "mth" | "mk" | "c" };
 
   let {
     copy,
@@ -20,10 +20,15 @@
 
   // A small Typst note. The math and code are content, so they stay as is.
   const source = $derived<Token[][]>([
-    [{ text: `= ${sample.title}`, kind: "h" }],
+    [
+      { text: "=", kind: "mk" },
+      { text: ` ${sample.title}`, kind: "h" },
+    ],
     [],
     [
-      { text: `*${sample.theorem}*`, kind: "s" },
+      { text: "*", kind: "mk" },
+      { text: sample.theorem },
+      { text: "*", kind: "mk" },
       { text: ` ${sample.theoremName}` },
     ],
     [
