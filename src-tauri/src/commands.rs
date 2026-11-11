@@ -8,6 +8,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::AppState;
 use crate::access::{self, AccessGate, PlacedNote, SessionRestore};
+use crate::drafts;
 use crate::error::{AppError, AppResult};
 use crate::files::{self, Note, SAMPLE_PATH, SAMPLE_TEXT, SearchHit, TreeNode, WorkspaceInfo};
 use crate::packages;
@@ -934,6 +935,74 @@ pub fn set_keys(
     let path = settings_file(&state)?;
     let saved = settings::set_keys(&path, &keys).map_err(String::from)?;
     settings_for_page(&state, saved)
+}
+
+/// Pick a new drafts folder in a native dialog and move every draft and its
+/// assets folder there. Cancel returns none. The page saves open draft tabs
+/// before it calls this. A clash or a failed move changes nothing.
+#[tauri::command]
+#[specta::specta]
+pub fn choose_drafts_dir(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<drafts::DraftsMove>, String> {
+    let settings_path = settings_file(&state)?;
+    let Some(picked) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let picked = dialog_path(picked)?;
+    let changed = {
+        // Held through the move, so no save or create reaches the drafts
+        // folder while its files are on the way.
+        let mut gate = access_gate(&state)?;
+        let current = gate.drafts_dir().to_path_buf();
+        let workspace = gate.workspace().map(Path::to_path_buf);
+        let changed = drafts::change_drafts_dir(
+            &settings_path,
+            &current,
+            &picked,
+            workspace.as_deref(),
+            &mut drafts::move_entry,
+        )
+        .map_err(String::from)?;
+        gate.set_drafts(changed.folder.clone());
+        changed
+    };
+    let mut moved = Vec::new();
+    for (from, to) in changed.moved {
+        baselines(&state)?.retarget(&from, &to);
+        // The stored session follows even when the page does not write it.
+        let _ = settings::retarget_stored_paths(&settings_path, Path::new(&from), Path::new(&to));
+        moved.push(drafts::MovedDraft { from, to });
+    }
+    let saved = settings::load_settings(&settings_path).unwrap_or(changed.settings);
+    Ok(Some(drafts::DraftsMove {
+        settings: settings_for_page(&state, saved)?,
+        moved,
+    }))
+}
+
+/// The settings file text for the read only viewer, with the path Rust uses.
+/// Only this app's settings file is read, and nothing is written.
+#[tauri::command]
+#[specta::specta]
+pub fn read_settings_file(state: State<'_, AppState>) -> Result<SettingsFileText, String> {
+    let path = settings_file(&state)?;
+    let text = settings::read_raw(&path).map_err(String::from)?;
+    Ok(SettingsFileText {
+        path: path.to_string_lossy().to_string(),
+        exists: text.is_some(),
+        text: text.unwrap_or_default(),
+    })
+}
+
+/// The settings file for the viewer. `exists` is false before the first
+/// settings change, and `text` is then empty.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct SettingsFileText {
+    pub path: String,
+    pub exists: bool,
+    pub text: String,
 }
 
 /// The spoken greeting word, or an empty string. Never an error on the page.

@@ -324,6 +324,34 @@ pub fn set_setting(path: &Path, change: &SettingChange) -> AppResult<Settings> {
     Ok(settings_view(&file))
 }
 
+/// Write only `drafts_dir`. A path that is empty or not absolute is refused
+/// with `BadSetting` and the file is untouched. Moving the drafts is the
+/// caller's job; this only stores the folder.
+pub fn set_drafts_dir(path: &Path, folder: &Path) -> AppResult<Settings> {
+    let text = folder.to_string_lossy().to_string();
+    if text.is_empty() || !folder.is_absolute() {
+        return Err(AppError::BadSetting {
+            key: "drafts_dir".to_string(),
+        });
+    }
+    let mut file = load_file(path)?;
+    let _ = file
+        .object
+        .insert("drafts_dir".to_string(), Value::String(text));
+    save_file(path, &file)?;
+    Ok(settings_view(&file))
+}
+
+/// The settings file exactly as it is on disk, for the read only viewer.
+/// A missing file is `None`, and nothing is created or written.
+pub fn read_raw(path: &Path) -> AppResult<Option<String>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(AppError::io(path, err)),
+    }
+}
+
 /// Write only `keys`, the full shortcut override map the page wants.
 ///
 /// Every entry must be a valid binding or the whole map is refused with
@@ -2553,6 +2581,41 @@ mod tests {
             load_settings(&path).unwrap().drafts_dir,
             absolute.to_string_lossy()
         );
+    }
+
+    // covers: spec 0010 AC-8, AC-9, the drafts writer refuses a relative path
+    #[test]
+    fn the_drafts_writer_stores_an_absolute_folder_and_refuses_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, "{\"locale\":\"en\",\"ai_enabled\":true}\n").unwrap();
+        let before = std::fs::read(&path).unwrap();
+        for bad in ["", "drafts", "..\\drafts"] {
+            let err = set_drafts_dir(&path, Path::new(bad)).unwrap_err();
+            assert!(matches!(err, AppError::BadSetting { .. }), "{bad}");
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+        let folder = dir.path().join("Szkice");
+        let saved = set_drafts_dir(&path, &folder).unwrap();
+        assert_eq!(saved.drafts_dir, folder.to_string_lossy());
+        assert_eq!(saved.locale, "en");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"ai_enabled\": true"), "{text}");
+    }
+
+    // covers: spec 0010 AC-36, the viewer reads the raw bytes and writes nothing
+    #[test]
+    fn the_raw_reader_returns_the_file_as_it_is_and_creates_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert_eq!(read_raw(&path).unwrap(), None);
+        assert!(!path.exists(), "reading must not create the file");
+        let body = "{\r\n  \"locale\": \"pl\",\r\n  \"accent\": \"pink\"\r\n}";
+        std::fs::write(&path, body).unwrap();
+        assert_eq!(read_raw(&path).unwrap().as_deref(), Some(body));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+        std::fs::write(&path, "{ broken").unwrap();
+        assert_eq!(read_raw(&path).unwrap().as_deref(), Some("{ broken"));
     }
 
     // covers: AC-6, every simple key round trips through the setter and a reload

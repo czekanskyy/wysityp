@@ -118,6 +118,12 @@ export const api = {
   async clearPackageCache() {
     return unwrap(await commands.clearPackageCache());
   },
+  async chooseDraftsDir() {
+    return unwrap(await commands.chooseDraftsDir());
+  },
+  async readSettingsFile() {
+    return unwrap(await commands.readSettingsFile());
+  },
   async setKeys(keys: Record<string, string>) {
     return unwrap(await commands.setKeys(keys));
   },

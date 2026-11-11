@@ -44,6 +44,17 @@ export const commands = {
 	setSetting: (change: SettingChange) => typedError<Settings, string>(__TAURI_INVOKE("set_setting", { change })),
 	/**  Write the full shortcut override map. One bad entry refuses the map. */
 	setKeys: (keys: { [key in string]: string }) => typedError<Settings, string>(__TAURI_INVOKE("set_keys", { keys })),
+	/**
+	 *  Pick a new drafts folder in a native dialog and move every draft and its
+	 *  assets folder there. Cancel returns none. The page saves open draft tabs
+	 *  before it calls this. A clash or a failed move changes nothing.
+	 */
+	chooseDraftsDir: () => typedError<DraftsMove | null, string>(__TAURI_INVOKE("choose_drafts_dir")),
+	/**
+	 *  The settings file text for the read only viewer, with the path Rust uses.
+	 *  Only this app's settings file is read, and nothing is written.
+	 */
+	readSettingsFile: () => typedError<SettingsFileText, string>(__TAURI_INVOKE("read_settings_file")),
 	/**  The packages in the Typst download cache. Rust picks the folder. */
 	listPackages: () => typedError<PackageInfo[], string>(__TAURI_INVOKE("list_packages")),
 	/**  Delete the Typst download cache, never the `@local` packages. */
@@ -91,6 +102,12 @@ export type CacheCleared = {
 	freed_bytes: number | null,
 };
 
+/**  The saved settings after a drafts folder change, and the draft keys that moved. */
+export type DraftsMove = {
+	settings: Settings,
+	moved: MovedDraft[],
+};
+
 export type MathFormula = {
 	id: string,
 	source: string,
@@ -106,6 +123,12 @@ export type MathSvg = {
 	height_px: number | null,
 	baseline_px: number | null,
 	error: string,
+};
+
+/**  One open draft key that changed. The page retargets tabs from `from` to `to`. */
+export type MovedDraft = {
+	from: string,
+	to: string,
 };
 
 export type Note = {
@@ -247,6 +270,16 @@ export type Settings = {
 	sb_autohide: boolean,
 	status_autohide: boolean,
 	vtb_autohide: boolean,
+};
+
+/**
+ *  The settings file for the viewer. `exists` is false before the first
+ *  settings change, and `text` is then empty.
+ */
+export type SettingsFileText = {
+	path: string,
+	exists: boolean,
+	text: string,
 };
 
 /**  One template open in the editor. `name` is the file name, including `.typ`. */

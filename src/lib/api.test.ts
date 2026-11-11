@@ -36,6 +36,8 @@ vi.mock("../bindings", () => ({
     setSetting: vi.fn(),
     listPackages: vi.fn(),
     clearPackageCache: vi.fn(),
+    chooseDraftsDir: vi.fn(),
+    readSettingsFile: vi.fn(),
     greetingName: vi.fn(),
   },
 }));
@@ -476,5 +478,37 @@ describe("appearance api", () => {
     } as never);
 
     await expect(api.clearPackageCache()).rejects.toThrow("access denied");
+  });
+  // covers: AC-33, AC-34 (spec 0010)
+  it("asks Rust to pick the drafts folder and sends no path", async () => {
+    mocked.chooseDraftsDir.mockResolvedValue({
+      status: "ok",
+      data: null,
+    } as never);
+    await expect(api.chooseDraftsDir()).resolves.toBeNull();
+    expect(mocked.chooseDraftsDir).toHaveBeenCalledWith();
+
+    mocked.chooseDraftsDir.mockResolvedValue({
+      status: "error",
+      error: "draft-name-taken: untitled.typ",
+    } as never);
+    await expect(api.chooseDraftsDir()).rejects.toThrow(
+      "draft-name-taken: untitled.typ",
+    );
+  });
+
+  // covers: AC-36 (spec 0010)
+  it("reads the settings file through Rust with no path sent", async () => {
+    const file = {
+      path: "C:/cfg/settings.json",
+      exists: true,
+      text: '{"locale":"pl"}',
+    };
+    mocked.readSettingsFile.mockResolvedValue({
+      status: "ok",
+      data: file,
+    } as never);
+    await expect(api.readSettingsFile()).resolves.toEqual(file);
+    expect(mocked.readSettingsFile).toHaveBeenCalledWith();
   });
 });

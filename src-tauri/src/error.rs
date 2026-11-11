@@ -40,6 +40,20 @@ pub enum AppError {
     /// `id` is the action id whose shortcut is not a valid combination.
     #[error("invalid shortcut for action: {id}")]
     BadShortcut { id: String },
+    /// A draft or assets folder of that name already sits in the picked
+    /// folder. Nothing moved. The page matches the prefix and shows `name`.
+    #[error("draft-name-taken: {name}")]
+    DraftNameTaken { name: String },
+    /// A move failed and every moved item went back. Nothing changed.
+    #[error("drafts-move-failed: {reason}")]
+    DraftsMoveFailed { reason: String },
+    /// A move failed and these items could not go back. They are still on disk.
+    #[error("drafts-move-stranded: {paths}")]
+    DraftsMoveStranded { paths: String },
+    /// The picked folder sits inside the drafts folder, holds it, or is
+    /// (or sits inside) the open folder.
+    #[error("drafts-dir-refused: {reason}")]
+    DraftsDirRefused { reason: String },
     #[error("settings are not ready yet")]
     SettingsNotReady,
     /// The page matches this prefix. The words after it are for logs.

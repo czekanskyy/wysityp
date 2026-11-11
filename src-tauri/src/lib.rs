@@ -1,6 +1,7 @@
 mod access;
 mod close_guard;
 mod commands;
+mod drafts;
 mod error;
 mod files;
 mod math_render;
@@ -88,6 +89,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::set_fonts,
         commands::set_setting,
         commands::set_keys,
+        commands::choose_drafts_dir,
+        commands::read_settings_file,
         commands::list_packages,
         commands::clear_package_cache,
         commands::greeting_name,
@@ -152,8 +155,9 @@ pub fn run() {
                 .unwrap_or(false);
             state.packages_online.store(online, Ordering::SeqCst);
             let data_dir = app.path().app_data_dir().unwrap_or(config_dir);
-            let drafts = data_dir.join("drafts");
-            let _ = std::fs::create_dir_all(&drafts);
+            // A stored folder that is gone or unusable falls back to the
+            // app data folder for this session. The key stays on disk.
+            let drafts = drafts::drafts_dir_at_start(&settings_file, &data_dir);
             if let Ok(mut gate) = state.access.lock() {
                 gate.set_drafts(drafts);
                 gate.seed_allowed(&settings::stored_loose_paths(&settings_file));
