@@ -327,6 +327,8 @@
   "settings_files_drafts_failed": "Nie udało się przenieść szkiców. Wszystkie wróciły na miejsce, a folder szkiców się nie zmienił",
   "settings_files_drafts_stranded": "Nie udało się przenieść szkiców i nie wszystkie wróciły na miejsce. Te pliki zostały w nowym folderze: {paths}",
   "settings_files_drafts_refused": "Wybierz inny folder. Folder szkiców nie może leżeć w starym folderze szkiców, zawierać go ani leżeć w otwartym folderze notatek.",
+  "settings_files_drafts_has_notes": "Wybierz pusty folder albo nowy. W wybranym folderze są już notatki Typst (na przykład {name}), a szkicami mogą być tylko pliki utworzone przez aplikację. Nic nie przeniesiono.",
+  "settings_files_drafts_too_wide": "Wybierz węższy folder. Folderem szkiców nie może być cały dysk ani sam folder użytkownika. Nic nie przeniesiono.",
   "settings_files_drafts_unsaved": "Nie zmieniono folderu, bo nie udało się zapisać otwartego szkicu. Zapisz go i spróbuj ponownie.",
   "settings_files_drafts_other": "Nie zmieniono folderu szkiców",
   "settings_files_settings": "Plik ustawień",

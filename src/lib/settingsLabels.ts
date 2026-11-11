@@ -165,6 +165,9 @@ export function settingsCopy() {
     filesDraftsStranded: (paths: string) =>
       m.settings_files_drafts_stranded({ paths }),
     filesDraftsRefused: m.settings_files_drafts_refused(),
+    filesDraftsHasNotes: (name: string) =>
+      m.settings_files_drafts_has_notes({ name }),
+    filesDraftsTooWide: m.settings_files_drafts_too_wide(),
     filesDraftsUnsaved: m.settings_files_drafts_unsaved(),
     filesDraftsOther: m.settings_files_drafts_other(),
     filesSettings: m.settings_files_settings(),

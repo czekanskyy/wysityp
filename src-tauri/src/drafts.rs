@@ -73,16 +73,43 @@ pub fn drafts_dir_at_start(settings_path: &Path, data_dir: &Path) -> PathBuf {
 }
 
 /// The picked folder, canonical, when it may hold drafts. It must be an
-/// existing folder, must not sit inside the current drafts folder or hold
-/// it, and must not be the open folder or sit inside it (a note there is a
-/// workspace note, not a draft).
+/// existing folder, must not be a drive root or the home folder itself,
+/// must not sit inside the current drafts folder or hold it, must not be
+/// the open folder or sit inside it (a note there is a workspace note, not
+/// a draft), and must not already hold a `.typ` file.
 pub fn check_target(current: &Path, picked: &Path, workspace: Option<&Path>) -> AppResult<PathBuf> {
+    check_target_in(current, picked, workspace, home_folder().as_deref())
+}
+
+/// The user's home folder, from the environment. None when it is not set.
+fn home_folder() -> Option<PathBuf> {
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
+fn check_target_in(
+    current: &Path,
+    picked: &Path,
+    workspace: Option<&Path>,
+    home: Option<&Path>,
+) -> AppResult<PathBuf> {
     if !picked.is_dir() {
         return Err(AppError::DraftsDirRefused {
             reason: format!("not a folder: {}", picked.display()),
         });
     }
     let target = files::canonical_root(picked)?;
+    let is_home = home.is_some_and(|home| {
+        let home = files::canonical_root(home).unwrap_or_else(|_| home.to_path_buf());
+        same_path(&target, &home)
+    });
+    if target.parent().is_none() || is_home {
+        return Err(AppError::DraftsDirTooWide {
+            path: target.to_string_lossy().to_string(),
+        });
+    }
     let current = files::canonical_root(current).unwrap_or_else(|_| current.to_path_buf());
     if same_path(&target, &current) {
         return Ok(target);
@@ -106,7 +133,30 @@ pub fn check_target(current: &Path, picked: &Path, workspace: Option<&Path>) -> 
             });
         }
     }
+    if let Some(name) = first_typ_entry(&target)? {
+        return Err(AppError::DraftsDirHasNotes { name });
+    }
     Ok(target)
+}
+
+/// The name of a `.typ` file (or a link named like one) directly in `dir`.
+fn first_typ_entry(dir: &Path) -> AppResult<Option<String>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|err| AppError::io(dir, err))? {
+        let entry = entry.map_err(|err| AppError::io(dir, err))?;
+        let path = entry.path();
+        let typ = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("typ"));
+        let real_dir = std::fs::symlink_metadata(&path)
+            .map(|meta| meta.is_dir())
+            .unwrap_or(false);
+        if typ && !real_dir {
+            found.push(entry.file_name().to_string_lossy().to_string());
+        }
+    }
+    found.sort();
+    Ok(found.into_iter().next())
 }
 
 /// Every draft and its assets folder, with the place each one goes. Refuses
@@ -492,7 +542,8 @@ mod tests {
     fn a_clashing_name_refuses_the_change_and_moves_nothing() {
         let s = setup();
         seed(&s.source);
-        std::fs::write(s.target.join("UNTITLED-2.TYP"), "student file").unwrap();
+        // A folder with a draft's name. A `.typ` file is refused earlier.
+        std::fs::create_dir_all(s.target.join("UNTITLED-2.TYP")).unwrap();
         let source_before = snapshot(&s.source);
         let target_before = snapshot(&s.target);
         let settings_before = std::fs::read(&s.settings).unwrap();
@@ -506,6 +557,65 @@ mod tests {
         assert_eq!(snapshot(&s.source), source_before);
         assert_eq!(snapshot(&s.target), target_before);
         assert_eq!(std::fs::read(&s.settings).unwrap(), settings_before);
+    }
+
+    // covers: spec 0010 AC-33, a folder that already holds notes is refused
+    #[test]
+    fn a_folder_that_already_holds_a_typ_file_is_refused() {
+        for name in ["lecture.typ", "UNTITLED-2.TYP"] {
+            let s = setup();
+            seed(&s.source);
+            std::fs::write(s.target.join(name), "student file").unwrap();
+            let source_before = snapshot(&s.source);
+            let target_before = snapshot(&s.target);
+            let settings_before = std::fs::read(&s.settings).unwrap();
+            let err = change_drafts_dir(&s.settings, &s.source, &s.target, None, &mut move_entry)
+                .unwrap_err();
+            assert!(
+                matches!(&err, AppError::DraftsDirHasNotes { name: found } if found == name),
+                "{err}"
+            );
+            assert!(err.to_string().starts_with("drafts-dir-has-notes: "));
+            assert_eq!(snapshot(&s.source), source_before);
+            assert_eq!(snapshot(&s.target), target_before);
+            assert_eq!(std::fs::read(&s.settings).unwrap(), settings_before);
+        }
+    }
+
+    // covers: spec 0010 AC-33, notes in a subfolder do not block the change
+    #[test]
+    fn notes_in_a_subfolder_of_the_target_do_not_block_the_change() {
+        let s = setup();
+        seed(&s.source);
+        let nested = s.target.join("week 1").join("lecture.typ");
+        std::fs::create_dir_all(nested.parent().unwrap()).unwrap();
+        std::fs::write(&nested, "= keep\n").unwrap();
+        std::fs::write(s.target.join("readme.txt"), "x").unwrap();
+        change_drafts_dir(&s.settings, &s.source, &s.target, None, &mut move_entry).unwrap();
+        assert_eq!(std::fs::read_to_string(&nested).unwrap(), "= keep\n");
+        let gate = access::AccessGate::new(s.target.clone());
+        let key = files::canonical_key(&nested).unwrap();
+        assert!(gate.resolve(&key).is_err(), "a nested note is not a draft");
+    }
+
+    // covers: spec 0010 AC-33, a drive root or the home folder is refused
+    #[test]
+    fn a_drive_root_or_the_home_folder_is_refused() {
+        let s = setup();
+        let root = s.source.ancestors().last().unwrap().to_path_buf();
+        let home = s.target.clone();
+        for picked in [root, home.clone()] {
+            let err = check_target_in(&s.source, &picked, None, Some(&home)).unwrap_err();
+            assert!(
+                err.to_string().starts_with("drafts-dir-too-wide: "),
+                "{}: {err}",
+                picked.display()
+            );
+        }
+        // A folder inside the home folder is fine.
+        let inside = home.join("Szkice");
+        std::fs::create_dir_all(&inside).unwrap();
+        assert!(check_target_in(&s.source, &inside, None, Some(&home)).is_ok());
     }
 
     // covers: spec 0010 AC-34, an assets folder name clashes too

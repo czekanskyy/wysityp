@@ -327,6 +327,8 @@
   "settings_files_drafts_failed": "Could not move the drafts. Every draft went back, and the drafts folder did not change",
   "settings_files_drafts_stranded": "Could not move the drafts, and not all of them went back. These files stayed in the new folder: {paths}",
   "settings_files_drafts_refused": "Choose another folder. The drafts folder cannot sit inside the old drafts folder, hold it, or sit inside the open notes folder.",
+  "settings_files_drafts_has_notes": "Choose an empty or new folder. The chosen folder already has Typst notes (for example {name}), and only files the app created can be drafts. Nothing was moved.",
+  "settings_files_drafts_too_wide": "Choose a narrower folder. The drafts folder cannot be a whole drive or your user folder itself. Nothing was moved.",
   "settings_files_drafts_unsaved": "The folder was not changed because an open draft could not be saved. Save it and try again.",
   "settings_files_drafts_other": "The drafts folder was not changed",
   "settings_files_settings": "Settings file",

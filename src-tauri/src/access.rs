@@ -172,7 +172,9 @@ impl AccessGate {
             }
         }
         let drafts = files::canonical_root(&self.drafts).unwrap_or_else(|_| self.drafts.clone());
-        let draft = file.starts_with(&drafts);
+        // Only a `.typ` directly in the drafts folder is a draft. A file in a
+        // subfolder is not, so a wide drafts folder never opens a whole tree.
+        let draft = file.parent() == Some(drafts.as_path());
         if !draft && !self.allow.contains(&key) {
             return Err(AppError::NotAllowed(key));
         }
@@ -550,6 +552,27 @@ mod tests {
         }
         assert!(create_draft_file(drafts.path(), "en").is_err());
         assert!(drafts.path().join("untitled.typ").is_file());
+    }
+
+    // covers: spec 0010 AC-33, only a direct child of the drafts folder is a draft
+    #[test]
+    fn a_note_in_a_subfolder_of_the_drafts_folder_is_not_a_draft() {
+        let drafts = tempfile::tempdir().unwrap();
+        let gate = AccessGate::new(files::canonical_root(drafts.path()).unwrap());
+        let top = write_typ(drafts.path(), "untitled.typ", "= top\n");
+        let nested = write_typ(&drafts.path().join("lectures"), "week1.typ", "= keep\n");
+        let in_assets = write_typ(
+            &drafts.path().join("untitled.assets"),
+            "inner.typ",
+            "= keep\n",
+        );
+        assert!(gate.resolve(&top.to_string_lossy()).unwrap().draft);
+        for path in [&nested, &in_assets] {
+            let err = gate.resolve(&path.to_string_lossy()).unwrap_err();
+            assert!(matches!(err, AppError::NotAllowed(_)), "{err}");
+            assert!(discard_draft_file(&gate, &path.to_string_lossy()).is_err());
+            assert!(path.is_file());
+        }
     }
 
     #[test]

@@ -54,6 +54,13 @@ pub enum AppError {
     /// (or sits inside) the open folder.
     #[error("drafts-dir-refused: {reason}")]
     DraftsDirRefused { reason: String },
+    /// The picked folder already holds a `.typ` file. Files that are not the
+    /// app's drafts must never become drafts. Nothing moved.
+    #[error("drafts-dir-has-notes: {name}")]
+    DraftsDirHasNotes { name: String },
+    /// The picked folder is a drive root or the user's home folder itself.
+    #[error("drafts-dir-too-wide: {path}")]
+    DraftsDirTooWide { path: String },
     #[error("settings are not ready yet")]
     SettingsNotReady,
     /// The page matches this prefix. The words after it are for logs.

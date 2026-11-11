@@ -45,6 +45,10 @@
         return copy.filesDraftsStranded(problem.paths);
       case "refused":
         return copy.filesDraftsRefused;
+      case "hasNotes":
+        return copy.filesDraftsHasNotes(problem.name);
+      case "tooWide":
+        return copy.filesDraftsTooWide;
       case "unsaved":
         return copy.filesDraftsUnsaved;
       default:

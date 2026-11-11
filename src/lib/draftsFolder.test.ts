@@ -25,6 +25,13 @@ describe("draftsProblem", () => {
     expect(draftsProblem("drafts-dir-refused: inside")).toEqual({
       kind: "refused",
     });
+    expect(draftsProblem("drafts-dir-has-notes: lecture.typ")).toEqual({
+      kind: "hasNotes",
+      name: "lecture.typ",
+    });
+    expect(draftsProblem("drafts-dir-too-wide: C:\\")).toEqual({
+      kind: "tooWide",
+    });
     expect(draftsProblem(DRAFTS_UNSAVED)).toEqual({ kind: "unsaved" });
     expect(draftsProblem("settings file is broken")).toEqual({
       kind: "other",

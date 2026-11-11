@@ -1140,6 +1140,34 @@ describe("Pliki i foldery", () => {
     expect(document.querySelector('.st-sec [role="status"]')).toBeNull();
   });
 
+  // covers: AC-33
+  it("says why a folder that holds notes or is too wide was refused", async () => {
+    const cases: [string, string][] = [
+      [
+        "drafts-dir-has-notes: wyklad.typ",
+        copy.filesDraftsHasNotes("wyklad.typ"),
+      ],
+      ["drafts-dir-too-wide: C:\\", copy.filesDraftsTooWide],
+    ];
+    for (const [error, shown] of cases) {
+      await openModal({
+        onChangeDraftsDir: vi.fn(async () => {
+          throw new Error(error);
+        }),
+      });
+      await goTo("Pliki i foldery");
+      (
+        document.querySelector(".st-set .btn.secondary") as HTMLButtonElement
+      ).click();
+      await settle();
+      const alert = document.querySelector('.st-sec [role="alert"]');
+      expect(alert?.textContent?.trim(), error).toBe(shown);
+      mounted?.unmount();
+      mounted = null;
+      document.body.innerHTML = "";
+    }
+  });
+
   // covers: AC-36
   it("shows the raw settings text read only, and rereads it on each opening", async () => {
     const read = vi.fn(async () => ({
