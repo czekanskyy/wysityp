@@ -212,12 +212,13 @@ pub fn save_template(
             None => return Err(AppError::ExternalChange),
         }
     }
+    let text = files::keep_line_endings(&path, text);
     files::write_atomically(&path, text.as_bytes())?;
     let fingerprint = files::fingerprint_of(text.as_bytes());
     baselines.store(&path, fingerprint.clone())?;
     Ok(TemplateDoc {
         name: name.to_string(),
-        text: text.to_string(),
+        text,
         fingerprint,
     })
 }
@@ -782,6 +783,30 @@ mod tests {
         save_template(&mut baselines, &templates, "mine.typ", "= New\n", true).unwrap();
         assert!(!template_changed_on_disk(&baselines, &templates, "mine.typ").unwrap());
         save_template(&mut baselines, &templates, "mine.typ", "= Again\n", false).unwrap();
+    }
+
+    // covers: spec 0010 follow up, a saved template keeps CRLF
+    #[test]
+    fn a_crlf_template_stays_crlf_when_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let templates = dir.path().join("templates");
+        std::fs::create_dir_all(&templates).unwrap();
+        let path = templates.join("mine.typ");
+        std::fs::write(&path, b"= Mine\r\nline\r\n").unwrap();
+        let mut baselines = TemplateBaselines::default();
+        baselines
+            .remember(&path, files::fingerprint_of(b"= Mine\r\nline\r\n"))
+            .unwrap();
+        save_template(
+            &mut baselines,
+            &templates,
+            "mine.typ",
+            "= Mine\nline\nQ\n",
+            false,
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"= Mine\r\nline\r\nQ\r\n");
+        assert!(!template_changed_on_disk(&baselines, &templates, "mine.typ").unwrap());
     }
 
     // covers: spec 0006 AC-8, a template that vanished counts as changed

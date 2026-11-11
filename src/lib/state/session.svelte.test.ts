@@ -844,16 +844,16 @@ describe("closing the active tab", () => {
   });
 
   /** Two note tabs with the real stage (tab strip and editor) mounted. */
-  async function twoTabs(saved: Settings) {
+  async function twoTabs(
+    saved: Settings,
+    texts: [string, string] = ["= Sample\n", "= Second\n"],
+  ) {
     // CodeMirror measures text ranges, which jsdom does not lay out.
     const range = Range.prototype as Partial<Range>;
     range.getClientRects ??= () => [] as unknown as DOMRectList;
     range.getBoundingClientRect ??= () => new DOMRect();
     api.restoreSession.mockResolvedValue({
-      files: [
-        note("sample.typ", "= Sample\n"),
-        note("second.typ", "= Second\n"),
-      ],
+      files: [note("sample.typ", texts[0]), note("second.typ", texts[1])],
       active: "C:\\Notes\\sample.typ",
     });
     api.saveNote.mockResolvedValue(null);
@@ -914,6 +914,71 @@ describe("closing the active tab", () => {
       ]);
     }
     expect(api.saveNote).not.toHaveBeenCalled();
+    stage.unmount();
+  });
+
+  const crlf: [string, string] = [
+    "= Sample\r\nfirst line\r\nsecond line\r\n",
+    "= Second\r\nother line\r\n",
+  ];
+
+  it.each([true, false])(
+    "never writes a clean CRLF note when you switch away from it (autosave %s)",
+    async (autosave) => {
+      const { session, stage } = await twoTabs(settings({ autosave }), crlf);
+      const first = session.tabs.find(
+        (tab) => tab.key === "C:\\Notes\\sample.typ",
+      );
+      const second = session.tabs.find(
+        (tab) => tab.key === "C:\\Notes\\second.typ",
+      );
+      await session.focusTab(second?.id ?? 0);
+      await settle();
+      await session.focusTab(first?.id ?? 0);
+      await settle();
+
+      for (const tab of session.tabs) {
+        expect([tab.key, tab.dirty, tab.savePhase]).toEqual([
+          tab.key,
+          false,
+          "saved",
+        ]);
+      }
+      expect(api.saveNote).not.toHaveBeenCalled();
+      stage.unmount();
+    },
+  );
+
+  it.each([true, false])(
+    "never writes a clean CRLF note when you close it (autosave %s)",
+    async (autosave) => {
+      const { session, stage } = await twoTabs(settings({ autosave }), crlf);
+      await session.closeTab(session.activeId);
+      await settle();
+      const left = session.activeId;
+      await session.closeTab(left);
+      await settle();
+
+      expect(session.tabs).toEqual([]);
+      expect(api.saveNote).not.toHaveBeenCalled();
+      stage.unmount();
+    },
+  );
+
+  it("saves an edited CRLF note once, with the edit", async () => {
+    const { session, stage } = await twoTabs(
+      settings({ autosave: false }),
+      crlf,
+    );
+    session.editor?.insertText("Q");
+    flushSync();
+    await session.saveActive();
+    await settle();
+
+    const writes = writesTo("C:\\Notes\\sample.typ");
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toContain("Q");
+    expect(session.active?.dirty).toBe(false);
     stage.unmount();
   });
 

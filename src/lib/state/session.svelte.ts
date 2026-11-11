@@ -90,6 +90,7 @@ import {
   blankTitleSelection,
   createTab,
   draftIsDisposable,
+  editorText,
   fileName,
   findTabByKey,
   isBlankDraft,
@@ -2174,15 +2175,16 @@ export class Session {
         reloadArmed: false,
         saveFailed: false,
       });
-      const live = this.editorTextOf(id) ?? placed.text;
-      if (live !== placed.text && this.activeId === id) {
+      const placedText = editorText(placed.text);
+      const live = this.editorTextOf(id) ?? placedText;
+      if (live !== placedText && this.activeId === id) {
         this.patch(id, { text: live, dirty: true, savePhase: "unsaved" });
         this.applyEditorChrome();
         const ticket = this.ticketFor(this.tabById(id));
         if (ticket) await this.enqueueSave(ticket, "auto");
       } else {
         this.patch(id, {
-          text: placed.text,
+          text: placedText,
           dirty: false,
           savePhase: "saved",
           conflict: false,
@@ -2298,7 +2300,8 @@ export class Session {
     }
   }
 
-  private replaceTabText(id: number, text: string): void {
+  private replaceTabText(id: number, raw: string): void {
+    const text = editorText(raw);
     const tab = this.tabById(id);
     if (!tab) return;
     this.editorStates.delete(id);

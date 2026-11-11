@@ -5,6 +5,7 @@ import {
   createTab,
   cycleIndex,
   draftIsDisposable,
+  editorText,
   findTabByKey,
   keyWasRemoved,
   moveItem,
@@ -25,6 +26,14 @@ describe("tabs", () => {
       "lecture.typ",
     );
     expect(tabTitle("template", "proof.typ", "Untitled")).toBe("proof.typ");
+  });
+
+  it("holds a tab's text with LF line breaks, as the editor does", () => {
+    expect(editorText("a\r\nb\rc\n")).toBe("a\nb\nc\n");
+    const tab = createTab(1, "draft", "d.typ", "= Tytuł\r\n", "Untitled");
+    expect(tab.text).toBe("= Tytuł\n");
+    expect(tab.origin).toBe("= Tytuł\n");
+    expect(draftIsDisposable(tab)).toBe(true);
   });
 
   it("focuses a note that is already open, ignoring case", () => {

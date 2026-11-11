@@ -1078,6 +1078,57 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> AppResult<()> {
     }
 }
 
+/// The line break a file uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineEnding {
+    Lf,
+    CrLf,
+}
+
+/// Which line break the bytes use. A mixed file counts as the style it has
+/// more of. A tie, or a file with no line break, counts as LF.
+pub fn line_ending_of(bytes: &[u8]) -> LineEnding {
+    let mut crlf = 0usize;
+    let mut lf = 0usize;
+    for (index, byte) in bytes.iter().enumerate() {
+        if *byte == b'\n' {
+            if index > 0 && bytes[index - 1] == b'\r' {
+                crlf += 1;
+            } else {
+                lf += 1;
+            }
+        }
+    }
+    if crlf > lf {
+        LineEnding::CrLf
+    } else {
+        LineEnding::Lf
+    }
+}
+
+/// `text` with every line break written as `ending`.
+pub fn with_line_ending(text: &str, ending: LineEnding) -> String {
+    let lf = text.replace("\r\n", "\n");
+    match ending {
+        LineEnding::Lf => lf,
+        LineEnding::CrLf => lf.replace('\n', "\r\n"),
+    }
+}
+
+/// The text to write over `file`, in the line breaks that file already has.
+///
+/// The editor hands back LF only, so a CRLF note would lose its breaks on
+/// every save. On a save that is not forced the file still holds the bytes
+/// that were opened (the fingerprint check proves it), so this is the style
+/// the note had when it was opened. A file that is not there yet keeps `text`
+/// as it is, which is LF for a new note.
+pub fn keep_line_endings(file: &Path, text: &str) -> String {
+    match std::fs::read(file) {
+        Ok(bytes) => with_line_ending(text, line_ending_of(&bytes)),
+        Err(_) => text.to_string(),
+    }
+}
+
 pub fn fingerprint_of(bytes: &[u8]) -> NoteFingerprint {
     fingerprint_bytes(bytes)
 }
@@ -1201,6 +1252,7 @@ impl NoteBaselines {
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent).map_err(|err| AppError::io(parent, err))?;
         }
+        let text = keep_line_endings(file, text);
         write_atomically(file, text.as_bytes())?;
         let fingerprint = fingerprint_bytes(text.as_bytes());
         self.by_path.insert(key, fingerprint.clone());
@@ -1281,7 +1333,8 @@ impl NoteBaselines {
                 return Err(AppError::ExternalChange);
             }
         }
-        write_note(root, &key, text)?;
+        let text = keep_line_endings(&resolve_inside_root(root, &key)?, text);
+        write_note(root, &key, &text)?;
         let fingerprint = fingerprint_bytes(text.as_bytes());
         self.by_path.insert(key, fingerprint.clone());
         Ok(fingerprint)
@@ -1411,6 +1464,104 @@ mod tests {
         assert_eq!(
             read_note(dir.path(), "notes/one.typ").unwrap().text,
             "mine again\n"
+        );
+    }
+
+    // covers: spec 0010 follow up, a saved note keeps the line breaks it was opened with
+    #[test]
+    fn save_keeps_crlf_and_the_disk_check_still_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut baselines = NoteBaselines::default();
+        let file = dir.path().join("crlf.typ");
+        std::fs::write(&file, b"= Crlf\r\nfirst\r\nsecond\r\n").unwrap();
+        let opened = read_note(dir.path(), "crlf.typ").unwrap();
+        baselines.remember(&opened.path, opened.fingerprint.clone());
+
+        // The editor hands back LF only.
+        let saved = baselines
+            .save(dir.path(), "crlf.typ", "= Crlf\nfirst\nsecond\nQ", false)
+            .unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        assert_eq!(bytes, b"= Crlf\r\nfirst\r\nsecond\r\nQ");
+        assert_eq!(saved, fingerprint_bytes(&bytes));
+        assert!(!baselines.changed_on_disk(dir.path(), "crlf.typ").unwrap());
+
+        // A second save is not refused as a change on disk.
+        baselines
+            .save(dir.path(), "crlf.typ", "= Crlf\nfirst\nsecond\nQR\n", false)
+            .unwrap();
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            b"= Crlf\r\nfirst\r\nsecond\r\nQR\r\n"
+        );
+
+        // A forced save over an outside write keeps that file's breaks too.
+        std::fs::write(&file, b"other\r\n").unwrap();
+        assert!(baselines.changed_on_disk(dir.path(), "crlf.typ").unwrap());
+        baselines
+            .save(dir.path(), "crlf.typ", "mine\nmine\n", true)
+            .unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"mine\r\nmine\r\n");
+        assert!(!baselines.changed_on_disk(dir.path(), "crlf.typ").unwrap());
+    }
+
+    // covers: spec 0010 follow up, an LF note stays LF
+    #[test]
+    fn save_keeps_lf() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut baselines = NoteBaselines::default();
+        write_note(dir.path(), "lf.typ", "= Lf\nfirst\n").unwrap();
+        let opened = read_note(dir.path(), "lf.typ").unwrap();
+        baselines.remember(&opened.path, opened.fingerprint);
+        baselines
+            .save(dir.path(), "lf.typ", "= Lf\nfirst\nQ\n", false)
+            .unwrap();
+        assert_eq!(
+            std::fs::read(dir.path().join("lf.typ")).unwrap(),
+            b"= Lf\nfirst\nQ\n"
+        );
+    }
+
+    // covers: spec 0010 follow up, a loose note keeps CRLF
+    #[test]
+    fn save_at_keeps_crlf() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut baselines = NoteBaselines::default();
+        let file = dir.path().join("loose.typ");
+        std::fs::write(&file, b"one\r\ntwo\r\n").unwrap();
+        let key = file.to_string_lossy().replace('\\', "/");
+        baselines.remember(&key, fingerprint_of(b"one\r\ntwo\r\n"));
+        let saved = baselines
+            .save_at(&key, &file, "one\ntwo\nthree\n", false)
+            .unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        assert_eq!(bytes, b"one\r\ntwo\r\nthree\r\n");
+        assert_eq!(saved, fingerprint_bytes(&bytes));
+        assert!(!baselines.changed_at(&key, &file).unwrap());
+    }
+
+    // covers: spec 0010 follow up, a mixed file keeps the style it has more of
+    #[test]
+    fn line_ending_follows_the_dominant_style() {
+        assert_eq!(line_ending_of(b"a\r\nb\r\nc\n"), LineEnding::CrLf);
+        assert_eq!(line_ending_of(b"a\r\nb\nc\n"), LineEnding::Lf);
+        assert_eq!(line_ending_of(b"a\r\nb\n"), LineEnding::Lf);
+        assert_eq!(line_ending_of(b"one line"), LineEnding::Lf);
+        assert_eq!(line_ending_of(b""), LineEnding::Lf);
+        assert_eq!(
+            with_line_ending("a\nb\r\nc", LineEnding::CrLf),
+            "a\r\nb\r\nc"
+        );
+        assert_eq!(with_line_ending("a\r\nb\nc", LineEnding::Lf), "a\nb\nc");
+    }
+
+    // covers: spec 0010 follow up, a file that is not there yet is written as given (LF)
+    #[test]
+    fn keep_line_endings_leaves_a_new_file_as_given() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            keep_line_endings(&dir.path().join("new.typ"), "a\nb\n"),
+            "a\nb\n"
         );
     }
 

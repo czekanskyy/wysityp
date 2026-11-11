@@ -56,13 +56,24 @@ export function tabTitle(kind: TabKind, key: string, untitled: string): string {
   return fileName(key);
 }
 
+/**
+ * The text as the editor holds it. CodeMirror reads `\r\n` and a lone `\r`
+ * as a line break and gives `\n` back, so a tab keeps its text the same way.
+ * Otherwise a clean CRLF note looks edited and is written on leave or close.
+ * Rust puts the file's own line breaks back when it saves.
+ */
+export function editorText(text: string): string {
+  return text.replace(/\r\n?/g, "\n");
+}
+
 export function createTab(
   id: number,
   kind: TabKind,
   key: string,
-  text: string,
+  raw: string,
   untitled: string,
 ): TabModel {
+  const text = editorText(raw);
   return {
     id,
     kind,
