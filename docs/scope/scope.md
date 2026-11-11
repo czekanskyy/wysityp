@@ -29,7 +29,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 21 | Command palette and shortcut sheet | Release 1 | in-progress |
 | 22 | Search screen | Release 1 | planned |
 | 23 | Tabs, loose notes and welcome page | Release 1 | in-progress |
-| 24 | Settings modal and settings keys | Release 1 | planned |
+| 24 | Settings modal and settings keys | Release 1 | in-progress |
 | 13 | Smart suggestions for Typst and math | Release 2 | planned |
 | 14 | Visual geometry and diagrams | Release 3 | planned |
 | 15 | Markdown import | Release 4 | planned |
@@ -218,10 +218,19 @@ Several notes stay open in a tab strip. A note can be a draft or a file the stud
 **Code:** `src/App.svelte`, `src/lib/state/session.svelte.ts`, `src/lib/shell/`, `src/lib/tabs.ts`, `src/lib/editorTabs.ts`, `src/lib/noteSafety.ts`, `src-tauri/src/access.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/settings.rs`
 - [x] Build it: `/develop tabs, loose notes and welcome page`
 
-### 24. Settings modal and settings keys · needs a decision
+### 24. Settings modal and settings keys · in-progress
 Replace the small appearance dialog with the large settings modal from the approved design (`design/prototype/HANDOFF.md`, sections 10 and 12): sections on the left, the section in the middle, a live preview on the right. Every new key lives in the one settings file Rust owns. Accent colour, UI size, a page colour that follows the theme, and editing shortcuts are part of it. The AI assistant section is not.
 **Done when:** a student can open settings with `Ctrl+,`, change language, theme, accent, UI size, page colour, fonts, and shortcuts, see the preview change at once, and find every choice still there after a restart, in Polish and English, in light and dark. A missing or broken value in the settings file reads as its default and stays on disk untouched, and no control promises a behaviour the app does not have yet.
-- [ ] Design it (spec): `/architect settings modal and settings keys`
+**Spec:** [0010. Settings modal and settings keys](../specs/0010-settings-modal-settings-keys/index.md)
+- [x] Design it (spec): `/architect settings modal and settings keys`
+- [ ] Build it: `/develop settings modal and settings keys`
+  - [ ] Settings keys, validation, and setters in Rust (AC-6 to AC-9, AC-26, AC-39)
+  - [ ] The modal with Ogólne, Wygląd, Edytor źródła, and Strona, plus the live preview (AC-1 to AC-5, AC-10 to AC-22, AC-40)
+  - [ ] The shortcut editor and live key bindings (AC-23 to AC-27)
+  - [ ] PDF defaults, Typst packages, and the files section (AC-28 to AC-36)
+  - [ ] Privacy and about, and the final copy check (AC-3, AC-37, AC-38, AC-40)
+- [ ] Verify it: `/check verify settings modal and settings keys`
+- [ ] Test it: `/test settings modal and settings keys`
 
 ## Release 2: Faster typing
 
@@ -273,6 +282,7 @@ Kept on purpose, so the plan stays honest about what waits.
 - **Search replace, and search by folder name or file name**, drawn on the search screen.
 - **Symbol picker, table grid, and shapes**: they wait with math editing, tables, and visual geometry.
 - **Backups in settings**: packages, shortcut editing, privacy, and about moved to feature 24. Backups are not in the approved design and still wait.
+- **Delete to the Recycle Bin** (from spec 0010): delete is permanent today. The settings switch to skip the delete question waits until a deleted note can come back.
 - **Saved greeting name** (from spec 0005): one word the student can set. The shell already reads `display_name`. The editor waits, and it does not block the shell.
 
 ## Legend
