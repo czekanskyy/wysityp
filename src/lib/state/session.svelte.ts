@@ -5,6 +5,7 @@ import type {
   RenderDiagnostic,
   SearchHit,
   SessionRestore,
+  SettingChange,
   Settings,
   TreeNode,
 } from "../../bindings";
@@ -19,11 +20,22 @@ import {
 } from "../actions";
 import { api } from "../api";
 import {
+  applyDocumentAccent,
   applyDocumentTheme,
+  applyDocumentUiSize,
+  asAccent,
   asPageColor,
   asTheme,
+  asUiSize,
+  PREVIEW_DEFAULTS,
+  resolvedDark,
+  shownPageColor,
+  type AppAccent,
   type AppTheme,
+  type PreviewLook,
+  type SettingsView,
   type StartupAppearance,
+  type UiSize,
 } from "../appearance";
 import {
   createEditor,
@@ -39,6 +51,7 @@ import {
 } from "../editorTabs";
 import { DEFAULT_RENDER_FONT, DEFAULT_SOURCE_FONT } from "../fonts";
 import { applyLocale, currentLocale, type AppLocale } from "../locale";
+import { settingsCopy } from "../settingsLabels";
 import {
   AUTOSAVE_WAIT_MS,
   createAutosaveTimer,
@@ -113,11 +126,20 @@ function messageOf(error: unknown): string {
 export class Session {
   locale = $state<AppLocale>(currentLocale());
   theme = $state(asTheme("system"));
-  pageColor = $state(asPageColor("white"));
+  /** The stored `page_color`. The page shows `pageColor`, after `page_follow`. */
+  storedPageColor = $state(asPageColor("white"));
+  pageFollow = $state(false);
+  accent = $state<AppAccent>("blue");
+  uiSize = $state<UiSize>("m");
+  restoreTabs = $state(true);
+  /** Whether Windows is in dark mode right now. `system` follows it live. */
+  systemDark = $state(false);
   sourceFont = $state(DEFAULT_SOURCE_FONT);
   renderFont = $state(DEFAULT_RENDER_FONT);
-  appearanceOpen = $state(false);
-  appearanceTrigger = $state<HTMLElement | null>(null);
+  settings = $state.raw<Settings | null>(null);
+  settingsOpen = $state(false);
+  settingsTrigger = $state<HTMLElement | null>(null);
+  settingsError = $state("");
   palette = $state<"closed" | "commands" | "notes">("closed");
   shortcutsOpen = $state(false);
   rootName = $state("");
@@ -196,13 +218,63 @@ export class Session {
 
   constructor(startup: StartupAppearance) {
     this.theme = startup.theme;
-    this.pageColor = startup.pageColor;
+    this.storedPageColor = startup.pageColor;
+    this.pageFollow = startup.pageFollow;
+    this.accent = startup.accent;
+    this.uiSize = startup.uiSize;
+    this.restoreTabs = startup.restoreTabs;
+    this.settings = startup.settings;
+    this.systemDark = systemPrefersDark();
     this.sourceFont = startup.sourceFont || DEFAULT_SOURCE_FONT;
     this.renderFont = startup.renderFont || DEFAULT_RENDER_FONT;
     this.pendingStartupError = startup.error;
     this.scheduleRender = debounce(() => void this.runRender(), 350);
     this.scheduleSearch = debounce(() => this.runSearch(), 200);
     this.watchStartup();
+  }
+
+  /** The page colour on screen: `page_follow` and the resolved theme, else `page_color`. */
+  get pageColor(): NotePageColor {
+    return shownPageColor(
+      this.storedPageColor,
+      this.pageFollow,
+      resolvedDark(this.theme, this.systemDark),
+    );
+  }
+
+  get settingsCopy() {
+    void this.locale;
+    return settingsCopy();
+  }
+
+  get settingsView(): SettingsView {
+    return {
+      locale: this.locale,
+      theme: this.theme,
+      accent: this.accent,
+      uiSize: this.uiSize,
+      pageColor: this.storedPageColor,
+      pageFollow: this.pageFollow,
+      shownPage: this.pageColor,
+      restoreTabs: this.restoreTabs,
+      sourceFont: this.sourceFont,
+      renderFont: this.renderFont,
+      systemDark: this.systemDark,
+    };
+  }
+
+  get previewLook(): PreviewLook {
+    const saved = this.settings;
+    return {
+      sourceFont: this.sourceFont,
+      renderFont: this.renderFont,
+      sourceSize: saved?.source_size ?? PREVIEW_DEFAULTS.sourceSize,
+      ligatures: saved?.ligatures ?? PREVIEW_DEFAULTS.ligatures,
+      lineNumbers: saved?.line_numbers ?? PREVIEW_DEFAULTS.lineNumbers,
+      renderSize: saved?.render_size ?? PREVIEW_DEFAULTS.renderSize,
+      lineHeight: saved?.line_height ?? PREVIEW_DEFAULTS.lineHeight,
+      align: saved?.align === "justify" ? "justify" : PREVIEW_DEFAULTS.align,
+    };
   }
 
   get active(): TabModel | undefined {
@@ -307,26 +379,7 @@ export class Session {
       templateFailed: m.template_failed(),
       notesHeading: m.notes_heading(),
       rowMenu: m.row_menu(),
-      appearanceLabel: m.appearance_label(),
-      themeLabel: m.theme_label(),
-      themeHint: m.theme_hint(),
-      themeSystem: m.theme_system(),
-      themeLight: m.theme_light(),
-      themeDark: m.theme_dark(),
-      pageColorLabel: m.page_color_label(),
-      pageColorHint: m.page_color_hint(),
-      pageWhite: m.page_white(),
-      pageBeige: m.page_beige(),
-      pageGraphite: m.page_graphite(),
-      pageOled: m.page_oled(),
-      appearancePreview: m.appearance_preview(),
-      appearanceClose: m.appearance_close(),
-      sourceFontLabel: m.source_font_label(),
-      sourceFontHint: m.source_font_hint(),
-      renderFontLabel: m.render_font_label(),
-      renderFontHint: m.render_font_hint(),
-      fontOtherLabel: m.font_other(),
-      fontOtherHint: m.font_other_hint(),
+      settingsLabel: m.settings_label(),
     };
   }
 
@@ -513,8 +566,8 @@ export class Session {
       });
     }
     entries.push({
-      label: this.labels.appearanceLabel,
-      onclick: () => this.openAppearance(),
+      label: this.labels.settingsLabel,
+      onclick: () => this.openSettings(),
     });
     return entries;
   }
@@ -735,15 +788,25 @@ export class Session {
     return this.run(() => this.exportPdfNow());
   }
 
-  openAppearance(): void {
+  openSettings(): void {
+    if (this.settingsOpen) return;
     const active = document.activeElement;
-    this.appearanceTrigger = active instanceof HTMLElement ? active : null;
-    this.appearanceOpen = true;
+    this.settingsTrigger =
+      active instanceof HTMLElement && active !== document.body ? active : null;
+    this.palette = "closed";
+    this.shortcutsOpen = false;
+    this.settingsError = "";
+    this.settingsOpen = true;
   }
 
-  closeAppearance(): void {
-    this.appearanceOpen = false;
-    this.returnFocus();
+  /** The modal itself returns focus to its trigger when it closes. */
+  closeSettings(): void {
+    this.settingsOpen = false;
+  }
+
+  /** Focus after the modal closes when the element that opened it is gone. */
+  focusAfterSettings(): void {
+    this.focusEditor();
   }
 
   openPalette(mode: "commands" | "notes"): void {
@@ -780,21 +843,29 @@ export class Session {
   }
 
   setTheme(next: AppTheme): Promise<void> {
-    return this.run(async () => {
-      try {
-        this.applyAppearance(await api.setTheme(next));
-      } catch (error) {
-        this.appearanceFailed(error);
-      }
-    });
+    return this.writeSettings(() => api.setTheme(next));
   }
 
   setPageColor(next: NotePageColor): Promise<void> {
+    return this.writeSettings(() => api.setPageColor(next));
+  }
+
+  setFonts(source: string, render: string): Promise<void> {
+    return this.writeSettings(() => api.setFonts(source, render));
+  }
+
+  setSetting(change: SettingChange): Promise<void> {
+    return this.writeSettings(() => api.setSetting(change));
+  }
+
+  /** Writes one change through Rust, then shows what Rust saved. */
+  private writeSettings(write: () => Promise<Settings>): Promise<void> {
     return this.run(async () => {
       try {
-        this.applyAppearance(await api.setPageColor(next));
+        this.applySettings(await write());
+        this.settingsError = "";
       } catch (error) {
-        this.appearanceFailed(error);
+        this.settingsFailed(error);
       }
     });
   }
@@ -894,9 +965,9 @@ export class Session {
         this.palette = "closed";
         this.focusSearch();
         return true;
-      case "appearance":
-        this.palette = "closed";
-        this.openAppearance();
+      case "settings":
+        if (this.settingsOpen) this.closeSettings();
+        else this.openSettings();
         return true;
       case "theme-system":
         void this.setTheme("system");
@@ -948,22 +1019,30 @@ export class Session {
     queueMicrotask(() => this.editor?.focus());
   }
 
-  applyAppearance(saved: Settings): void {
+  /** Shows the saved settings: html attributes, the editor, and the modal. */
+  applySettings(saved: Settings): void {
+    this.settings = saved;
     this.theme = asTheme(saved.theme);
-    this.pageColor = asPageColor(saved.page_color);
+    this.storedPageColor = asPageColor(saved.page_color);
+    this.pageFollow = saved.page_follow;
+    this.accent = asAccent(saved.accent);
+    this.uiSize = asUiSize(saved.ui_size);
+    this.restoreTabs = saved.restore_tabs;
     this.sourceFont = saved.source_font || DEFAULT_SOURCE_FONT;
     this.renderFont = saved.render_font || DEFAULT_RENDER_FONT;
     applyDocumentTheme(this.theme);
-    this.editorShared.pageColor = this.pageColor;
+    applyDocumentAccent(this.accent);
+    applyDocumentUiSize(this.uiSize);
     this.editor?.setFonts({
       source: this.sourceFont,
       render: this.renderFont,
     });
-    this.editor?.setPageColor(this.pageColor);
   }
 
-  appearanceFailed(error: unknown): void {
-    this.status = `${this.labels.saveFailed}: ${messageOf(error)}`;
+  private settingsFailed(error: unknown): void {
+    const message = `${this.labels.saveFailed}: ${messageOf(error)}`;
+    if (this.settingsOpen) this.settingsError = message;
+    else this.status = message;
   }
 
   changeLocale(next: AppLocale): Promise<void> {
@@ -972,9 +1051,11 @@ export class Session {
         const saved = await api.setLocale(next);
         this.locale = saved.locale === "en" ? "en" : "pl";
         applyLocale(this.locale);
+        this.applySettings(saved);
+        this.settingsError = "";
         await this.refreshTemplates();
       } catch (error) {
-        this.status = `${this.labels.saveFailed}: ${messageOf(error)}`;
+        this.settingsFailed(error);
       }
     });
   }
@@ -1085,14 +1166,23 @@ export class Session {
       }
       return;
     }
-    if (this.appearanceOpen) return;
     const action = windowActionId(event);
+    if (this.settingsOpen) {
+      // The modal owns the keyboard. Only its own shortcut closes it here.
+      if (action === "settings") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.closeSettings();
+      }
+      return;
+    }
     if (action) {
       const overlay = this.palette !== "closed" || this.shortcutsOpen;
       const toggles =
         action === "show-palette" ||
         action === "go-to-note" ||
-        action === "show-shortcuts";
+        action === "show-shortcuts" ||
+        action === "settings";
       if (overlay && !toggles) return;
       event.preventDefault();
       event.stopPropagation();
@@ -1106,6 +1196,15 @@ export class Session {
   }
 
   private watchStartup(): void {
+    $effect(() => this.watchSystemTheme());
+    $effect(() => {
+      // Theme, `page_follow`, and a Windows switch can all change the shown colour.
+      const color = this.pageColor;
+      untrack(() => {
+        this.editorShared.pageColor = color;
+        this.editor?.setPageColor(color);
+      });
+    });
     $effect(() => {
       if (this.pendingStartupError === "") return;
       this.status = `${this.labels.openFailed}: ${this.pendingStartupError}`;
@@ -1117,6 +1216,17 @@ export class Session {
       void this.boot();
       return this.listenForClose();
     });
+  }
+
+  private watchSystemTheme(): (() => void) | undefined {
+    const query = darkQuery();
+    if (!query) return undefined;
+    const onChange = () => {
+      this.systemDark = query.matches;
+    };
+    onChange();
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
   }
 
   private listenForClose(): () => void {
@@ -1134,7 +1244,9 @@ export class Session {
             await api.holdClose().catch(() => undefined);
             return;
           }
-          await this.writeSession().catch(() => undefined);
+          if (this.restoreTabs) {
+            await this.writeSession().catch(() => undefined);
+          }
           await getCurrentWindow().destroy();
         })
         .then((fn) => {
@@ -1155,6 +1267,9 @@ export class Session {
     await this.refreshTemplates();
     await this.refreshRecents();
     if (this.tabs.length > 0) return;
+    // With `restore_tabs` off the app starts on the welcome page. The stored
+    // session stays on disk, so turning it back on restores it next time.
+    if (!this.restoreTabs) return;
     try {
       this.installRestored(await api.restoreSession());
     } catch {
@@ -2344,6 +2459,7 @@ export class Session {
   }
 
   private persist(): void {
+    if (!this.restoreTabs) return;
     if (this.persistTimer !== undefined) clearTimeout(this.persistTimer);
     this.persistTimer = setTimeout(() => void this.writeSession(), 300);
   }
@@ -2357,6 +2473,15 @@ export class Session {
       // The next successful write stores the tabs. Launch still opens drafts.
     }
   }
+}
+
+function darkQuery(): MediaQueryList | null {
+  if (typeof window === "undefined" || !window.matchMedia) return null;
+  return window.matchMedia("(prefers-color-scheme: dark)");
+}
+
+function systemPrefersDark(): boolean {
+  return darkQuery()?.matches ?? false;
 }
 
 export function createSession(startup: StartupAppearance): Session {

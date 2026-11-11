@@ -1,0 +1,107 @@
+import { m } from "../paraglide/messages.js";
+
+/** Every string the settings modal shows, read in the current language. */
+export function settingsCopy() {
+  return {
+    title: m.settings_label(),
+    navLabel: m.settings_nav_label(),
+    close: m.settings_close(),
+    closeTitle: m.settings_close_title(),
+    closeKey: m.settings_close_key(),
+    groupApp: m.settings_group_app(),
+    groupWriting: m.settings_group_writing(),
+    saveFailed: m.save_failed(),
+
+    general: m.settings_general(),
+    generalLead: m.settings_general_lead(),
+    languageHeading: m.language(),
+    localeLabel: m.settings_locale_label(),
+    localeHint: m.settings_locale_hint(),
+    languagePl: m.language_pl(),
+    languageEn: m.language_en(),
+    tabsHeading: m.settings_tabs(),
+    restoreTabs: m.settings_restore_tabs(),
+    restoreTabsHint: m.settings_restore_tabs_hint(),
+
+    appearance: m.settings_appearance(),
+    appearanceLead: m.settings_appearance_lead(),
+    themeHeading: m.settings_theme(),
+    themeLabel: m.theme_label(),
+    themeHint: (dark: boolean) =>
+      m.settings_theme_hint({
+        now: dark ? m.settings_now_dark() : m.settings_now_light(),
+      }),
+    themeSystem: m.theme_system(),
+    themeLight: m.theme_light(),
+    themeDark: m.theme_dark(),
+    accentLabel: m.settings_accent(),
+    accents: {
+      blue: m.settings_accent_blue(),
+      teal: m.settings_accent_teal(),
+      violet: m.settings_accent_violet(),
+      amber: m.settings_accent_amber(),
+      green: m.settings_accent_green(),
+    },
+    uiSizeLabel: m.settings_ui_size(),
+    uiSizes: {
+      s: m.settings_ui_size_s(),
+      m: m.settings_ui_size_m(),
+      l: m.settings_ui_size_l(),
+    },
+    uiSizeHint: m.settings_ui_size_hint(),
+    pageColorHeading: m.page_color_label(),
+    pages: {
+      white: m.settings_page_white(),
+      beige: m.settings_page_beige(),
+      graphite: m.settings_page_graphite(),
+      oled: m.settings_page_oled(),
+    },
+    pageFollow: m.settings_page_follow(),
+    pageFollowHint: m.settings_page_follow_hint(),
+    pageNote: m.settings_page_note(),
+
+    editor: m.settings_editor(),
+    editorLead: m.settings_editor_lead(),
+    fontHeading: m.settings_font(),
+    sourceFontLabel: m.source_font_label(),
+    sourceFontHint: m.settings_source_font_hint(),
+    page: m.settings_page(),
+    pageLead: m.settings_page_lead(),
+    textHeading: m.settings_text(),
+    renderFontLabel: m.render_font_label(),
+    renderFontHint: m.settings_render_font_hint(),
+    fontOther: m.font_other(),
+    fontOtherHint: m.font_other_hint(),
+
+    previewCaption: m.settings_preview_caption(),
+    previewSource: m.settings_preview_source(),
+    sample: {
+      folder: m.settings_sample_folder(),
+      noteA: m.settings_sample_note_a(),
+      noteB: m.settings_sample_note_b(),
+      noteC: m.settings_sample_note_c(),
+      noteD: m.settings_sample_note_d(),
+      title: m.settings_sample_title(),
+      theorem: m.settings_sample_theorem(),
+      theoremName: m.settings_sample_theorem_name(),
+      radius: m.settings_sample_radius(),
+      satisfies: m.settings_sample_satisfies(),
+      converges: m.settings_sample_converges(),
+      diverges: m.settings_sample_diverges(),
+      edge: m.settings_sample_edge(),
+      exam: m.settings_sample_exam(),
+      item: m.settings_sample_item(),
+      comment: m.settings_sample_comment(),
+    },
+  };
+}
+
+export type SettingsCopy = ReturnType<typeof settingsCopy>;
+
+/** Splits a hint on backticks. Odd parts are field names shown as code. */
+export function hintParts(text: string): { text: string; code: boolean }[] {
+  return text
+    .split("`")
+    .map((part, index) => ({ text: part, code: index % 2 === 1 }))
+    .filter((part) => part.text !== "");
+}

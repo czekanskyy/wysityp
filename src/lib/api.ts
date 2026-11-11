@@ -1,4 +1,4 @@
-import { commands, type MathFormula } from "../bindings";
+import { commands, type MathFormula, type SettingChange } from "../bindings";
 
 type SpectaResult<T> =
   { status: "ok"; data: T } | { status: "error"; error: string };
@@ -108,6 +108,9 @@ export const api = {
   },
   async setPageColor(pageColor: string) {
     return unwrap(await commands.setPageColor(pageColor));
+  },
+  async setSetting(change: SettingChange) {
+    return unwrap(await commands.setSetting(change));
   },
   async setFonts(sourceFont: string, renderFont: string) {
     return unwrap(await commands.setFonts(sourceFont, renderFont));

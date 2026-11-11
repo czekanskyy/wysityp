@@ -1,14 +1,75 @@
+import type { Settings } from "../bindings";
 import type { NotePageColor } from "./ui/types";
 
 export type AppTheme = "system" | "light" | "dark";
+export type AppAccent = "blue" | "teal" | "violet" | "amber" | "green";
+export type UiSize = "s" | "m" | "l";
+
+export const ACCENTS: readonly AppAccent[] = [
+  "blue",
+  "teal",
+  "violet",
+  "amber",
+  "green",
+];
+
+/** Chrome scale per UI size. The note text keeps its own size. */
+export const UI_ZOOM: Readonly<Record<UiSize, number>> = {
+  s: 0.92,
+  m: 1,
+  l: 1.15,
+};
 
 export type StartupAppearance = {
   theme: AppTheme;
   pageColor: NotePageColor;
+  pageFollow: boolean;
+  accent: AppAccent;
+  uiSize: UiSize;
+  restoreTabs: boolean;
   sourceFont: string;
   renderFont: string;
+  /** The whole saved settings, or null when they could not be read. */
+  settings: Settings | null;
   error: string;
 };
+
+/** What the settings modal shows. `shownPage` is the colour after `page_follow`. */
+export type SettingsView = {
+  locale: "pl" | "en";
+  theme: AppTheme;
+  accent: AppAccent;
+  uiSize: UiSize;
+  pageColor: NotePageColor;
+  pageFollow: boolean;
+  shownPage: NotePageColor;
+  restoreTabs: boolean;
+  sourceFont: string;
+  renderFont: string;
+  systemDark: boolean;
+};
+
+/** What the live preview draws with. Missing settings fall back to the defaults. */
+export type PreviewLook = {
+  sourceFont: string;
+  sourceSize: number;
+  ligatures: boolean;
+  lineNumbers: boolean;
+  renderFont: string;
+  renderSize: number;
+  lineHeight: number;
+  align: "left" | "justify";
+};
+
+export const PREVIEW_DEFAULTS: Omit<PreviewLook, "sourceFont" | "renderFont"> =
+  {
+    sourceSize: 13,
+    ligatures: false,
+    lineNumbers: true,
+    renderSize: 17,
+    lineHeight: 1.65,
+    align: "left",
+  };
 
 export function applyDocumentTheme(theme: string) {
   const root = document.documentElement;
@@ -19,9 +80,32 @@ export function applyDocumentTheme(theme: string) {
   delete root.dataset.theme;
 }
 
+/** Blue is the token default, so it leaves `data-accent` off `html`. */
+export function applyDocumentAccent(accent: AppAccent) {
+  const root = document.documentElement;
+  if (accent === "blue") delete root.dataset.accent;
+  else root.dataset.accent = accent;
+}
+
+/** Medium is the token default, so it leaves `data-ui-size` off `html`. */
+export function applyDocumentUiSize(size: UiSize) {
+  const root = document.documentElement;
+  if (size === "m") delete root.dataset.uiSize;
+  else root.dataset.uiSize = size;
+}
+
 export function asTheme(value: string): AppTheme {
   if (value === "light" || value === "dark" || value === "system") return value;
   return "system";
+}
+
+export function asAccent(value: string): AppAccent {
+  return ACCENTS.find((accent) => accent === value) ?? "blue";
+}
+
+export function asUiSize(value: string): UiSize {
+  if (value === "s" || value === "m" || value === "l") return value;
+  return "m";
 }
 
 export function asPageColor(value: string): NotePageColor {
@@ -34,4 +118,18 @@ export function asPageColor(value: string): NotePageColor {
     return value;
   }
   return "white";
+}
+
+export function resolvedDark(theme: AppTheme, systemDark: boolean): boolean {
+  return theme === "dark" || (theme === "system" && systemDark);
+}
+
+/** With `page_follow` on, a light window gets a white page and a dark one graphite. */
+export function shownPageColor(
+  stored: NotePageColor,
+  follow: boolean,
+  dark: boolean,
+): NotePageColor {
+  if (!follow) return stored;
+  return dark ? "graphite" : "white";
 }

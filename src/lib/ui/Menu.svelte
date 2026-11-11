@@ -35,6 +35,12 @@
     return entries.some((entry) => isItem(entry) && !entry.disabled);
   }
 
+  function cssZoom(element: HTMLElement): number {
+    const zoom = (element as HTMLElement & { currentCSSZoom?: number })
+      .currentCSSZoom;
+    return typeof zoom === "number" && zoom > 0 ? zoom : 1;
+  }
+
   function place() {
     if (!triggerEl || !menuEl) return;
     const trigger = triggerEl.getBoundingClientRect();
@@ -46,10 +52,14 @@
       left = rtl ? trigger.left : Math.max(8, trigger.right - menu.width);
     const spaceBelow = window.innerHeight - trigger.bottom;
     const placeAbove = spaceBelow < menu.height && trigger.top > menu.height;
-    topPx = placeAbove
+    const top = placeAbove
       ? Math.max(8, trigger.top - menu.height)
       : trigger.bottom;
-    leftPx = left;
+    // UI size zooms the chrome, and a fixed box inside a zoomed parent has
+    // its top and left zoomed too, so convert back from screen pixels.
+    const zoom = cssZoom(menuEl);
+    topPx = top / zoom;
+    leftPx = left / zoom;
     placed = true;
   }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import AppearanceDialog from "./lib/ui/AppearanceDialog.svelte";
+  import SettingsModal from "./lib/ui/SettingsModal.svelte";
   import CommandPalette from "./lib/ui/CommandPalette.svelte";
   import Icon from "./lib/ui/Icon.svelte";
   import Sidebar from "./lib/ui/Sidebar.svelte";
@@ -17,8 +17,13 @@
     startup = {
       theme: "system",
       pageColor: "white",
+      pageFollow: false,
+      accent: "blue",
+      uiSize: "m",
+      restoreTabs: true,
       sourceFont: DEFAULT_SOURCE_FONT,
       renderFont: DEFAULT_RENDER_FONT,
+      settings: null,
       error: "",
     },
   }: {
@@ -145,35 +150,25 @@
       if (!open) session.closeShortcuts();
     }}
   />
-  <AppearanceDialog
-    open={session.appearanceOpen}
-    restore={session.appearanceTrigger}
-    theme={session.theme}
-    pageColor={session.pageColor}
-    title={session.labels.appearanceLabel}
-    themeLabel={session.labels.themeLabel}
-    themeHint={session.labels.themeHint}
-    systemLabel={session.labels.themeSystem}
-    lightLabel={session.labels.themeLight}
-    darkLabel={session.labels.themeDark}
-    pageColorLabel={session.labels.pageColorLabel}
-    pageColorHint={session.labels.pageColorHint}
-    whiteLabel={session.labels.pageWhite}
-    beigeLabel={session.labels.pageBeige}
-    graphiteLabel={session.labels.pageGraphite}
-    oledLabel={session.labels.pageOled}
-    sourceFont={session.sourceFont}
-    renderFont={session.renderFont}
-    sourceFontLabel={session.labels.sourceFontLabel}
-    sourceFontHint={session.labels.sourceFontHint}
-    renderFontLabel={session.labels.renderFontLabel}
-    renderFontHint={session.labels.renderFontHint}
-    fontOtherLabel={session.labels.fontOtherLabel}
-    fontOtherHint={session.labels.fontOtherHint}
-    preview={session.labels.appearancePreview}
-    closeLabel={session.labels.appearanceClose}
-    onClose={() => session.closeAppearance()}
-    onSaved={(saved) => session.applyAppearance(saved)}
-    onFailed={(error) => session.appearanceFailed(error)}
+  <SettingsModal
+    open={session.settingsOpen}
+    restore={session.settingsTrigger}
+    copy={session.settingsCopy}
+    view={session.settingsView}
+    look={session.previewLook}
+    error={session.settingsError}
+    onClose={() => session.closeSettings()}
+    onFocusFallback={() => session.focusAfterSettings()}
+    onLocale={(next) => void session.changeLocale(next)}
+    onTheme={(next) => void session.setTheme(next)}
+    onAccent={(next) => void session.setSetting({ key: "accent", value: next })}
+    onUiSize={(next) =>
+      void session.setSetting({ key: "ui_size", value: next })}
+    onPageColor={(next) => void session.setPageColor(next)}
+    onPageFollow={(next) =>
+      void session.setSetting({ key: "page_follow", value: next })}
+    onRestoreTabs={(next) =>
+      void session.setSetting({ key: "restore_tabs", value: next })}
+    onFonts={(source, render) => void session.setFonts(source, render)}
   />
 </div>

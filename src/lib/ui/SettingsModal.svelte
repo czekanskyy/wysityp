@@ -1,0 +1,523 @@
+<script lang="ts">
+  import {
+    ACCENTS,
+    type AppAccent,
+    type AppTheme,
+    type PreviewLook,
+    type SettingsView,
+    type UiSize,
+  } from "../appearance";
+  import { RENDER_FONT_CHOICES, SOURCE_FONT_CHOICES } from "../fonts";
+  import type { AppLocale } from "../locale";
+  import { hintParts, type SettingsCopy } from "../settingsLabels";
+  import Icon from "./Icon.svelte";
+  import type { IconId } from "./icons";
+  import SegmentedControl from "./SegmentedControl.svelte";
+  import SettingsPreview from "./SettingsPreview.svelte";
+  import type { NotePageColor, SegmentOptions } from "./types";
+
+  type SectionId = "general" | "appearance" | "editor" | "page";
+  type NavGroup = {
+    label: string;
+    items: { id: SectionId; label: string; icon: IconId }[];
+  };
+
+  const PAGE_IDS: readonly NotePageColor[] = [
+    "white",
+    "beige",
+    "graphite",
+    "oled",
+  ];
+
+  let {
+    open,
+    restore,
+    copy,
+    view,
+    look,
+    error,
+    onClose,
+    onFocusFallback,
+    onLocale,
+    onTheme,
+    onAccent,
+    onUiSize,
+    onPageColor,
+    onPageFollow,
+    onRestoreTabs,
+    onFonts,
+  }: {
+    open: boolean;
+    restore: HTMLElement | null;
+    copy: SettingsCopy;
+    view: SettingsView;
+    look: PreviewLook;
+    error: string;
+    onClose: () => void;
+    onFocusFallback: () => void;
+    onLocale: (next: AppLocale) => void;
+    onTheme: (next: AppTheme) => void;
+    onAccent: (next: AppAccent) => void;
+    onUiSize: (next: UiSize) => void;
+    onPageColor: (next: NotePageColor) => void;
+    onPageFollow: (next: boolean) => void;
+    onRestoreTabs: (next: boolean) => void;
+    onFonts: (source: string, render: string) => void;
+  } = $props();
+
+  let dialogEl = $state<HTMLDialogElement | null>(null);
+  let navEl = $state<HTMLElement | null>(null);
+  let mainEl = $state<HTMLElement | null>(null);
+  let section = $state<SectionId>("general");
+  let wasOpen = false;
+
+  const nav = $derived<NavGroup[]>([
+    {
+      label: copy.groupApp,
+      items: [
+        { id: "general", label: copy.general, icon: "settings" },
+        { id: "appearance", label: copy.appearance, icon: "palette" },
+      ],
+    },
+    {
+      label: copy.groupWriting,
+      items: [
+        { id: "editor", label: copy.editor, icon: "code" },
+        { id: "page", label: copy.page, icon: "type" },
+      ],
+    },
+  ]);
+
+  const localeOptions = $derived([
+    { value: "pl", label: copy.languagePl },
+    { value: "en", label: copy.languageEn },
+  ] as SegmentOptions);
+
+  const themeOptions = $derived([
+    { value: "system", label: copy.themeSystem, icon: "monitor" },
+    { value: "light", label: copy.themeLight, icon: "light" },
+    { value: "dark", label: copy.themeDark, icon: "dark" },
+  ] as SegmentOptions);
+
+  const sizeOptions = $derived([
+    { value: "s", label: copy.uiSizes.s },
+    { value: "m", label: copy.uiSizes.m },
+    { value: "l", label: copy.uiSizes.l },
+  ] as SegmentOptions);
+
+  function listed(choices: readonly string[], value: string): boolean {
+    return choices.some((choice) => choice === value);
+  }
+
+  function fontChoices(choices: readonly string[], current: string): string[] {
+    return listed(choices, current) ? [...choices] : [...choices, current];
+  }
+
+  let sourceDraft = $derived(
+    listed(SOURCE_FONT_CHOICES, view.sourceFont) ? "" : view.sourceFont,
+  );
+  let renderDraft = $derived(
+    listed(RENDER_FONT_CHOICES, view.renderFont) ? "" : view.renderFont,
+  );
+
+  function commitCustom(kind: "source" | "render") {
+    const draft = (kind === "source" ? sourceDraft : renderDraft).trim();
+    const current = kind === "source" ? view.sourceFont : view.renderFont;
+    if (!draft || draft === current) {
+      const choices =
+        kind === "source" ? SOURCE_FONT_CHOICES : RENDER_FONT_CHOICES;
+      const shown = listed(choices, current) ? "" : current;
+      if (kind === "source") sourceDraft = shown;
+      else renderDraft = shown;
+      return;
+    }
+    if (kind === "source") onFonts(draft, view.renderFont);
+    else onFonts(view.sourceFont, draft);
+  }
+
+  function onCustomKey(kind: "source" | "render", event: KeyboardEvent) {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    commitCustom(kind);
+  }
+
+  /** Arrow keys walk a radio group, as in a native radio set. */
+  function step<T>(event: KeyboardEvent, values: readonly T[], current: T) {
+    const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
+    const back = event.key === "ArrowLeft" || event.key === "ArrowUp";
+    if (!forward && !back && event.key !== "Home" && event.key !== "End") {
+      return undefined;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    let index = Math.max(0, values.indexOf(current));
+    if (event.key === "Home") index = 0;
+    else if (event.key === "End") index = values.length - 1;
+    else if (forward) index = (index + 1) % values.length;
+    else index = (index - 1 + values.length) % values.length;
+    const group = event.currentTarget as HTMLElement;
+    queueMicrotask(() =>
+      group.querySelectorAll<HTMLElement>('[role="radio"]')[index]?.focus(),
+    );
+    return values[index];
+  }
+
+  function onAccentKey(event: KeyboardEvent) {
+    const next = step(event, ACCENTS, view.accent);
+    if (next !== undefined && next !== view.accent) onAccent(next);
+  }
+
+  function onPageKey(event: KeyboardEvent) {
+    const next = step(event, PAGE_IDS, view.shownPage);
+    if (next !== undefined) choosePage(next);
+  }
+
+  function choosePage(next: NotePageColor) {
+    // A swatch picks a colour by hand, so it turns matching off first.
+    if (view.pageFollow) onPageFollow(false);
+    if (next !== view.pageColor) onPageColor(next);
+  }
+
+  function chooseSection(next: SectionId) {
+    section = next;
+    mainEl?.scrollTo({ top: 0 });
+  }
+
+  function onCancel(event: Event) {
+    event.preventDefault();
+    onClose();
+  }
+
+  function onDialogClick(event: MouseEvent) {
+    // Only the scrim around the box reports the dialog itself as target.
+    if (event.target === dialogEl) onClose();
+  }
+
+  function focusCurrent() {
+    navEl?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
+  }
+
+  $effect(() => {
+    const dialog = dialogEl;
+    if (!dialog) return;
+    if (open && !wasOpen) {
+      if (!dialog.open) dialog.showModal();
+      queueMicrotask(focusCurrent);
+    } else if (!open && dialog.open) {
+      dialog.close();
+      if (restore?.isConnected) restore.focus();
+      else onFocusFallback();
+    }
+    wasOpen = open;
+  });
+</script>
+
+{#snippet hint(text: string, id?: string)}
+  <p class="hint" {id}>
+    {#each hintParts(text) as part, index (index)}{#if part.code}<code
+          >{part.text}</code
+        >{:else}{part.text}{/if}{/each}
+  </p>
+{/snippet}
+
+{#snippet switchButton(
+  checked: boolean,
+  label: string,
+  onchange: (next: boolean) => void,
+  describedBy?: string,
+)}
+  <button
+    type="button"
+    class="sw"
+    role="switch"
+    aria-checked={checked}
+    aria-label={label}
+    aria-describedby={describedBy}
+    onclick={() => onchange(!checked)}
+  ></button>
+{/snippet}
+
+<dialog
+  class="settings-modal"
+  aria-label={copy.title}
+  bind:this={dialogEl}
+  oncancel={onCancel}
+  onclick={onDialogClick}
+>
+  <div class="settings">
+    <nav class="st-nav" aria-label={copy.navLabel} bind:this={navEl}>
+      <button
+        type="button"
+        class="back"
+        title={copy.closeTitle}
+        onclick={onClose}
+      >
+        <Icon id="close" size="sm" />{copy.close}<span
+          class="esc"
+          aria-hidden="true">{copy.closeKey}</span
+        >
+      </button>
+      {#each nav as group (group.label)}
+        <div class="grp" aria-hidden="true">{group.label}</div>
+        <ul aria-label={group.label}>
+          {#each group.items as item (item.id)}
+            <li>
+              <button
+                type="button"
+                aria-current={section === item.id ? "page" : undefined}
+                onclick={() => chooseSection(item.id)}
+              >
+                <Icon id={item.icon} size="sm" />{item.label}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/each}
+    </nav>
+
+    <div class="st-main" bind:this={mainEl}>
+      {#if section === "general"}
+        <h2>{copy.general}</h2>
+        <p class="st-lead">{copy.generalLead}</p>
+        {#if error}<p class="st-error" role="alert">{error}</p>{/if}
+        <section class="st-sec" aria-labelledby="st-language">
+          <h3 id="st-language">{copy.languageHeading}</h3>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.localeLabel}</span>
+            <div class="row2">
+              <SegmentedControl
+                label={copy.localeLabel}
+                options={localeOptions}
+                value={view.locale}
+                describedBy="st-locale-hint"
+                onchange={(next) => {
+                  if (next === "pl" || next === "en") onLocale(next);
+                  return false;
+                }}
+              />
+            </div>
+            {@render hint(copy.localeHint, "st-locale-hint")}
+          </div>
+        </section>
+        <section class="st-sec" aria-labelledby="st-tabs">
+          <h3 id="st-tabs">{copy.tabsHeading}</h3>
+          <div class="cd">
+            <div class="r">
+              <div class="t">
+                <b>{copy.restoreTabs}</b>
+                <small id="st-restore-hint">{copy.restoreTabsHint}</small>
+              </div>
+              {@render switchButton(
+                view.restoreTabs,
+                copy.restoreTabs,
+                onRestoreTabs,
+                "st-restore-hint",
+              )}
+            </div>
+          </div>
+        </section>
+      {:else if section === "appearance"}
+        <h2>{copy.appearance}</h2>
+        <p class="st-lead">{copy.appearanceLead}</p>
+        {#if error}<p class="st-error" role="alert">{error}</p>{/if}
+        <section class="st-sec" aria-labelledby="st-theme">
+          <h3 id="st-theme">{copy.themeHeading}</h3>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.themeLabel}</span>
+            <div class="row2">
+              <SegmentedControl
+                label={copy.themeLabel}
+                options={themeOptions}
+                value={view.theme}
+                describedBy="st-theme-hint"
+                onchange={(next) => {
+                  if (next === "system" || next === "light" || next === "dark")
+                    onTheme(next);
+                  return false;
+                }}
+              />
+            </div>
+            {@render hint(copy.themeHint(view.systemDark), "st-theme-hint")}
+          </div>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.accentLabel}</span>
+            <div class="row2">
+              <div
+                class="dots"
+                role="radiogroup"
+                aria-label={copy.accentLabel}
+                tabindex="-1"
+                onkeydown={onAccentKey}
+              >
+                {#each ACCENTS as accent (accent)}
+                  <button
+                    type="button"
+                    class="dot dot-{accent}"
+                    role="radio"
+                    aria-checked={view.accent === accent}
+                    aria-label={copy.accents[accent]}
+                    title={copy.accents[accent]}
+                    tabindex={view.accent === accent ? 0 : -1}
+                    onclick={() => {
+                      if (view.accent !== accent) onAccent(accent);
+                    }}
+                  ></button>
+                {/each}
+              </div>
+            </div>
+          </div>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.uiSizeLabel}</span>
+            <div class="row2">
+              <SegmentedControl
+                label={copy.uiSizeLabel}
+                options={sizeOptions}
+                value={view.uiSize}
+                describedBy="st-size-hint"
+                onchange={(next) => {
+                  if (next === "s" || next === "m" || next === "l")
+                    onUiSize(next);
+                  return false;
+                }}
+              />
+            </div>
+            {@render hint(copy.uiSizeHint, "st-size-hint")}
+          </div>
+        </section>
+        <section class="st-sec" aria-labelledby="st-page-color">
+          <h3 id="st-page-color">{copy.pageColorHeading}</h3>
+          <div
+            class={["pcs", { dim: view.pageFollow }]}
+            role="radiogroup"
+            aria-labelledby="st-page-color"
+            aria-describedby="st-page-note"
+            tabindex="-1"
+            onkeydown={onPageKey}
+          >
+            {#each PAGE_IDS as page (page)}
+              <button
+                type="button"
+                class="pc"
+                role="radio"
+                aria-checked={view.shownPage === page}
+                tabindex={view.shownPage === page ? 0 : -1}
+                onclick={() => choosePage(page)}
+              >
+                <span class="sheet" data-page={page} aria-hidden="true"
+                  >Aa<span class="ln" style:width="80%"></span><span
+                    class="ln"
+                    style:width="60%"
+                  ></span></span
+                >{copy.pages[page]}
+              </button>
+            {/each}
+          </div>
+          <div class="cd">
+            <div class="r">
+              <div class="t">
+                <b>{copy.pageFollow}</b>
+                <small id="st-follow-hint">{copy.pageFollowHint}</small>
+              </div>
+              {@render switchButton(
+                view.pageFollow,
+                copy.pageFollow,
+                onPageFollow,
+                "st-follow-hint",
+              )}
+            </div>
+          </div>
+          <p class="st-note" id="st-page-note">
+            {#each hintParts(copy.pageNote) as part, index (index)}{#if part.code}<code
+                  >{part.text}</code
+                >{:else}{part.text}{/if}{/each}
+          </p>
+        </section>
+      {:else if section === "editor"}
+        <h2>{copy.editor}</h2>
+        <p class="st-lead">{copy.editorLead}</p>
+        {#if error}<p class="st-error" role="alert">{error}</p>{/if}
+        <section class="st-sec" aria-labelledby="st-font">
+          <h3 id="st-font">{copy.fontHeading}</h3>
+          <div class="st-set">
+            <label class="lab" for="st-source-font"
+              >{copy.sourceFontLabel}</label
+            >
+            <div class="row2">
+              <select
+                id="st-source-font"
+                class="st-select"
+                value={view.sourceFont}
+                aria-describedby="st-source-hint"
+                onchange={(event) =>
+                  onFonts(event.currentTarget.value, view.renderFont)}
+              >
+                {#each fontChoices(SOURCE_FONT_CHOICES, view.sourceFont) as choice (choice)}
+                  <option value={choice}>{choice}</option>
+                {/each}
+              </select>
+              <input
+                class="st-input"
+                aria-label="{copy.sourceFontLabel}: {copy.fontOther}"
+                placeholder={copy.fontOther}
+                title={copy.fontOtherHint}
+                value={sourceDraft}
+                oninput={(event) => {
+                  sourceDraft = event.currentTarget.value;
+                }}
+                onblur={() => commitCustom("source")}
+                onkeydown={(event) => onCustomKey("source", event)}
+              />
+            </div>
+            {@render hint(copy.sourceFontHint, "st-source-hint")}
+          </div>
+        </section>
+      {:else}
+        <h2>{copy.page}</h2>
+        <p class="st-lead">{copy.pageLead}</p>
+        {#if error}<p class="st-error" role="alert">{error}</p>{/if}
+        <section class="st-sec" aria-labelledby="st-text">
+          <h3 id="st-text">{copy.textHeading}</h3>
+          <div class="st-set">
+            <label class="lab" for="st-render-font"
+              >{copy.renderFontLabel}</label
+            >
+            <div class="row2">
+              <select
+                id="st-render-font"
+                class="st-select"
+                value={view.renderFont}
+                aria-describedby="st-render-hint"
+                onchange={(event) =>
+                  onFonts(view.sourceFont, event.currentTarget.value)}
+              >
+                {#each fontChoices(RENDER_FONT_CHOICES, view.renderFont) as choice (choice)}
+                  <option value={choice}>{choice}</option>
+                {/each}
+              </select>
+              <input
+                class="st-input"
+                aria-label="{copy.renderFontLabel}: {copy.fontOther}"
+                placeholder={copy.fontOther}
+                title={copy.fontOtherHint}
+                value={renderDraft}
+                oninput={(event) => {
+                  renderDraft = event.currentTarget.value;
+                }}
+                onblur={() => commitCustom("render")}
+                onkeydown={(event) => onCustomKey("render", event)}
+              />
+            </div>
+            {@render hint(
+              `${copy.renderFontHint} ${copy.fontOtherHint}`,
+              "st-render-hint",
+            )}
+          </div>
+        </section>
+      {/if}
+    </div>
+
+    <aside class="st-pv" aria-label={copy.previewCaption}>
+      <SettingsPreview {copy} {look} pageColor={view.shownPage} />
+    </aside>
+  </div>
+</dialog>

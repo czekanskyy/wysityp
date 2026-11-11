@@ -236,6 +236,19 @@ export const icons = {
   blocks: [rect("4", "4", "16", "16", "2"), path("M8 9h8"), path("M8 13h5")],
   // Blok kodu
   codeBlock: [sheet, path("m10 10-2 2 2 2"), path("m14 10 2 2-2 2")],
+  // Wygląd
+  palette: [
+    path(
+      "M12 3a9 9 0 1 0 0 18c1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5C21 6.5 17 3 12 3z",
+    ),
+    circle("7.5", "11", "1"),
+    circle("10.5", "7.5", "1"),
+    circle("15", "7.5", "1"),
+  ],
+  // Systemowy
+  monitor: [rect("3", "4", "18", "12", "2"), path("M8 20h8M12 16v4")],
+  // Strona (settings section)
+  type: [path("M5 7V5h14v2"), path("M12 5v14"), path("M9 19h6")],
   // warning mark
   warning: [
     path(

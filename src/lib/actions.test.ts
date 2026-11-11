@@ -65,6 +65,24 @@ describe("action registry", () => {
     ).toBe("toggle-sidebar");
   });
 
+  // covers: AC-1, AC-27 (spec 0010)
+  it("opens settings on Ctrl+, and has no appearance action", () => {
+    expect(
+      windowActionId(key({ ctrlKey: true, code: "Comma", key: "," })),
+    ).toBe("settings");
+    expect(windowActionId(key({ code: "Comma", key: "," }))).toBe(null);
+    expect(
+      windowActionId(
+        key({ ctrlKey: true, shiftKey: true, code: "Comma", key: "<" }),
+      ),
+    ).toBe(null);
+    const ids = ACTION_SPECS.map((spec) => spec.id);
+    expect(ids).toContain("settings");
+    expect(ids).not.toContain("appearance");
+    const settings = ACTION_SPECS.find((spec) => spec.id === "settings");
+    expect(settings?.shortcut).toEqual(["Ctrl", ","]);
+  });
+
   it("puts the same shortcuts on the sheet and the formatting toolbar", () => {
     const rows = shortcutRows();
     expect(rows.some((row) => row.shortcut.join("+") === "F1")).toBe(true);

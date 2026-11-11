@@ -54,7 +54,7 @@ export function actionCopy(): ActionCopy {
     heading_1: m.heading_1(),
     heading_2: m.heading_2(),
     heading_3: m.heading_3(),
-    appearance_label: m.appearance_label(),
+    settings_label: m.settings_label(),
     theme_system: m.theme_system(),
     theme_light: m.theme_light(),
     theme_dark: m.theme_dark(),

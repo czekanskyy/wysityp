@@ -46,7 +46,7 @@ export type LabelKey =
   | "heading_1"
   | "heading_2"
   | "heading_3"
-  | "appearance_label"
+  | "settings_label"
   | "theme_system"
   | "theme_light"
   | "theme_dark"
@@ -261,10 +261,12 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     icon: "image",
   },
   {
-    id: "appearance",
-    labelKey: "appearance_label",
+    id: "settings",
+    labelKey: "settings_label",
     group: "settings",
     icon: "settings",
+    shortcut: ["Ctrl", ","],
+    chord: { code: "Comma" },
   },
   {
     id: "theme-system",

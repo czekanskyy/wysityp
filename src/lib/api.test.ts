@@ -33,6 +33,7 @@ vi.mock("../bindings", () => ({
     setTheme: vi.fn(),
     setPageColor: vi.fn(),
     setFonts: vi.fn(),
+    setSetting: vi.fn(),
     greetingName: vi.fn(),
   },
 }));
@@ -411,5 +412,31 @@ describe("appearance api", () => {
     expect(mocked.setFonts).toHaveBeenCalledWith("Consolas", "Segoe UI");
     expect(mocked.setTheme).not.toHaveBeenCalled();
     expect(mocked.setPageColor).not.toHaveBeenCalled();
+  });
+
+  // covers: AC-12 (spec 0010)
+  it("sends one setting change and returns the saved settings", async () => {
+    const saved = { locale: "pl", accent: "teal" };
+    mocked.setSetting.mockResolvedValue({ status: "ok", data: saved } as never);
+
+    await expect(
+      api.setSetting({ key: "accent", value: "teal" }),
+    ).resolves.toEqual(saved);
+    expect(mocked.setSetting).toHaveBeenCalledWith({
+      key: "accent",
+      value: "teal",
+    });
+    expect(mocked.setTheme).not.toHaveBeenCalled();
+  });
+
+  it("throws the Rust words when a setting change is refused", async () => {
+    mocked.setSetting.mockResolvedValue({
+      status: "error",
+      error: "unknown accent: pink",
+    } as never);
+
+    await expect(
+      api.setSetting({ key: "accent", value: "pink" }),
+    ).rejects.toThrow("unknown accent: pink");
   });
 });

@@ -7,10 +7,15 @@ import "./styles/fonts.css";
 import "./app.css";
 import "./styles/ui.css";
 import "./styles/editor.css";
+import "./styles/settings.css";
 import {
+  applyDocumentAccent,
   applyDocumentTheme,
+  applyDocumentUiSize,
+  asAccent,
   asPageColor,
   asTheme,
+  asUiSize,
   type StartupAppearance,
 } from "./lib/appearance";
 import { DEFAULT_RENDER_FONT, DEFAULT_SOURCE_FONT } from "./lib/fonts";
@@ -26,17 +31,29 @@ async function start() {
     startup = {
       theme: asTheme(settings.theme),
       pageColor: asPageColor(settings.page_color),
+      pageFollow: settings.page_follow,
+      accent: asAccent(settings.accent),
+      uiSize: asUiSize(settings.ui_size),
+      restoreTabs: settings.restore_tabs,
       sourceFont: settings.source_font || DEFAULT_SOURCE_FONT,
       renderFont: settings.render_font || DEFAULT_RENDER_FONT,
+      settings,
       error: "",
     };
     applyDocumentTheme(startup.theme);
+    applyDocumentAccent(startup.accent);
+    applyDocumentUiSize(startup.uiSize);
   } catch (error) {
     startup = {
       theme: "system",
       pageColor: "white",
+      pageFollow: false,
+      accent: "blue",
+      uiSize: "m",
+      restoreTabs: true,
       sourceFont: DEFAULT_SOURCE_FONT,
       renderFont: DEFAULT_RENDER_FONT,
+      settings: null,
       error: String(error),
     };
   }
