@@ -39,7 +39,7 @@ Lift the prototype's render functions and state into the page.
 
 Option A is the only one that keeps the invariants and builds in small usable steps. The prototype's value is its look and its copy, which the measurements and copy tables carry over exactly. Its behaviour is mostly already in the app, in a safer form.
 
-Where the prototype needs data the app does not have, the spec picks the smallest honest version: drafts get a list command that returns names only; recent folders wait for the owner (D1), because opening one by path would have the page send a root. Where the prototype differs from an older spec in a visible way the owner may care about (the greeting, the language select), the prototype wins by default and the choice is listed for the owner.
+Where the prototype needs data the app does not have, the spec picks the smallest honest version: drafts get a list command that returns names only; close folder gets a command that only narrows the gate (the app could open a folder but never close one); recent folders wait for the owner (D1), because opening one by path would have the page send a root. Where the prototype differs from an older spec in a visible way the owner may care about (the greeting, the language select), the prototype wins by default and the choice is listed for the owner.
 
 Toasts replace the status line because every later slice (problems, search, insert dialogs) reports through them in the prototype. The settings modal keeps its inline messages, which spec 0010 chose on purpose.
 
