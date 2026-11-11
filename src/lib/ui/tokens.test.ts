@@ -47,6 +47,7 @@ const iconIds = [
   "plus",
   "close",
   "italic",
+  "keyboard",
   "bold",
   "more",
   "heading",

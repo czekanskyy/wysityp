@@ -172,5 +172,10 @@
     onFonts={(source, render) => void session.setFonts(source, render)}
     onSetting={(change) => void session.setSetting(change)}
     onStartView={(next) => void session.setStartView(next)}
+    keys={session.settings?.keys ?? {}}
+    actionLabels={session.actionCopy.labels}
+    actionGroups={session.actionCopy.groups}
+    onKeys={(next) => void session.setKeys(next)}
+    onRecording={(on) => (session.recordingKeys = on)}
   />
 </div>

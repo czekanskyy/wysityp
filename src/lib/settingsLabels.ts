@@ -60,6 +60,23 @@ export function settingsCopy() {
     pageFollowHint: m.settings_page_follow_hint(),
     pageNote: m.settings_page_note(),
 
+    keys: m.settings_keys(),
+    keysLead: m.settings_keys_lead(),
+    keysFilter: m.settings_keys_filter(),
+    keysChanged: (count: number) =>
+      m.settings_keys_changed({ count: String(count) }),
+    keysReset: m.settings_keys_reset(),
+    keysDefault: (key: string) => m.settings_keys_default({ key }),
+    keysNone: m.settings_keys_none(),
+    keysUndo: m.settings_keys_undo(),
+    keysChange: m.settings_keys_change(),
+    keysPress: m.settings_keys_press(),
+    keysNoMatch: m.settings_keys_no_match(),
+    keysNeedsModifier: m.settings_keys_needs_modifier(),
+    keysReserved: m.settings_keys_reserved(),
+    keysMoved: (key: string, action: string) =>
+      m.settings_keys_moved({ key, action }),
+
     editor: m.settings_editor(),
     editorLead: m.settings_editor_lead(),
     fontHeading: m.settings_font(),

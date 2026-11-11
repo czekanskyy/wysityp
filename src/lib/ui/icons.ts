@@ -98,6 +98,11 @@ export const icons = {
   ],
   // Tabela
   table: [sheet, path("M3 10h18"), path("M3 15h18"), path("M10 4v16")],
+  // Skróty klawiszowe
+  keyboard: [
+    rect("3", "6", "18", "12", "2"),
+    path("M7 10h.01M11 10h.01M15 10h.01M8 14h8"),
+  ],
   // Cofnij
   undo: [path("M9 14 4 9l5-5"), path("M4 9h10.5a5.5 5.5 0 0 1 0 11H11")],
   // Nowa notatka
