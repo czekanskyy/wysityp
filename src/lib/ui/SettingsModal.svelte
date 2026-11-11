@@ -33,9 +33,11 @@
   import Icon from "./Icon.svelte";
   import type { IconId } from "./icons";
   import SegmentedControl from "./SegmentedControl.svelte";
+  import SettingsAbout from "./SettingsAbout.svelte";
   import SettingsFiles from "./SettingsFiles.svelte";
   import SettingsPreview from "./SettingsPreview.svelte";
   import SettingsPackages from "./SettingsPackages.svelte";
+  import SettingsPrivacy from "./SettingsPrivacy.svelte";
   import SettingsShortcuts from "./SettingsShortcuts.svelte";
   import Stepper from "./Stepper.svelte";
   import type { NotePageColor, SegmentOptions } from "./types";
@@ -48,7 +50,9 @@
     | "page"
     | "pdf"
     | "packages"
-    | "files";
+    | "files"
+    | "privacy"
+    | "about";
   type NavGroup = {
     label: string;
     items: { id: SectionId; label: string; icon: IconId }[];
@@ -89,6 +93,9 @@
     onClearPackages,
     onChangeDraftsDir,
     onReadSettingsFile,
+    shortcutKeys,
+    onAppVersion,
+    onShowShortcuts,
   }: {
     open: boolean;
     restore: HTMLElement | null;
@@ -117,6 +124,9 @@
     onClearPackages: () => Promise<number>;
     onChangeDraftsDir: () => Promise<number | null>;
     onReadSettingsFile: () => Promise<SettingsFileText>;
+    shortcutKeys: readonly string[];
+    onAppVersion: () => Promise<string>;
+    onShowShortcuts: () => void;
   } = $props();
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
@@ -150,6 +160,13 @@
         { id: "pdf", label: copy.pdf, icon: "pdf" },
         { id: "packages", label: copy.packages, icon: "package" },
         { id: "files", label: copy.files, icon: "folder" },
+      ],
+    },
+    {
+      label: copy.groupOther,
+      items: [
+        { id: "privacy", label: copy.privacy, icon: "shield" },
+        { id: "about", label: copy.about, icon: "info" },
       ],
     },
   ]);
@@ -776,6 +793,21 @@
           onViewing={(on) => (fileShown = on)}
           change={onChangeDraftsDir}
           read={onReadSettingsFile}
+        />
+      {:else if section === "privacy"}
+        <SettingsPrivacy
+          {copy}
+          {error}
+          onPackages={() => chooseSection("packages")}
+        />
+      {:else if section === "about"}
+        <SettingsAbout
+          {copy}
+          {error}
+          typstVersion={view.typstVersion}
+          {shortcutKeys}
+          loadVersion={onAppVersion}
+          onShortcuts={onShowShortcuts}
         />
       {:else if section === "pdf"}
         <h2>{copy.pdf}</h2>

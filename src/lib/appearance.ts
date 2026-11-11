@@ -68,6 +68,8 @@ export type SettingsView = {
   };
   /** The drafts folder in use right now, as Rust resolved it. */
   draftsDir: string;
+  /** The Typst engine version Rust was built with. */
+  typstVersion: string;
 };
 
 /** What the live preview draws with. Missing settings fall back to the defaults. */

@@ -181,5 +181,8 @@
     onClearPackages={() => session.clearPackages()}
     onChangeDraftsDir={() => session.changeDraftsDir()}
     onReadSettingsFile={() => session.readSettingsFile()}
+    shortcutKeys={session.shortcutFor("show-shortcuts")}
+    onAppVersion={() => session.appVersion()}
+    onShowShortcuts={() => session.showShortcutsFromSettings()}
   />
 </div>

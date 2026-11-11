@@ -275,6 +275,13 @@ export const icons = {
     path("M12 9.5v4"),
     circle("12", "17", ".5"),
   ],
+  // Prywatność (settings section)
+  shield: [
+    path("M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6z"),
+    path("m9 12 2 2 4-4"),
+  ],
+  // O programie (settings section)
+  info: [circle("12", "12", "8.5"), path("M12 11v5"), circle("12", "8", ".5")],
 } as const satisfies Record<string, readonly IconPart[]>;
 
 export type IconId = keyof typeof icons;

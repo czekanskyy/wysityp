@@ -1,5 +1,6 @@
 import type { EditorState } from "@codemirror/state";
 import { untrack } from "svelte";
+import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   PackageInfo,
@@ -289,6 +290,7 @@ export class Session {
         open: this.settings?.pdf_open ?? false,
       },
       draftsDir: this.settings?.drafts_dir_in_use ?? "",
+      typstVersion: this.settings?.typst_version ?? "",
     };
   }
 
@@ -1085,6 +1087,18 @@ export class Session {
   async clearPackages(): Promise<number> {
     const cleared = await api.clearPackageCache();
     return cleared.freed_bytes ?? 0;
+  }
+
+  /** The app version Tauri reports, for the About section. */
+  appVersion(): Promise<string> {
+    return getVersion();
+  }
+
+  /** The About button: the modal steps aside and the shortcut sheet opens. */
+  showShortcutsFromSettings(): void {
+    this.closeSettings();
+    this.palette = "closed";
+    this.shortcutsOpen = true;
   }
 
   /** The settings file path and its raw text. Rust picks the file. */
