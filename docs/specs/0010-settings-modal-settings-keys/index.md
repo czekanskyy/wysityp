@@ -311,7 +311,8 @@ Skateboard: step 1 and step 2 together give a usable whole (the new modal doing 
 - [ ] Spec 0009 is stale on the sidebar chord (`Ctrl+\` is now `Ctrl+Alt+B`) and on the fixed `chord` matching.
 - [ ] The Symbol action needs a default other than `Ctrl+Shift+S` (Save As keeps it).
 - [ ] Delete to the Recycle Bin, then ship the `confirm_delete` control with the prototype hint.
-- [ ] Check that saving keeps CRLF or LF as found, then bring back "Kodowanie i końce wierszy".
+- [x] Check that saving keeps CRLF or LF as found. Fixed in `fix(files): keep a note's own line endings and never write a clean CRLF note`. A note you did not edit is never written (tab text is held with LF breaks, as CodeMirror holds it). A saved note or template keeps the line breaks of the file it replaces. A mixed file keeps the style it has more of, a tie or a file with no break counts as LF, and a new note is LF (spec 0006). So an edited mixed file comes out in one style.
+- [ ] Bring back "Kodowanie i końce wierszy" now that line endings are kept.
 - [ ] Store scroll in the session, then bring back the full `restore_tabs` hint.
 - [ ] A licence dialog for the "Licencje" button.
 - [ ] Product owner calls to confirm: `split` as the default view, `Ctrl+Alt+K` and `Ctrl+Alt+B`, A5 in `pdf_paper`, the drafts move behaviour, and holding back `confirm_delete`.

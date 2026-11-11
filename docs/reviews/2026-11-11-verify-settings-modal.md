@@ -201,7 +201,7 @@ Branch `feat/settings-modal` at `4de9cd8`. This pass checked the F1 fix (`ba50e3
 Every acceptance criterion now passes. AC-22 passes natively. AC-29, the online path of AC-31 and the real clear of AC-32 stay "proven by Rust tests" (see "Not proven natively" above, unchanged). Two things are still wrong and are not ACs:
 
 1. The "no stale nav focus ring on mouse reopen" fix does not work in the real app (P5 below).
-2. A clean CRLF note is rewritten with LF when you leave its tab or close it, with no edit (the line ending finding below). This is the follow up already listed in the spec at line 314. This pass adds exact numbers and shows it also happens on a plain open then close.
+2. A clean CRLF note is rewritten with LF when you leave its tab or close it, with no edit (the line ending finding below). This is the follow up already listed in the spec at line 314. This pass adds exact numbers and shows it also happens on a plain open then close. Resolved after this pass by `fix(files): keep a note's own line endings and never write a clean CRLF note` (see the note at the end of section 2).
 
 The Verify box in `docs/scope/scope.md` is ticked on this basis. If you treat either open item as a blocker, untick it.
 
@@ -249,6 +249,7 @@ Script `R\le.mjs`, output `R\le-out.txt`. Files were written with CRLF by the sc
 - It happens with autosave on and with autosave off (the run was repeated, hashes identical).
 - After typing `Q` and saving, `crlf1.typ` was `390b841d69ce`, 35 B, `"= Crlf one\nfirst line\nsecond line\nQ"`, so an edit also leaves LF only.
 - Cause: CodeMirror reads the file with its line breaks as LF, and the leave or close flush writes the editor text back. This is the open item at spec line 314 ("Check that saving keeps CRLF or LF as found"). It is not a regression of F1, and it touches nothing outside the note you opened. It does break the invariant that the note on disk only changes when you change it, so it should be fixed soon.
+- Resolution (2026-11-11, after this pass): the leave or close write came from `snapshotActive` in `src/lib/state/session.svelte.ts`, which compared the editor's LF text with the CRLF text read from disk and marked the clean tab unsaved. Tab text is now held with LF breaks, so a clean note is never written, and Rust saves with the file's own line breaks (dominant style for a mixed file, LF for a new note). Covered by session tests (clean CRLF leave and close make no write) and Rust tests in `files.rs` and `templates.rs`. Not re-run in the native app.
 
 ### 3. Polish items
 
