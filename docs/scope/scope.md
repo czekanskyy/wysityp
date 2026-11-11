@@ -223,12 +223,12 @@ Replace the small appearance dialog with the large settings modal from the appro
 **Done when:** a student can open settings with `Ctrl+,`, change language, theme, accent, UI size, page colour, fonts, and shortcuts, see the preview change at once, and find every choice still there after a restart, in Polish and English, in light and dark. A missing or broken value in the settings file reads as its default and stays on disk untouched, and no control promises a behaviour the app does not have yet.
 **Spec:** [0010. Settings modal and settings keys](../specs/0010-settings-modal-settings-keys/index.md)
 - [x] Design it (spec): `/architect settings modal and settings keys`
-- [ ] Build it: `/develop settings modal and settings keys`
+- [x] Build it: `/develop settings modal and settings keys`
   - [x] Settings keys, validation, and setters in Rust (AC-6 to AC-9, AC-26, AC-39)
   - [x] The modal with Ogólne, Wygląd, Edytor źródła, and Strona, plus the live preview (AC-1 to AC-5, AC-10 to AC-22, AC-40)
   - [x] The shortcut editor and live key bindings (AC-23 to AC-27)
   - [x] PDF defaults, Typst packages, and the files section (AC-28 to AC-36)
-  - [ ] Privacy and about, and the final copy check (AC-3, AC-37, AC-38, AC-40)
+  - [x] Privacy and about, and the final copy check (AC-3, AC-37, AC-38, AC-40)
 - [ ] Verify it: `/check verify settings modal and settings keys`
 - [ ] Test it: `/test settings modal and settings keys`
 
