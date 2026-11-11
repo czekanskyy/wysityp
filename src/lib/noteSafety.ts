@@ -1,5 +1,10 @@
-/** How long typing must pause before the note is written. */
-export const AUTOSAVE_WAIT_MS = 1000;
+/** The pauses `autosave_delay` allows, in seconds. */
+export const AUTOSAVE_DELAYS: readonly number[] = [0.5, 1, 2, 5];
+
+/** How long typing must pause before the note is written, from `autosave_delay`. */
+export function autosaveWaitMs(seconds: number): number {
+  return Math.round(seconds * 1000);
+}
 
 export type SavePhase = "saved" | "saving" | "unsaved";
 
@@ -127,7 +132,8 @@ export function isExternalChange(error: unknown): boolean {
   return message.startsWith("external-change");
 }
 
-export function createAutosaveTimer(waitMs: number) {
+/** `waitMs` is read at each schedule, so a changed delay applies to the next pause. */
+export function createAutosaveTimer(waitMs: () => number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pending: SaveTicket | undefined;
   let pendingRun: ((ticket: SaveTicket) => void) | undefined;
@@ -144,7 +150,7 @@ export function createAutosaveTimer(waitMs: number) {
         pendingRun = undefined;
         timer = undefined;
         if (current && fire) fire(current);
-      }, waitMs);
+      }, waitMs());
     },
     cancel() {
       if (timer !== undefined) clearTimeout(timer);

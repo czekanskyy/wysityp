@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  AUTOSAVE_WAIT_MS,
+  AUTOSAVE_DELAYS,
+  autosaveWaitMs,
   createAutosaveTimer,
   isExternalChange,
   openIdentityPath,
@@ -175,6 +176,21 @@ describe("save results", () => {
   });
 });
 
+const AUTOSAVE_WAIT_MS = 1000;
+
+describe("autosaveWaitMs", () => {
+  // covers: feature 24, autosave_delay seconds become milliseconds
+  it("turns seconds into whole milliseconds", () => {
+    expect(autosaveWaitMs(0.5)).toBe(500);
+    expect(autosaveWaitMs(1)).toBe(1000);
+    expect(autosaveWaitMs(5)).toBe(5000);
+  });
+
+  it("lists the allowed delays", () => {
+    expect(AUTOSAVE_DELAYS).toEqual([0.5, 1, 2, 5]);
+  });
+});
+
 describe("createAutosaveTimer", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -186,7 +202,7 @@ describe("createAutosaveTimer", () => {
 
   // covers: feature 9, autosave waits for a pause and keeps only the latest ticket
   it("fires once with the latest ticket after the pause", () => {
-    const timer = createAutosaveTimer(AUTOSAVE_WAIT_MS);
+    const timer = createAutosaveTimer(() => AUTOSAVE_WAIT_MS);
     const run = vi.fn();
     timer.schedule(ticket({ text: "a", revision: 1 }), run);
     timer.schedule(ticket({ text: "ab", revision: 2 }), run);
@@ -197,8 +213,23 @@ describe("createAutosaveTimer", () => {
     expect(run).toHaveBeenCalledWith(ticket({ text: "ab", revision: 2 }));
   });
 
+  it("reads the wait again at each schedule", () => {
+    let wait = 500;
+    const timer = createAutosaveTimer(() => wait);
+    const run = vi.fn();
+    timer.schedule(ticket({ revision: 1 }), run);
+    vi.advanceTimersByTime(500);
+    expect(run).toHaveBeenCalledTimes(1);
+    wait = 2000;
+    timer.schedule(ticket({ revision: 2 }), run);
+    vi.advanceTimersByTime(1999);
+    expect(run).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it("cancel drops a pending save", () => {
-    const timer = createAutosaveTimer(AUTOSAVE_WAIT_MS);
+    const timer = createAutosaveTimer(() => AUTOSAVE_WAIT_MS);
     const run = vi.fn();
     timer.schedule(ticket(), run);
     timer.cancel();
@@ -207,7 +238,7 @@ describe("createAutosaveTimer", () => {
   });
 
   it("take returns the latest ticket immediately and does not fire later", () => {
-    const timer = createAutosaveTimer(AUTOSAVE_WAIT_MS);
+    const timer = createAutosaveTimer(() => AUTOSAVE_WAIT_MS);
     const run = vi.fn();
     timer.schedule(ticket({ text: "a", revision: 1 }), run);
     timer.schedule(ticket({ text: "ab", revision: 2 }), run);

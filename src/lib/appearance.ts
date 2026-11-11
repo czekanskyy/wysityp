@@ -1,4 +1,6 @@
 import type { Settings } from "../bindings";
+import type { EditorPrefs } from "./editorPrefs";
+import type { NoteView } from "./noteSafety";
 import type { NotePageColor } from "./ui/types";
 
 export type AppTheme = "system" | "light" | "dark";
@@ -47,6 +49,13 @@ export type SettingsView = {
   sourceFont: string;
   renderFont: string;
   systemDark: boolean;
+  /** Every editor setting, resolved. */
+  prefs: EditorPrefs;
+  /** The saved startup view as a note view. */
+  startView: NoteView;
+  autosave: boolean;
+  /** Seconds of quiet before a note is written. */
+  autosaveDelay: number;
 };
 
 /** What the live preview draws with. Missing settings fall back to the defaults. */
@@ -60,16 +69,6 @@ export type PreviewLook = {
   lineHeight: number;
   align: "left" | "justify";
 };
-
-export const PREVIEW_DEFAULTS: Omit<PreviewLook, "sourceFont" | "renderFont"> =
-  {
-    sourceSize: 13,
-    ligatures: false,
-    lineNumbers: true,
-    renderSize: 17,
-    lineHeight: 1.65,
-    align: "left",
-  };
 
 export function applyDocumentTheme(theme: string) {
   const root = document.documentElement;

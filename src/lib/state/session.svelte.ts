@@ -27,7 +27,6 @@ import {
   asPageColor,
   asTheme,
   asUiSize,
-  PREVIEW_DEFAULTS,
   resolvedDark,
   shownPageColor,
   type AppAccent,
@@ -49,11 +48,13 @@ import {
   replaceEditorText,
   writeEditorState,
 } from "../editorTabs";
+import { prefsFromSettings } from "../editorPrefs";
+import { settingFromView, viewFromSetting } from "../editorSettings";
 import { DEFAULT_RENDER_FONT, DEFAULT_SOURCE_FONT } from "../fonts";
 import { applyLocale, currentLocale, type AppLocale } from "../locale";
 import { settingsCopy } from "../settingsLabels";
 import {
-  AUTOSAVE_WAIT_MS,
+  autosaveWaitMs,
   createAutosaveTimer,
   diskCheckStillOpen,
   isExternalChange,
@@ -165,7 +166,7 @@ export class Session {
   recentError = $state("");
   templatePending = $state(false);
   exporting = $state(false);
-  viewMode = $state<NoteView>("rendered");
+  viewMode = $state<NoteView>("split");
   namingFolder = $state(false);
   recentExpanded = $state(true);
   notesExpanded = $state(true);
@@ -194,7 +195,9 @@ export class Session {
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   private readonly leaveApproved = new Set<number>();
   private readonly guard = new RenderGuard();
-  private readonly autosave = createAutosaveTimer(AUTOSAVE_WAIT_MS);
+  private readonly autosave = createAutosaveTimer(() =>
+    autosaveWaitMs(this.settings?.autosave_delay ?? 1),
+  );
   private readonly editorShared: EditorShared = {
     notePath: "",
     pageColor: "white",
@@ -224,6 +227,7 @@ export class Session {
     this.uiSize = startup.uiSize;
     this.restoreTabs = startup.restoreTabs;
     this.settings = startup.settings;
+    this.viewMode = viewFromSetting(startup.settings?.view);
     this.systemDark = systemPrefersDark();
     this.sourceFont = startup.sourceFont || DEFAULT_SOURCE_FONT;
     this.renderFont = startup.renderFont || DEFAULT_RENDER_FONT;
@@ -260,20 +264,24 @@ export class Session {
       sourceFont: this.sourceFont,
       renderFont: this.renderFont,
       systemDark: this.systemDark,
+      prefs: prefsFromSettings(this.settings),
+      startView: viewFromSetting(this.settings?.view),
+      autosave: this.settings?.autosave ?? true,
+      autosaveDelay: this.settings?.autosave_delay ?? 1,
     };
   }
 
   get previewLook(): PreviewLook {
-    const saved = this.settings;
+    const prefs = prefsFromSettings(this.settings);
     return {
       sourceFont: this.sourceFont,
       renderFont: this.renderFont,
-      sourceSize: saved?.source_size ?? PREVIEW_DEFAULTS.sourceSize,
-      ligatures: saved?.ligatures ?? PREVIEW_DEFAULTS.ligatures,
-      lineNumbers: saved?.line_numbers ?? PREVIEW_DEFAULTS.lineNumbers,
-      renderSize: saved?.render_size ?? PREVIEW_DEFAULTS.renderSize,
-      lineHeight: saved?.line_height ?? PREVIEW_DEFAULTS.lineHeight,
-      align: saved?.align === "justify" ? "justify" : PREVIEW_DEFAULTS.align,
+      sourceSize: prefs.sourceSize,
+      ligatures: prefs.ligatures,
+      lineNumbers: prefs.lineNumbers,
+      renderSize: prefs.renderSize,
+      lineHeight: prefs.lineHeight,
+      align: prefs.align,
     };
   }
 
@@ -722,7 +730,7 @@ export class Session {
   setView(next: NoteView): void {
     if (next === this.viewMode) return;
     this.viewMode = next;
-    this.editor?.setRendered(next !== "source");
+    this.editor?.setRendered(next === "rendered");
     if (this.pendingJump !== null && this.editor) {
       this.editor.setSelection(this.pendingJump);
       this.editor.focus();
@@ -856,6 +864,24 @@ export class Session {
 
   setSetting(change: SettingChange): Promise<void> {
     return this.writeSettings(() => api.setSetting(change));
+  }
+
+  /**
+   * Saves the startup view and shows it now. A switch from the toolbar or a
+   * shortcut goes through `setView` alone and is not written.
+   */
+  setStartView(next: NoteView): Promise<void> {
+    return this.run(async () => {
+      try {
+        this.applySettings(
+          await api.setSetting({ key: "view", value: settingFromView(next) }),
+        );
+        this.settingsError = "";
+        this.setView(next);
+      } catch (error) {
+        this.settingsFailed(error);
+      }
+    });
   }
 
   /** Writes one change through Rust, then shows what Rust saved. */
@@ -1037,6 +1063,8 @@ export class Session {
       source: this.sourceFont,
       render: this.renderFont,
     });
+    this.editor?.setPrefs(prefsFromSettings(saved));
+    if (this.autosaveOff) this.autosave.cancel();
   }
 
   private settingsFailed(error: unknown): void {
@@ -1147,6 +1175,7 @@ export class Session {
     this.snapshotActive();
     const tab = this.active;
     if (!tab || tab.conflict || tab.savePhase === "saved") return;
+    if (this.autosaveOff) return;
     const pending = this.autosave.take();
     const ticket = pending ?? this.ticketFor(tab);
     if (ticket) void this.enqueueSave(ticket, "auto");
@@ -1426,7 +1455,12 @@ export class Session {
     };
   }
 
+  private get autosaveOff(): boolean {
+    return this.settings?.autosave === false;
+  }
+
   private scheduleAutosave(): void {
+    if (this.autosaveOff) return;
     const ticket = this.ticketFor(this.active);
     if (!ticket || this.active?.conflict) return;
     this.autosave.schedule(ticket, (pending) => {
@@ -1621,8 +1655,9 @@ export class Session {
     this.editorShared.notePath = notePath;
     this.editorShared.pageColor = this.pageColor;
     return {
-      rendered: this.viewMode !== "source",
+      rendered: this.viewMode === "rendered",
       fonts: { source: this.sourceFont, render: this.renderFont },
+      prefs: prefsFromSettings(this.settings),
       notePath,
       pageColor: this.pageColor,
       services: this.editorShared.services,
@@ -1635,11 +1670,12 @@ export class Session {
     const notePath = this.active ? this.renderPath(this.active) : "";
     this.editorShared.notePath = notePath;
     this.editorShared.pageColor = this.pageColor;
-    this.editor?.setRendered(this.viewMode !== "source");
+    this.editor?.setRendered(this.viewMode === "rendered");
     this.editor?.setFonts({
       source: this.sourceFont,
       render: this.renderFont,
     });
+    this.editor?.setPrefs(prefsFromSettings(this.settings));
     this.editor?.setNotePath(notePath);
     this.editor?.setPageColor(this.pageColor);
   }

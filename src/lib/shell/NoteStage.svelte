@@ -93,11 +93,11 @@
   <div class={["panes", session.viewMode]}>
     <section
       class="pane editor-pane"
-      class:page-mode={session.viewMode !== "source"}
+      class:page-mode={session.viewMode === "rendered"}
       data-page={session.pageColor}
       aria-label={session.labels.editor}
     >
-      <h2 class:visually-hidden={session.viewMode !== "source"}>
+      <h2 class:visually-hidden={session.viewMode === "rendered"}>
         {session.labels.editor}
       </h2>
       <div class="editor-host" {@attach session.attachEditor}></div>
