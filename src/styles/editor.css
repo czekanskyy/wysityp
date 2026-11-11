@@ -22,7 +22,15 @@
 
 .cm-editor .cm-scroller {
   font-family: inherit;
+  font-size: var(--editor-source-size, 13px);
+  font-variant-ligatures: var(--editor-ligatures, none);
   line-height: 1.55;
+}
+
+/* Settings: line numbers off, set as a class by the prefs. Wrapping is a
+   CodeMirror extension, so a long line scrolls sideways when it is off. */
+.cm-editor.cm-no-numbers .cm-gutters {
+  display: none;
 }
 
 .cm-editor.cm-focused {
@@ -35,7 +43,9 @@
 }
 
 .cm-editor.cm-rendered .cm-scroller {
-  line-height: 1.65;
+  font-size: var(--editor-render-size, 17px);
+  font-variant-ligatures: normal;
+  line-height: var(--editor-line-height, 1.65);
   background: var(--page-bg);
 }
 
@@ -77,33 +87,33 @@
 }
 
 .cm-editor.cm-rendered .cm-h1 {
-  font-size: 30px;
+  font-size: calc(var(--editor-render-size, 17px) * 30 / 17);
   line-height: 1.25;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .cm-editor.cm-rendered .cm-h2 {
-  font-size: 24px;
+  font-size: calc(var(--editor-render-size, 17px) * 24 / 17);
   line-height: 1.25;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .cm-editor.cm-rendered .cm-h3 {
-  font-size: 20px;
+  font-size: calc(var(--editor-render-size, 17px) * 20 / 17);
   line-height: 1.25;
   font-weight: 700;
 }
 
 .cm-editor.cm-rendered .cm-h4 {
-  font-size: 17px;
+  font-size: var(--editor-render-size, 17px);
   line-height: 1.4;
   font-weight: 700;
 }
 
 .cm-editor.cm-rendered .cm-h5 {
-  font-size: 15px;
+  font-size: calc(var(--editor-render-size, 17px) * 15 / 17);
   line-height: 1.45;
   font-weight: 700;
 }
@@ -113,9 +123,15 @@
 .cm-editor.cm-rendered .cm-enum,
 .cm-editor.cm-rendered .cm-term,
 .cm-editor.cm-rendered .cm-quote {
-  font-size: 17px;
-  line-height: 1.65;
+  font-size: var(--editor-render-size, 17px);
+  line-height: var(--editor-line-height, 1.65);
   font-weight: 400;
+}
+
+/* Settings: justified paragraphs. Headings and code stay as they are. */
+.cm-editor.cm-rendered.cm-justify
+  .cm-line:not(:has(.cm-h1, .cm-h2, .cm-h3, .cm-h4, .cm-h5)):not(.cm-raw-line) {
+  text-align: justify;
 }
 
 .cm-editor.cm-rendered .cm-em {
@@ -199,6 +215,11 @@
   display: inline-block;
   line-height: 0;
   vertical-align: baseline;
+}
+
+/* The formula images are drawn for 17px text. Other page sizes scale them. */
+.cm-editor.cm-rendered .cm-math-formula {
+  zoom: var(--editor-render-scale, 1);
 }
 
 .cm-math-formula img {
@@ -298,7 +319,7 @@
   margin-top: var(--space-1);
   color: var(--page-muted);
   font-family: var(--editor-render-font, Inter, "Segoe UI", sans-serif);
-  font-size: 15px;
+  font-size: calc(var(--editor-render-size, 17px) * 15 / 17);
 }
 
 .editor-pane.page-mode {

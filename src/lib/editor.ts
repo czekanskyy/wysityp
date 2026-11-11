@@ -1,5 +1,6 @@
 import { redo as redoCommand, undo as undoCommand } from "@codemirror/commands";
 import {
+  Compartment,
   EditorSelection,
   EditorState,
   Facet,
@@ -13,6 +14,13 @@ import type { Extension, TransactionSpec } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, keymap } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
 import { basicSetup } from "codemirror";
+import {
+  EDITOR_PREF_DEFAULTS,
+  pairedBrackets,
+  prefsClass,
+  prefsStyle,
+} from "./editorPrefs";
+import type { EditorPrefs } from "./editorPrefs";
 import { DEFAULT_EDITOR_FONTS, fontFamilyStack } from "./fonts";
 import type { EditorFonts } from "./fonts";
 import {
@@ -87,6 +95,7 @@ export interface EditorHandle {
   setState(state: EditorState): void;
   setRendered(rendered: boolean): void;
   setFonts(fonts: EditorFonts): void;
+  setPrefs(prefs: EditorPrefs): void;
   setDiagnostics(
     diagnostics: RawDiagnostic[],
     sentSource: string,
@@ -147,6 +156,7 @@ export type EditorOptions = {
   /** Decorations on. Source view passes false and keeps the same buffer. */
   rendered?: boolean;
   fonts?: EditorFonts;
+  prefs?: EditorPrefs;
   notePath?: string;
   pageColor?: NotePageColor;
   services?: EditorServices;
@@ -182,6 +192,37 @@ const pageConfig = Facet.define<
     );
   },
 });
+
+/** The saved editor settings of this state. Handlers read it when they run. */
+const prefsFacet = Facet.define<EditorPrefs, EditorPrefs>({
+  combine(values) {
+    return values[values.length - 1] ?? EDITOR_PREF_DEFAULTS;
+  },
+});
+
+/** One compartment for every tab, so a settings change reconfigures one place. */
+const prefsCompartment = new Compartment();
+
+/**
+ * Line wrapping, the classes and sizes the CSS reads, and which brackets
+ * CodeMirror closes. `$` is closed by our own input handler, which reads
+ * `autopair` from the facet.
+ */
+function prefsExtensions(prefs: EditorPrefs): Extension {
+  return [
+    prefsFacet.of(prefs),
+    prefs.wrap ? EditorView.lineWrapping : [],
+    EditorView.editorAttributes.of({
+      class: prefsClass(prefs),
+      style: prefsStyle(prefs),
+    }),
+    Prec.high(
+      EditorState.languageData.of(() => [
+        { closeBrackets: { brackets: pairedBrackets(prefs.autopair) } },
+      ]),
+    ),
+  ];
+}
 
 const setRenderedEffect = StateEffect.define<boolean>();
 const setFontsEffect = StateEffect.define<EditorFonts>();
@@ -849,6 +890,7 @@ export function structureResult(
     key,
     shift,
     false,
+    state.facet(prefsFacet).listContinue,
   );
   if (key === "Tab") return { consume: true, edit };
   return { consume: edit !== null, edit };
@@ -963,6 +1005,7 @@ function editorExtensions(
 ): Extension[] {
   const rendered = options?.rendered ?? true;
   const fonts = options?.fonts ?? DEFAULT_EDITOR_FONTS;
+  const prefs = options?.prefs ?? EDITOR_PREF_DEFAULTS;
   return [
     pageConfig.of({
       rendered,
@@ -970,7 +1013,7 @@ function editorExtensions(
       notePath: options?.notePath ?? live.notePath,
     }),
     basicSetup,
-    EditorView.lineWrapping,
+    prefsCompartment.of(prefsExtensions(prefs)),
     pageField,
     EditorView.decorations.compute(
       [pageField],
@@ -1010,6 +1053,7 @@ function editorExtensions(
     ),
     EditorView.inputHandler.of((view, from, to, text) => {
       if (text !== "$" || view.composing) return false;
+      if (!view.state.facet(prefsFacet).autopair) return false;
       if (view.state.selection.ranges.length !== 1) return false;
       const page = view.state.field(pageField, false);
       const edit = dollarEdit(
@@ -1382,6 +1426,11 @@ export function createEditor(
     },
     setFonts: (fonts) => {
       view.dispatch({ effects: setFontsEffect.of(fonts) });
+    },
+    setPrefs: (prefs) => {
+      view.dispatch({
+        effects: prefsCompartment.reconfigure(prefsExtensions(prefs)),
+      });
     },
     setDiagnostics: (diagnostics, sentSource, notePath, accept) => {
       const applied = editorDiagnostics(

@@ -1895,8 +1895,43 @@ function quoteLineHasText(source: string, caret: number, span: Span): boolean {
 }
 
 /**
+ * Enter on a `N. ` line of plain text starts `N+1. `. Enter on an empty one
+ * removes the marker and leaves a blank line above the caret. The caret must
+ * sit after the marker. Typst reads `+ ` and `- ` lists as spans, so they
+ * never come here.
+ */
+function numberedItemEdit(
+  source: string,
+  caret: number,
+  spans: Span[],
+): StructureEdit | null {
+  const inMath = spans.some(
+    (span) =>
+      span.kind === "math" &&
+      span.closed &&
+      caret > span.from &&
+      caret < span.to,
+  );
+  if (inMath) return null;
+  const from = lineStart(source, caret);
+  const text = source.slice(from, lineContentEnd(source, from));
+  const match = /^( *)(\d{1,9})\. /.exec(text);
+  if (!match) return null;
+  const indent = match[1] ?? "";
+  const number = Number(match[2]);
+  const marker = indent.length + String(match[2]).length + 2;
+  if (caret - from < marker) return null;
+  if (text.slice(marker).trim() === "") {
+    return { from, to: from + marker, insert: "\n", selection: from + 1 };
+  }
+  const insert = `\n${indent}${number + 1}. `;
+  return { from: caret, to: caret, insert, selection: caret + insert.length };
+}
+
+/**
  * The one source edit for Enter, Backspace, or Tab. `null` means the key
  * is left to CodeMirror. Tab still must not move focus; the keymap owns that.
+ * With `listContinue` off, Enter in a list item is left to CodeMirror too.
  */
 export function structureKey(
   source: string,
@@ -1906,11 +1941,26 @@ export function structureKey(
   key: "Enter" | "Backspace" | "Tab",
   shift: boolean,
   composing: boolean,
+  listContinue = true,
 ): StructureEdit | null {
   if (composing) return null;
   if (selectionFrom !== selectionTo) return null;
   const caret = selectionFrom;
   const span = innermostBlock(spans, caret, source.length);
+  if (key === "Enter" && listContinue) {
+    // A `N. ` line is plain text to the classifier, so it can also sit
+    // inside the span of an item above it. Only the item's own first line
+    // is that item's marker line.
+    const plain =
+      !span ||
+      span.kind === "body" ||
+      ((span.kind === "bullet" ||
+        span.kind === "enum" ||
+        span.kind === "term") &&
+        lineStart(source, caret) !== span.from);
+    const numbered = plain ? numberedItemEdit(source, caret, spans) : null;
+    if (numbered) return numbered;
+  }
   if (!span) return null;
 
   if (key === "Tab") {
@@ -1957,6 +2007,7 @@ export function structureKey(
     return { from: caret, to: caret, insert: "\n", selection: caret + 1 };
   }
   if (span.kind === "bullet" || span.kind === "enum" || span.kind === "term") {
+    if (!listContinue) return null;
     if (!itemHasText(source, span)) {
       const content = markerContentStart(source, span);
       // A blank line has to stay above the caret. Otherwise the next

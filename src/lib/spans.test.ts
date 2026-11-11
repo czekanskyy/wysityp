@@ -388,9 +388,19 @@ describe("structure keys", () => {
     key: "Enter" | "Backspace" | "Tab",
     shift = false,
     composing = false,
+    listContinue = true,
   ) {
     const spans = classifySpans(source, 0, source.length).spans;
-    return structureKey(source, caret, caret, spans, key, shift, composing);
+    return structureKey(
+      source,
+      caret,
+      caret,
+      spans,
+      key,
+      shift,
+      composing,
+      listContinue,
+    );
   }
 
   it("starts a body line from a heading without copying the marker", () => {
@@ -475,6 +485,64 @@ describe("structure keys", () => {
       insert: "",
       selection: 0,
     });
+  });
+
+  // covers: AC-21, Enter on a `N. ` item starts `N+1. `
+  it("continues a numbered item with the next number", () => {
+    const source = "1. pierwszy\n";
+    const caret = source.indexOf("\n");
+    expect(edit(source, caret, "Enter")).toEqual({
+      from: caret,
+      to: caret,
+      insert: "\n2. ",
+      selection: caret + 4,
+    });
+    const nested = "  9. dziewiąty\n";
+    const at = nested.indexOf("\n");
+    expect(edit(nested, at, "Enter")?.insert).toBe("\n  10. ");
+  });
+
+  it("continues a numbered item that follows a bullet item", () => {
+    const source = "- punkt\n1. pierwszy\n";
+    const caret = source.indexOf("\n", 8);
+    expect(edit(source, caret, "Enter")?.insert).toBe("\n2. ");
+  });
+
+  it("ends a numbered list on an empty item", () => {
+    const source = "1. pierwszy\n2. \n";
+    const caret = source.indexOf("2. ") + 3;
+    expect(edit(source, caret, "Enter")).toEqual({
+      from: source.indexOf("2. "),
+      to: caret,
+      insert: "\n",
+      selection: source.indexOf("2. ") + 1,
+    });
+  });
+
+  it("leaves Enter before a number marker alone", () => {
+    const source = "12. tekst\n";
+    expect(edit(source, 1, "Enter")).toBeNull();
+    expect(edit(source, 0, "Enter")).toBeNull();
+  });
+
+  // covers: AC-21, off means Enter only breaks the line
+  it("leaves Enter to the editor when list continuation is off", () => {
+    const bullet = "- punkt\n";
+    expect(edit(bullet, 7, "Enter", false, false, false)).toBeNull();
+    const plus = "+ punkt\n";
+    expect(edit(plus, 7, "Enter", false, false, false)).toBeNull();
+    const numbered = "3. punkt\n";
+    expect(edit(numbered, 8, "Enter", false, false, false)).toBeNull();
+    const term = "/ termin: opis\n";
+    expect(edit(term, 14, "Enter", false, false, false)).toBeNull();
+  });
+
+  it("still starts a body line from a heading with list continuation off", () => {
+    const source = "= Tytuł\n";
+    const caret = source.indexOf("\n");
+    expect(edit(source, caret, "Enter", false, false, false)?.insert).toBe(
+      "\n",
+    );
   });
 
   it("does nothing for a selection or while composing", () => {
