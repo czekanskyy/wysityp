@@ -78,7 +78,7 @@ Prywatność and O programie
 - **AC-38**: "O programie" shows the app version read from Tauri, the Typst version, the MIT licence row, the updates row, and a button that opens the shortcut sheet with its current shortcut.
 
 Later keys and both languages
-- **AC-39**: `preview_tabs`, `confirm_delete`, `spellcheck`, `toolbar`, `status_bar`, `ui_style`, `top_autohide`, `sb_autohide`, `status_autohide`, and `vtb_autohide` are read and validated by Rust and returned by `get_settings`, but no control shows them and the app does not act on them.
+- **AC-39**: `preview_tabs`, `confirm_delete`, `spellcheck`, `toolbar`, `status_bar`, `ui_style`, `top_autohide`, `sb_autohide`, `status_autohide`, and `vtb_autohide` are read and validated by Rust and returned by `get_settings`, but no control shows them and the app does not act on them. *(Spec 0011 gives `toolbar`, `status_bar`, and `preview_tabs` their controls and behaviour when built.)*
 - **AC-40**: Every new string is in `messages/pl.json` and `messages/en.json`. The modal works in Polish and English, in light and dark.
 
 ## Decision
@@ -216,7 +216,7 @@ Actions with no feature (subscript, superscript, symbol, clear formatting) are n
 
 - No "Asystent AI" section, no AI row in Prywatność, and the Pakiety Typst lead loses its AI clause: "Pobranie pakietu, gdy notatka pierwszy raz go importuje. To jedyne połączenie z siecią." / "A package downloads the first time a note imports it. This is the only network connection.".
 - No "Prototyp" card.
-- No controls yet for `preview_tabs`, `confirm_delete`, `spellcheck`, `toolbar`, `status_bar`, `ui_style`, and the autohide keys. The "Styl interfejsu" and "Układ" parts of Wygląd are hidden until slices 2 and 4.
+- No controls yet for `preview_tabs`, `confirm_delete`, `spellcheck`, `toolbar`, `status_bar`, `ui_style`, and the autohide keys. The "Styl interfejsu" and "Układ" parts of Wygląd are hidden until slices 2 and 4. *(Układ is designed in spec 0011.)*
 - `confirm_delete` waits because delete is permanent today, not a move to the Recycle Bin. The prototype's hint ("Plik i tak trafia do kosza systemu.") would be false, and turning the confirm off would make permanent loss one click away.
 - The `restore_tabs` hint drops the scroll promise, because scroll is not stored across restarts: "Otworzymy te same notatki." / "The same notes open again.".
 - The `render_font` hint about `#set text(font: …)` is dropped. The rendered page is a styled editor, and a note's own font rule does not decide it.
@@ -226,7 +226,7 @@ Actions with no feature (subscript, superscript, symbol, clear formatting) are n
 - `pdf_paper` offers A5 as the prototype menu does, although the handoff table lists only A4 and Letter.
 - `drafts_dir` defaults to the current app data `drafts` folder, not `~/Dokumenty/WYSITyp/Szkice`, so existing drafts are not stranded.
 - The settings file viewer shows the raw file as it is on disk, not a filtered JSON.
-- Prototype toasts become inline messages in the section (there is no toast system).
+- Prototype toasts become inline messages in the section (there is no toast system). *(Spec 0011 adds toasts for the shell; the modal keeps its inline messages.)*
 - Font pickers keep the app's custom font input next to the list.
 - `view-source` is `Ctrl+Alt+K`, `toggle-sidebar` is `Ctrl+Alt+B`, subscript is `Ctrl+=`.
 - UI size scales the chrome, not the editor pane, so CodeMirror measurement stays exact.

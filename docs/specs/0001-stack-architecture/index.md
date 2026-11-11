@@ -53,7 +53,7 @@ This is the path every later editor feature must follow, written plainly as your
 4. Shortly after typing pauses, the page sends the current source, the note path inside the stored root, and a rising revision number the page owns, to Rust through a Tauri command.
 5. Rust keeps one Typst world alive for the open note, built with `typst-kit` for fonts and packages. The world takes its main source from the editor buffer, so unsaved typing renders at once, resolves paths the way Typst resolves them, and reads included files and images from disk inside the stored root. Rust compiles the whole note, since styles, labels, and references reach across a whole note. The compile date is pinned to the local date of that compile, so the words a note takes from the current date have a named source. One compile runs at a time on a blocking thread, away from the page thread.
 6. Rust sends back the same revision number, untouched, plus one SVG page image per page. Each SVG stands alone, with images carried inside it and glyphs embedded or drawn as shapes, and never a file path or font name the page would have to resolve. Rust also sends any errors in a fixed structure holding how serious the problem is, the file, the start and end of the place counted in UTF 8 bytes in the exact source that was compiled, and the compilers own message and hints as plain text. The page converts byte places to its own editor positions, drops any answer whose revision is no longer the latest, and on a failed render keeps the last good page on screen beside the error.
-7. PDF export, when that feature is built, reuses the compiled result Rust kept from the render compile, through the same Typst engine, so the PDF and the page can never disagree about layout or date. If the source has moved on since that compile, one fresh compile happens first and its date is pinned for that export.
+7. PDF export runs through the same Typst engine as the render. It compiles a small wrapper main file that sets the stored PDF page defaults (`#set page(paper: …, margin: …, numbering: …)`) and then includes the note, so the note's own `#set page` still wins (spec 0010, AC-28). It does not reuse the render compile, because the wrapper changes the page. The date is pinned for that export.
 8. Saving writes the editor buffer to the note path, after Rust has checked the path sits inside the stored root.
 
 **Value sourcing** (where each value the path produces comes from):
@@ -71,7 +71,7 @@ This is the path every later editor feature must follow, written plainly as your
 | Render a note | Error words shown to the student | The Typst compilers own message and hints, returned as plain text. Paraglide never translates compiler words, only the apps own words |
 | Render a note | Error places shown to the student | Typst diagnostics, returned by Rust as a file plus a start and end counted in UTF 8 bytes in the exact source that was compiled. The page converts bytes to editor positions |
 | Save a note | Bytes written to disk | The editor buffer, written only to a path Rust checked inside the stored root |
-| Export PDF later | PDF bytes | The compiled result Rust kept from the render compile, through the Typst PDF output of the same engine, with the same pinned date |
+| Export PDF | PDF bytes | A fresh compile of a wrapper main file (the stored PDF page defaults, then `#include` of the note) through the Typst PDF output of the same engine, with a pinned date (spec 0010, AC-28) |
 
 **Key invariants**:
 

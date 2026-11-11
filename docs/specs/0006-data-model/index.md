@@ -432,7 +432,7 @@ Skateboard: the first slice is a note you can start, the second adds your templa
 
 - Existing notes, settings, and recent lists are not rewritten.
 - Spec 0003 still owns recent notes. Its template sentences (texts only inside the app, and note names taken from the template) no longer match this spec.
-- PDF page settings are still not stored. Feature 12 owns that later decision.
+- PDF page settings are stored as global defaults since spec 0010 (`pdf_paper`, `pdf_margin`, `pdf_numbers` in the settings JSON). They are not stored per note.
 
 ## Follow-up
 
