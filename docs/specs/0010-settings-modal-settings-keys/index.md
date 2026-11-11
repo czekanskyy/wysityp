@@ -145,7 +145,7 @@ Out of range numbers read as the default. They are not clamped. `ai_*` keys are 
 | `set_setting` (new) | `change: SettingChange`, a tagged enum with one variant per simple key in the table, typed (`bool`, `f64`, or a string enum) | `Settings` | `BadSetting { key }`, broken JSON |
 | `set_keys` (new) | `keys: Record<string, string>`, the full override map | `Settings` | `BadShortcut { id }`, broken JSON |
 | `choose_drafts_dir` (new) | none (Rust opens the native folder picker) | `{ settings: Settings, moved: { from, to }[] } \| null` when cancelled | `DraftNameTaken { name }`, `DraftsDirHasNotes { name }`, `DraftsDirTooWide { path }`, `DraftsLinkRefused { path }`, `DraftsMoveFailed`, broken JSON |
-| `read_settings_file` (new) | none | `{ path, text }` | read failure |
+| `read_settings_file` (new) | none | `{ path, exists, text }`, `exists` false before the first write | read failure |
 | `list_packages` (new) | none | `{ namespace, name, version, bytes }[]` | read failure |
 | `clear_package_cache` (new) | none | `{ freed_bytes }` | delete failure |
 | `export_pdf` (existing, extended) | as today | as today | as today |
