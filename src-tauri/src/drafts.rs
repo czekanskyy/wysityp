@@ -52,9 +52,13 @@ pub struct Changed {
 
 /// The folder drafts use this session. A stored `drafts_dir` that is an
 /// absolute path to an existing folder wins. Anything else (missing, not
-/// absolute, gone, a file, unreadable settings) uses `{data_dir}/drafts`.
-/// The stored key is never changed here.
+/// absolute, gone, a file, a drive root or the home folder, unreadable
+/// settings) uses `{data_dir}/drafts`. The stored key is never changed here.
 pub fn drafts_dir_at_start(settings_path: &Path, data_dir: &Path) -> PathBuf {
+    drafts_dir_at_start_in(settings_path, data_dir, home_folder().as_deref())
+}
+
+fn drafts_dir_at_start_in(settings_path: &Path, data_dir: &Path, home: Option<&Path>) -> PathBuf {
     let stored = settings::load_settings(settings_path)
         .map(|loaded| loaded.drafts_dir)
         .unwrap_or_default();
@@ -63,6 +67,7 @@ pub fn drafts_dir_at_start(settings_path: &Path, data_dir: &Path) -> PathBuf {
         if folder.is_absolute()
             && folder.is_dir()
             && let Ok(canonical) = files::canonical_root(folder)
+            && !too_wide(&canonical, home)
         {
             return canonical;
         }
@@ -89,6 +94,16 @@ fn home_folder() -> Option<PathBuf> {
         .filter(|path| path.is_absolute())
 }
 
+/// A canonical folder too wide to hold drafts: a drive root or the home
+/// folder itself. Shared by the picker and the start-up read.
+fn too_wide(target: &Path, home: Option<&Path>) -> bool {
+    let is_home = home.is_some_and(|home| {
+        let home = files::canonical_root(home).unwrap_or_else(|_| home.to_path_buf());
+        same_path(target, &home)
+    });
+    target.parent().is_none() || is_home
+}
+
 fn check_target_in(
     current: &Path,
     picked: &Path,
@@ -101,11 +116,7 @@ fn check_target_in(
         });
     }
     let target = files::canonical_root(picked)?;
-    let is_home = home.is_some_and(|home| {
-        let home = files::canonical_root(home).unwrap_or_else(|_| home.to_path_buf());
-        same_path(&target, &home)
-    });
-    if target.parent().is_none() || is_home {
+    if too_wide(&target, home) {
         return Err(AppError::DraftsDirTooWide {
             path: target.to_string_lossy().to_string(),
         });
@@ -1066,6 +1077,37 @@ mod tests {
         let body = serde_json::json!({ "locale": "pl", "drafts_dir": s.target.to_string_lossy() });
         std::fs::write(&s.settings, serde_json::to_string(&body).unwrap()).unwrap();
         assert_eq!(drafts_dir_at_start(&s.settings, &data), s.target);
+    }
+
+    // covers: spec 0010 AC-35, a stored drive root or home folder is too wide
+    #[test]
+    fn start_up_falls_back_from_a_stored_drive_root_or_home_folder() {
+        let s = setup();
+        let data = s.settings.parent().unwrap().parent().unwrap().join("data");
+        let default = data.join("drafts");
+        let root = s.source.ancestors().last().unwrap().to_path_buf();
+        let home = s.target.clone();
+        for stored in [&root, &home] {
+            let body =
+                serde_json::json!({ "locale": "pl", "drafts_dir": stored.to_string_lossy() });
+            let text = serde_json::to_string(&body).unwrap();
+            std::fs::write(&s.settings, &text).unwrap();
+            let used = drafts_dir_at_start_in(&s.settings, &data, Some(&home));
+            assert_eq!(
+                used,
+                files::canonical_root(&default).unwrap(),
+                "{}",
+                stored.display()
+            );
+            assert_eq!(std::fs::read_to_string(&s.settings).unwrap(), text);
+        }
+        // A folder inside the home folder is still used.
+        let inside = home.join("Szkice");
+        std::fs::create_dir_all(&inside).unwrap();
+        let body = serde_json::json!({ "locale": "pl", "drafts_dir": inside.to_string_lossy() });
+        std::fs::write(&s.settings, serde_json::to_string(&body).unwrap()).unwrap();
+        let used = drafts_dir_at_start_in(&s.settings, &data, Some(&home));
+        assert_eq!(used, files::canonical_root(&inside).unwrap());
     }
 
     // covers: spec 0010 AC-33, the new folder is a drafts folder for the gate

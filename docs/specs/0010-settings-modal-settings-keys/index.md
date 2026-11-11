@@ -70,7 +70,7 @@ Pakiety Typst
 Pliki i foldery
 - **AC-33**: "Folder szkiców" shows the drafts folder in use. "Zmień…" opens a native folder picker run by Rust. On a pick, Rust moves every draft and its `.assets` folder into the new folder, open draft tabs and the stored session follow the move, and new drafts go there. The old folder is no longer allowed by the access gate. The new one is.
 - **AC-34**: If any draft name already exists in the new folder, the whole change is refused, nothing moves, and the old setting stays. If a move fails partway, the moved items go back and the old setting stays. Either way the section shows why.
-- **AC-35**: A stored `drafts_dir` that is missing, not absolute, or not a usable folder at start falls back to the default for that session. The key stays on disk.
+- **AC-35**: A stored `drafts_dir` that is missing, not absolute, not a usable folder, a drive root, or the home folder at start falls back to the default for that session. The key stays on disk.
 - **AC-36**: "Pokaż zawartość" shows the settings file path and its raw text, read only, both returned by a Rust command.
 
 Prywatność and O programie
@@ -117,7 +117,7 @@ Read rule for every key: the value must have the JSON type shown and pass the ch
 | `pdf_numbers` | bool | `true` | yes |
 | `pdf_open` | bool | `false` | yes |
 | `packages_online` | bool | `true` | yes |
-| `drafts_dir` | string, non empty absolute path | app data `drafts` folder | yes |
+| `drafts_dir` | string, non empty absolute path to an existing folder that is not a drive root or the home folder | app data `drafts` folder | yes |
 | `keys` | object, see *Shortcut rules* | `{}` | yes |
 | `preview_tabs`, `confirm_delete` | bool | `true` | later |
 | `spellcheck` | bool | `false` | later (feature 11) |
