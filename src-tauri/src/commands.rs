@@ -3,12 +3,13 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 use crate::AppState;
 use crate::access::{self, AccessGate, PlacedNote, SessionRestore};
 use crate::error::{AppError, AppResult};
 use crate::files::{self, Note, SAMPLE_PATH, SAMPLE_TEXT, SearchHit, TreeNode, WorkspaceInfo};
-use crate::settings::{self, Settings};
+use crate::settings::{self, PdfDefaults, Settings};
 use crate::templates;
 use crate::typst_engine::{Engine, RenderResult};
 
@@ -441,8 +442,16 @@ pub async fn render_note(
 
 /// The page sends the note path and the editor source.
 /// Rust writes the PDF beside that note, inside the stored root, and returns
-/// the path counted from the root.
-fn export_open_note(engine: &Engine, root: &Path, path: &str, source: &str) -> AppResult<String> {
+/// the path counted from the root. With `pdf_open` on, `open` gets the file
+/// Rust just wrote. A failure to open it does not fail the export.
+fn export_open_note(
+    engine: &Engine,
+    root: &Path,
+    path: &str,
+    source: &str,
+    defaults: &PdfDefaults,
+    open: impl FnOnce(&Path) -> Result<(), String>,
+) -> AppResult<String> {
     // Only a real note may be exported: anything else could make the
     // derived PDF path overwrite an unrelated file beside it.
     let resolved = files::resolve_inside_root(root, path)?;
@@ -453,21 +462,43 @@ fn export_open_note(engine: &Engine, root: &Path, path: &str, source: &str) -> A
     {
         return Err(crate::error::AppError::InvalidName(path.to_string()));
     }
-    let bytes = engine.export_pdf(root, path, source)?;
-    files::write_pdf_export(root, path, &bytes)
+    let bytes = engine.export_pdf(root, path, source, defaults)?;
+    let written = files::write_pdf_export(root, path, &bytes)?;
+    if defaults.open
+        && let Ok(file) = files::resolve_inside_root(root, &written)
+        && let Err(err) = open(&file)
+    {
+        eprintln!("could not open the exported PDF: {err}");
+    }
+    Ok(written)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn export_pdf(
+    app: AppHandle,
     state: State<'_, AppState>,
     path: String,
     source: String,
 ) -> Result<String, String> {
     let resolved = resolve_note(&state, &path)?;
+    let defaults = settings::pdf_defaults(&settings_file(&state)?).map_err(String::from)?;
     let engine = state.engine.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        export_open_note(&engine, &resolved.root, &resolved.relative, &source).map_err(String::from)
+        let open = |file: &Path| {
+            app.opener()
+                .open_path(file.to_string_lossy(), None::<&str>)
+                .map_err(|err| err.to_string())
+        };
+        export_open_note(
+            &engine,
+            &resolved.root,
+            &resolved.relative,
+            &source,
+            &defaults,
+            open,
+        )
+        .map_err(String::from)
     })
     .await
     .map_err(|err| AppError::Message(err.to_string()).to_string())?
@@ -922,15 +953,126 @@ mod tests {
         remember_opened(&state, root.path(), "a.typ");
     }
     use crate::files::SAMPLE_TEXT;
+    use crate::settings::PdfDefaults;
     use crate::typst_engine::Engine;
+    use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
+
+    /// Export with the default PDF settings, which never open the file.
+    fn export(
+        engine: &Engine,
+        root: &Path,
+        path: &str,
+        source: &str,
+    ) -> crate::error::AppResult<String> {
+        export_open_note(engine, root, path, source, &PdfDefaults::default(), |_| {
+            panic!("pdf_open is off by default")
+        })
+    }
+
+    fn opening() -> PdfDefaults {
+        PdfDefaults {
+            open: true,
+            ..PdfDefaults::default()
+        }
+    }
+
+    // covers: spec 0010 AC-29, the opener gets the file Rust just wrote
+    #[test]
+    fn opens_the_written_pdf_when_pdf_open_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        crate::files::write_note(dir.path(), "notes/lecture.typ", "= Dobrze\n").unwrap();
+        let opened = RefCell::new(Vec::<PathBuf>::new());
+        let relative = export_open_note(
+            &engine,
+            dir.path(),
+            "notes/lecture.typ",
+            "= Dobrze\n",
+            &opening(),
+            |file| {
+                opened.borrow_mut().push(file.to_path_buf());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(relative, "notes/lecture.pdf");
+        let opened = opened.into_inner();
+        assert_eq!(opened.len(), 1);
+        assert_eq!(
+            std::fs::canonicalize(&opened[0]).unwrap(),
+            std::fs::canonicalize(dir.path().join("notes").join("lecture.pdf")).unwrap()
+        );
+    }
+
+    // covers: spec 0010 AC-29, a failure to open does not fail the export
+    #[test]
+    fn a_failed_open_still_returns_the_written_pdf() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        crate::files::write_note(dir.path(), "a.typ", "= Dobrze\n").unwrap();
+        let relative = export_open_note(
+            &engine,
+            dir.path(),
+            "a.typ",
+            "= Dobrze\n",
+            &opening(),
+            |_| Err("no PDF viewer".to_string()),
+        )
+        .unwrap();
+        assert_eq!(relative, "a.pdf");
+        assert!(dir.path().join("a.pdf").is_file());
+    }
+
+    // covers: spec 0010 AC-29, a failed export opens nothing
+    #[test]
+    fn a_failed_export_opens_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        crate::files::write_note(dir.path(), "a.typ", "= Dobrze\n").unwrap();
+        assert!(
+            export_open_note(
+                &engine,
+                dir.path(),
+                "a.typ",
+                "#brak()\n",
+                &opening(),
+                |_| { panic!("nothing to open") }
+            )
+            .is_err()
+        );
+    }
+
+    // covers: spec 0010, the note on disk stays byte for byte the same
+    #[test]
+    fn export_with_defaults_leaves_the_note_bytes_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let text = "= Wykład\r\n\r\nTekst.\r\n";
+        crate::files::write_note(dir.path(), "a.typ", text).unwrap();
+        let before = std::fs::read(dir.path().join("a.typ")).unwrap();
+        let defaults = PdfDefaults {
+            paper: "A5".to_string(),
+            margin_cm: 1.0,
+            numbers: false,
+            open: false,
+        };
+        export_open_note(&engine, dir.path(), "a.typ", text, &defaults, |_| Ok(())).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("a.typ")).unwrap(), before);
+        let mut names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["a.pdf", "a.typ"]);
+    }
 
     #[test]
     fn writes_a_pdf_beside_the_note() {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new();
         crate::files::write_note(dir.path(), "notes/lecture.typ", SAMPLE_TEXT).unwrap();
-        let relative =
-            export_open_note(&engine, dir.path(), "notes/lecture.typ", SAMPLE_TEXT).unwrap();
+        let relative = export(&engine, dir.path(), "notes/lecture.typ", SAMPLE_TEXT).unwrap();
         assert_eq!(relative, "notes/lecture.pdf");
         let pdf = dir.path().join("notes").join("lecture.pdf");
         let bytes = std::fs::read(&pdf).unwrap();
@@ -946,9 +1088,9 @@ mod tests {
     fn refuses_to_export_a_missing_or_non_note_path() {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new();
-        assert!(export_open_note(&engine, dir.path(), "notes/missing.typ", "= Hi\n").is_err());
+        assert!(export(&engine, dir.path(), "notes/missing.typ", "= Hi\n").is_err());
         std::fs::write(dir.path().join("data.json"), "{}").unwrap();
-        assert!(export_open_note(&engine, dir.path(), "data.json", "= Hi\n").is_err());
+        assert!(export(&engine, dir.path(), "data.json", "= Hi\n").is_err());
         assert!(!dir.path().join("data.pdf").exists());
     }
 
@@ -959,7 +1101,7 @@ mod tests {
         crate::files::write_note(dir.path(), "notes/lecture.typ", "= Dobrze\n").unwrap();
         let source = "= Łódź ąę\n\n#brak()\n";
         let expected = source.find("brak").unwrap().to_string();
-        let message = export_open_note(&engine, dir.path(), "notes/lecture.typ", source)
+        let message = export(&engine, dir.path(), "notes/lecture.typ", source)
             .unwrap_err()
             .to_string();
         assert!(message.contains(&expected), "{message}");
@@ -972,10 +1114,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new();
         crate::files::write_note(dir.path(), "notes/lecture.typ", "= Dobrze\n").unwrap();
-        export_open_note(&engine, dir.path(), "notes/lecture.typ", "= Dobrze\n").unwrap();
+        export(&engine, dir.path(), "notes/lecture.typ", "= Dobrze\n").unwrap();
         let pdf = dir.path().join("notes").join("lecture.pdf");
         let before = std::fs::read(&pdf).unwrap();
-        assert!(export_open_note(&engine, dir.path(), "notes/lecture.typ", "#brak()\n").is_err());
+        assert!(export(&engine, dir.path(), "notes/lecture.typ", "#brak()\n").is_err());
         assert_eq!(std::fs::read(&pdf).unwrap(), before);
     }
 
@@ -983,6 +1125,6 @@ mod tests {
     fn a_path_outside_the_folder_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new();
-        assert!(export_open_note(&engine, dir.path(), "../lecture.typ", "= Hi\n").is_err());
+        assert!(export(&engine, dir.path(), "../lecture.typ", "= Hi\n").is_err());
     }
 }

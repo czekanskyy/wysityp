@@ -358,8 +358,50 @@ pub fn set_keys(path: &Path, keys: &BTreeMap<String, String>) -> AppResult<Setti
     Ok(settings_view(&file))
 }
 
+/// The PDF page defaults and the open switch, resolved. A PDF export reads
+/// these and nothing else from the settings file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PdfDefaults {
+    /// `A4`, `A5`, or `Letter`.
+    pub paper: String,
+    pub margin_cm: f64,
+    pub numbers: bool,
+    pub open: bool,
+}
+
+impl Default for PdfDefaults {
+    fn default() -> Self {
+        pdf_view(&Map::new())
+    }
+}
+
+/// Read only the four PDF keys. A missing file reads as the defaults and is
+/// not created. A broken file is an error, as for every other reader.
+pub fn pdf_defaults(path: &Path) -> AppResult<PdfDefaults> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(pdf_view(&parse_settings(&text)?.object)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(PdfDefaults::default()),
+        Err(err) => Err(AppError::io(path, err)),
+    }
+}
+
+fn pdf_view(object: &Map<String, Value>) -> PdfDefaults {
+    PdfDefaults {
+        paper: resolved_setting(
+            object,
+            "pdf_paper",
+            PDF_PAPERS.as_slice(),
+            DEFAULT_PDF_PAPER,
+        ),
+        margin_cm: resolved_grid(object, "pdf_margin", &PDF_MARGIN, DEFAULT_PDF_MARGIN),
+        numbers: resolved_bool(object, "pdf_numbers", true),
+        open: resolved_bool(object, "pdf_open", false),
+    }
+}
+
 fn settings_view(file: &SettingsFile) -> Settings {
     let object = &file.object;
+    let pdf = pdf_view(object);
     Settings {
         locale: file.locale.clone(),
         theme: resolved_setting(object, "theme", THEMES.as_slice(), DEFAULT_THEME),
@@ -392,15 +434,10 @@ fn settings_view(file: &SettingsFile) -> Settings {
             DEFAULT_AUTOSAVE_DELAY,
         ),
         restore_tabs: resolved_bool(object, "restore_tabs", true),
-        pdf_paper: resolved_setting(
-            object,
-            "pdf_paper",
-            PDF_PAPERS.as_slice(),
-            DEFAULT_PDF_PAPER,
-        ),
-        pdf_margin: resolved_grid(object, "pdf_margin", &PDF_MARGIN, DEFAULT_PDF_MARGIN),
-        pdf_numbers: resolved_bool(object, "pdf_numbers", true),
-        pdf_open: resolved_bool(object, "pdf_open", false),
+        pdf_paper: pdf.paper,
+        pdf_margin: pdf.margin_cm,
+        pdf_numbers: pdf.numbers,
+        pdf_open: pdf.open,
         packages_online: resolved_bool(object, "packages_online", true),
         drafts_dir: resolved_drafts_dir(object),
         drafts_dir_in_use: String::new(),
@@ -1923,24 +1960,93 @@ mod tests {
         assert_eq!(loaded.locale, "en");
     }
 
+    /// The text of one top level item, from `marker` to the closing brace
+    /// at the start of a line. Works with LF and CRLF checkouts.
+    fn item_body<'a>(file: &'a str, marker: &str) -> &'a str {
+        let start = file.find(marker).unwrap_or_else(|| panic!("{marker}"));
+        let rest = &file[start..];
+        let end = rest.find("\n}").map(|end| end + 2).unwrap_or(rest.len());
+        &rest[..end]
+    }
+
+    /// Keys a PDF export must never read (spec 0010, AC-30).
+    const NOT_FOR_PDF: [&str; 9] = [
+        "page_color",
+        "page_follow",
+        "source_font",
+        "render_font",
+        "source_size",
+        "render_size",
+        "line_height",
+        "\"align\"",
+        "ligatures",
+    ];
+
+    // covers: spec 0010 AC-30, export reads only the PDF keys
     #[test]
-    fn export_pdf_does_not_read_page_colour() {
+    fn export_pdf_reads_only_the_pdf_keys() {
         let engine = include_str!("typst_engine.rs");
-        assert!(
-            !engine.contains("page_color"),
-            "pdf export must not read the page colour"
-        );
+        for key in NOT_FOR_PDF {
+            assert!(!engine.contains(key), "the engine must not read {key}");
+        }
         assert!(engine.contains("PdfOptions::default()"));
         let commands = include_str!("commands.rs");
-        let start = commands
-            .find("pub async fn export_pdf")
-            .expect("export_pdf");
-        let rest = &commands[start..];
-        let end = rest.find("\n#[tauri::command]").unwrap_or(rest.len());
-        let body = &rest[..end];
-        assert!(!body.contains("page_color"));
-        assert!(!body.contains("load_settings"));
-        assert!(!body.contains("set_page_color"));
+        for marker in ["pub async fn export_pdf", "fn export_open_note"] {
+            let body = item_body(commands, marker);
+            for key in NOT_FOR_PDF {
+                assert!(!body.contains(key), "{marker} must not read {key}");
+            }
+            assert!(!body.contains("load_settings"), "{marker}");
+            assert!(!body.contains("set_page_color"), "{marker}");
+        }
+        assert!(item_body(commands, "pub async fn export_pdf").contains("pdf_defaults"));
+        let settings = include_str!("settings.rs");
+        for marker in ["pub fn pdf_defaults", "fn pdf_view"] {
+            let body = item_body(settings, marker);
+            for key in NOT_FOR_PDF {
+                assert!(!body.contains(key), "{marker} must not read {key}");
+            }
+            assert!(!body.contains("settings_view"), "{marker}");
+        }
+        assert!(item_body(settings, "fn pdf_view").contains("\"pdf_paper\""));
+        assert!(item_body(commands, "fn export_open_note").contains("defaults.open"));
+    }
+
+    // covers: spec 0010 AC-28, AC-30, the PDF reader ignores every other key
+    #[test]
+    fn pdf_defaults_read_only_the_pdf_keys_and_never_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert_eq!(pdf_defaults(&path).unwrap(), PdfDefaults::default());
+        assert!(!path.exists(), "reading must not create the file");
+        assert_eq!(
+            PdfDefaults::default(),
+            PdfDefaults {
+                paper: "A4".to_string(),
+                margin_cm: 2.5,
+                numbers: true,
+                open: false,
+            }
+        );
+        let original = r#"{"locale":"pl","page_color":"oled","page_follow":true,"render_font":"Comic Sans MS","pdf_paper":"A5","pdf_margin":1.5,"pdf_numbers":false,"pdf_open":true}"#;
+        std::fs::write(&path, original).unwrap();
+        assert_eq!(
+            pdf_defaults(&path).unwrap(),
+            PdfDefaults {
+                paper: "A5".to_string(),
+                margin_cm: 1.5,
+                numbers: false,
+                open: true,
+            }
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        let bad =
+            r#"{"locale":"en","pdf_paper":"A3","pdf_margin":2.3,"pdf_numbers":"no","pdf_open":1}"#;
+        std::fs::write(&path, bad).unwrap();
+        assert_eq!(pdf_defaults(&path).unwrap(), PdfDefaults::default());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), bad);
+        std::fs::write(&path, "{ broken").unwrap();
+        assert!(pdf_defaults(&path).is_err());
     }
 
     // covers: AC-8, AC-9, AC-12, an empty word or the wrong case is refused

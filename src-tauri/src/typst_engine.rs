@@ -19,6 +19,7 @@ use typst_syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst_utils::LazyHash;
 
 use crate::error::{AppError, AppResult};
+use crate::settings::PdfDefaults;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct RenderDiagnostic {
@@ -50,9 +51,16 @@ pub fn build_fonts() -> FontStore {
     store
 }
 
+/// The virtual path of the in memory main file a PDF export compiles.
+/// It is never written to disk.
+const PDF_MAIN_PATH: &str = "/.wysityp-pdf-main.typ";
+
 struct BufferLoader {
     main_id: FileId,
     buffer: String,
+    pdf_main_id: FileId,
+    /// The PDF main file while an export compiles, otherwise `None`.
+    pdf_main: Option<String>,
     system: SystemFiles,
 }
 
@@ -60,10 +68,54 @@ impl FileLoader for BufferLoader {
     fn load(&self, id: FileId) -> FileResult<Bytes> {
         if id == self.main_id {
             Ok(Bytes::from_string(self.buffer.clone()))
+        } else if id == self.pdf_main_id
+            && let Some(main) = &self.pdf_main
+        {
+            Ok(Bytes::from_string(main.clone()))
         } else {
             self.system.load(id)
         }
     }
+}
+
+/// The Typst paper name for a stored `pdf_paper` value.
+fn typst_paper(paper: &str) -> &'static str {
+    match paper {
+        "A5" => "a5",
+        "Letter" => "us-letter",
+        _ => "a4",
+    }
+}
+
+/// A Typst string literal holding `text`.
+fn typst_string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for ch in text.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            ch if ch.is_control() => out.push_str(&format!("\\u{{{:x}}}", ch as u32)),
+            ch => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The in memory main file of a PDF export. It sets the page defaults and
+/// then includes the note, so the note's own `#set page` rules come later
+/// and win. The note keeps its own file id, so its relative paths and its
+/// diagnostics stay its own.
+fn pdf_main_source(note_path: &str, defaults: &PdfDefaults) -> String {
+    let numbering = if defaults.numbers { "\"1\"" } else { "none" };
+    format!(
+        "#set page(paper: \"{}\", margin: {}cm, numbering: {})\n#include {}\n",
+        typst_paper(&defaults.paper),
+        defaults.margin_cm,
+        numbering,
+        typst_string(&format!("/{note_path}")),
+    )
 }
 
 struct NoteWorld {
@@ -79,6 +131,10 @@ struct NoteWorld {
     /// Export reuses that document when the editor still has this source,
     /// so the PDF keeps the date pinned for that compile.
     compiled_source: Option<String>,
+    /// The PDF main file `last_document` was compiled from, or `None` when
+    /// it came from a render. Export reuses only a document compiled with
+    /// the same PDF defaults.
+    compiled_main: Option<String>,
 }
 
 impl NoteWorld {
@@ -93,6 +149,9 @@ impl NoteWorld {
         let vpath = VirtualPath::new(virtual_name)
             .map_err(|err| AppError::Message(format!("bad note path: {err}")))?;
         let main_id = FileId::new(RootedPath::new(VirtualRoot::Project, vpath));
+        let pdf_vpath = VirtualPath::new(PDF_MAIN_PATH)
+            .map_err(|err| AppError::Message(format!("bad main path: {err}")))?;
+        let pdf_main_id = FileId::new(RootedPath::new(VirtualRoot::Project, pdf_vpath));
         let packages = SystemPackages::new(SystemDownloader::new("WYSITyp"));
         let system = SystemFiles::new(FsRoot::new(root.to_path_buf()), packages);
         Ok(Self {
@@ -101,6 +160,8 @@ impl NoteWorld {
             files: FileStore::new(BufferLoader {
                 main_id,
                 buffer: source.to_string(),
+                pdf_main_id,
+                pdf_main: None,
                 system,
             }),
             main_id,
@@ -109,13 +170,23 @@ impl NoteWorld {
             note_path: note_path.to_string(),
             last_document: None,
             compiled_source: None,
+            compiled_main: None,
         })
     }
 
+    /// Load a new buffer and pin a new date for the next compile.
     fn update(&mut self, source: &str) {
-        self.files.loader_mut().buffer = source.to_string();
-        self.files.reset();
+        self.load(source, None);
         self.time.reset();
+    }
+
+    /// Load a new buffer and keep the pinned date. `pdf_main` is the PDF
+    /// main file for an export compile, or `None` for the note itself.
+    fn load(&mut self, source: &str, pdf_main: Option<String>) {
+        let loader = self.files.loader_mut();
+        loader.buffer = source.to_string();
+        loader.pdf_main = pdf_main;
+        self.files.reset();
     }
 }
 
@@ -129,7 +200,12 @@ impl World for NoteWorld {
     }
 
     fn main(&self) -> FileId {
-        self.main_id
+        let loader = self.files.loader();
+        if loader.pdf_main.is_some() {
+            loader.pdf_main_id
+        } else {
+            self.main_id
+        }
     }
 
     fn source(&self, id: FileId) -> FileResult<Source> {
@@ -227,12 +303,14 @@ impl Engine {
                     .map(|page| typst_svg::svg(page, &typst_svg::SvgOptions::default()))
                     .collect();
                 world.compiled_source = Some(source.to_string());
+                world.compiled_main = None;
                 world.last_document = Some(document);
                 pages
             }
             Err(errors) => {
                 diagnostics.extend(errors.iter().map(|diag| map_diagnostic(&world, diag)));
                 world.compiled_source = None;
+                world.compiled_main = None;
                 world.last_document = None;
                 Vec::new()
             }
@@ -253,11 +331,19 @@ impl Engine {
 
     /// Compile the editor source and return PDF bytes.
     ///
-    /// When this engine already compiled that exact source, the kept document
-    /// is exported and the pinned date stays. Otherwise one fresh compile runs
-    /// first and its date is pinned for this export. This function does not
-    /// write a file.
-    pub fn export_pdf(&self, root: &Path, note_path: &str, source: &str) -> AppResult<Vec<u8>> {
+    /// The compile starts from an in memory main file that sets the page
+    /// defaults and includes the note (see [`pdf_main_source`]). When this
+    /// engine already compiled that exact source with the same defaults, the
+    /// kept document is exported and the pinned date stays. Otherwise one
+    /// fresh compile runs first and its date is pinned for this export. This
+    /// function does not write a file.
+    pub fn export_pdf(
+        &self,
+        root: &Path,
+        note_path: &str,
+        source: &str,
+        defaults: &PdfDefaults,
+    ) -> AppResult<Vec<u8>> {
         let _gate = self.gate.lock().unwrap_or_else(|err| err.into_inner());
         let mut world = {
             let mut slot = self
@@ -272,7 +358,7 @@ impl Engine {
             }
         };
 
-        let result = export_from_world(&mut world, source);
+        let result = export_from_world(&mut world, source, defaults);
         comemo::evict(30);
         let mut slot = self
             .world
@@ -394,28 +480,47 @@ fn formula_baseline(frame: &Frame) -> Option<f64> {
     walk(frame, 0.0)
 }
 
-fn export_from_world(world: &mut NoteWorld, source: &str) -> AppResult<Vec<u8>> {
-    if world.compiled_source.as_deref() == Some(source)
+fn export_from_world(
+    world: &mut NoteWorld,
+    source: &str,
+    defaults: &PdfDefaults,
+) -> AppResult<Vec<u8>> {
+    let main = pdf_main_source(&world.note_path, defaults);
+    let same_source = world.compiled_source.as_deref() == Some(source);
+    if same_source
+        && world.compiled_main.as_deref() == Some(main.as_str())
         && let Some(document) = world.last_document.as_ref()
     {
         return pdf_bytes(world, document);
     }
 
-    world.update(source);
+    // The page defaults change the layout, so a document from a render is
+    // compiled again. When the render had this same source, its pinned date
+    // stays, so the PDF and the page agree on the date.
+    world.load(source, Some(main.clone()));
+    if !same_source {
+        world.time.reset();
+    }
     let warned = typst::compile::<PagedDocument>(world as &dyn World);
-    match warned.output {
+    let result = match warned.output {
         Ok(document) => {
-            let bytes = pdf_bytes(world, &document)?;
+            let bytes = pdf_bytes(world, &document);
             world.compiled_source = Some(source.to_string());
+            world.compiled_main = Some(main);
             world.last_document = Some(document);
-            Ok(bytes)
+            bytes
         }
         Err(errors) => {
             world.compiled_source = None;
+            world.compiled_main = None;
             world.last_document = None;
             Err(AppError::Message(format_diagnostics(world, &errors)))
         }
-    }
+    };
+    // The next render compiles the note itself again, not the PDF main file.
+    world.files.loader_mut().pdf_main = None;
+    world.files.reset();
+    result
 }
 
 fn pdf_bytes(world: &NoteWorld, document: &PagedDocument) -> AppResult<Vec<u8>> {
@@ -637,7 +742,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new();
         let bytes = engine
-            .export_pdf(dir.path(), "notes/lecture.typ", SAMPLE_TEXT)
+            .export_pdf(
+                dir.path(),
+                "notes/lecture.typ",
+                SAMPLE_TEXT,
+                &PdfDefaults::default(),
+            )
             .unwrap();
         assert!(!bytes.is_empty());
         assert!(bytes.starts_with(b"%PDF"));
@@ -647,20 +757,271 @@ mod tests {
         );
     }
 
+    fn defaults(paper: &str, margin_cm: f64, numbers: bool) -> PdfDefaults {
+        PdfDefaults {
+            paper: paper.to_string(),
+            margin_cm,
+            numbers,
+            open: false,
+        }
+    }
+
+    /// One page of the document the last export compiled.
+    struct ShownPage {
+        width_mm: f64,
+        height_mm: f64,
+        numbered: bool,
+        left_mm: f64,
+    }
+
+    fn exported_pages(engine: &Engine) -> Vec<ShownPage> {
+        let slot = engine.world.lock().unwrap();
+        let world = slot.as_ref().expect("a world");
+        assert!(
+            world.compiled_main.is_some(),
+            "the last compile was an export"
+        );
+        world
+            .last_document
+            .as_ref()
+            .expect("a document")
+            .pages()
+            .iter()
+            .map(|page| ShownPage {
+                width_mm: page.frame.width().to_mm(),
+                height_mm: page.frame.height().to_mm(),
+                numbered: page.numbering.is_some(),
+                left_mm: page
+                    .frame
+                    .items()
+                    .map(|(pos, _)| pos.x.to_mm())
+                    .fold(f64::INFINITY, f64::min),
+            })
+            .collect()
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 0.5
+    }
+
     // covers: feature 12, export reuses the kept document for the same source
+    // and the same defaults
     #[test]
-    fn export_reuses_the_rendered_document_when_the_source_is_unchanged() {
+    fn export_reuses_its_document_when_source_and_defaults_are_unchanged() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("inc.typ"), "= Included\n").unwrap();
         let engine = Engine::new();
         let source = "#include \"inc.typ\"\n";
-        let rendered = engine.render(dir.path(), "note.typ", source, 1).unwrap();
-        assert_eq!(rendered.pages.len(), 1);
+        let first = defaults("A4", 2.5, true);
+        engine
+            .export_pdf(dir.path(), "note.typ", source, &first)
+            .unwrap();
         // Break the included file on disk. A recompile would now fail,
         // so a good export proves the kept document was reused.
         std::fs::write(dir.path().join("inc.typ"), "#brak()\n").unwrap();
-        let bytes = engine.export_pdf(dir.path(), "note.typ", source).unwrap();
+        let bytes = engine
+            .export_pdf(dir.path(), "note.typ", source, &first)
+            .unwrap();
         assert!(bytes.starts_with(b"%PDF"));
+        // Other defaults change the layout, so the note compiles again.
+        assert!(
+            engine
+                .export_pdf(dir.path(), "note.typ", source, &defaults("A5", 2.5, true))
+                .is_err()
+        );
+    }
+
+    // covers: spec 0010 AC-28, a rendered document is compiled again with
+    // the page defaults
+    #[test]
+    fn export_after_a_render_uses_the_page_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "= One\n";
+        engine.render(dir.path(), "note.typ", source, 1).unwrap();
+        engine
+            .export_pdf(dir.path(), "note.typ", source, &defaults("A5", 1.0, false))
+            .unwrap();
+        let pages = exported_pages(&engine);
+        assert!(close(pages[0].width_mm, 148.0), "{}", pages[0].width_mm);
+        assert!(close(pages[0].height_mm, 210.0), "{}", pages[0].height_mm);
+        // The render still shows the note without the PDF main file.
+        let again = engine.render(dir.path(), "note.typ", source, 2).unwrap();
+        assert_eq!(again.pages.len(), 1);
+        assert!(again.diagnostics.is_empty(), "{:?}", again.diagnostics);
+    }
+
+    // covers: spec 0010 AC-28, paper, margin, and numbering come from the
+    // defaults when the note sets nothing
+    #[test]
+    fn export_applies_paper_margin_and_numbering_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "= Wykład\n\nTekst notatki.\n";
+        engine
+            .export_pdf(dir.path(), "note.typ", source, &defaults("A5", 1.0, true))
+            .unwrap();
+        let pages = exported_pages(&engine);
+        assert_eq!(pages.len(), 1);
+        assert!(close(pages[0].width_mm, 148.0), "{}", pages[0].width_mm);
+        assert!(close(pages[0].height_mm, 210.0), "{}", pages[0].height_mm);
+        assert!(pages[0].numbered);
+        assert!(close(pages[0].left_mm, 10.0), "{}", pages[0].left_mm);
+
+        engine
+            .export_pdf(
+                dir.path(),
+                "note.typ",
+                source,
+                &defaults("Letter", 4.0, false),
+            )
+            .unwrap();
+        let pages = exported_pages(&engine);
+        assert!(close(pages[0].width_mm, 215.9), "{}", pages[0].width_mm);
+        assert!(close(pages[0].height_mm, 279.4), "{}", pages[0].height_mm);
+        assert!(!pages[0].numbered);
+        assert!(close(pages[0].left_mm, 40.0), "{}", pages[0].left_mm);
+
+        engine
+            .export_pdf(dir.path(), "note.typ", source, &PdfDefaults::default())
+            .unwrap();
+        let pages = exported_pages(&engine);
+        assert!(close(pages[0].width_mm, 210.0), "{}", pages[0].width_mm);
+        assert!(close(pages[0].height_mm, 297.0), "{}", pages[0].height_mm);
+        assert!(pages[0].numbered);
+        assert!(close(pages[0].left_mm, 25.0), "{}", pages[0].left_mm);
+    }
+
+    // covers: spec 0010 AC-28, the note's own page rules win
+    #[test]
+    fn the_notes_own_page_rules_win_over_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "#set page(paper: \"a4\", numbering: none, margin: 3cm)\n\n= Wykład\n";
+        engine
+            .export_pdf(dir.path(), "note.typ", source, &defaults("A5", 1.0, true))
+            .unwrap();
+        let pages = exported_pages(&engine);
+        assert!(close(pages[0].width_mm, 210.0), "{}", pages[0].width_mm);
+        assert!(close(pages[0].height_mm, 297.0), "{}", pages[0].height_mm);
+        assert!(!pages[0].numbered);
+        assert!(close(pages[0].left_mm, 30.0), "{}", pages[0].left_mm);
+
+        // A note that sets only its paper keeps the default numbering.
+        let source = "#set page(paper: \"a4\")\n\n= Wykład\n";
+        engine
+            .export_pdf(dir.path(), "note.typ", source, &defaults("A5", 1.0, true))
+            .unwrap();
+        let pages = exported_pages(&engine);
+        assert!(close(pages[0].width_mm, 210.0), "{}", pages[0].width_mm);
+        assert!(pages[0].numbered);
+    }
+
+    // covers: spec 0010 AC-28, a document rule and a show rule still work
+    // when the note is included
+    #[test]
+    fn a_note_with_document_and_show_rules_still_exports() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "#set document(title: [Wykład])\n#show heading: set text(red)\n\n= Wykład\n\n#outline()\n";
+        let bytes = engine
+            .export_pdf(dir.path(), "note.typ", source, &PdfDefaults::default())
+            .unwrap();
+        assert!(bytes.starts_with(b"%PDF"));
+    }
+
+    // covers: spec 0010 invariant, relative imports and images resolve from
+    // the note, and the export writes nothing
+    #[test]
+    fn relative_imports_and_images_resolve_from_the_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let notes = dir.path().join("notes");
+        std::fs::create_dir_all(notes.join("lib")).unwrap();
+        std::fs::create_dir_all(notes.join("img")).unwrap();
+        std::fs::write(
+            notes.join("lib").join("defs.typ"),
+            "#let greet = [Dzień dobry]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            notes.join("img").join("dot.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\"/></svg>",
+        )
+        .unwrap();
+        std::fs::write(notes.join("part.typ"), "Część.\n").unwrap();
+        let source = "#import \"lib/defs.typ\": greet\n\n#greet\n\n#image(\"img/dot.svg\")\n\n#include \"part.typ\"\n";
+        std::fs::write(notes.join("lecture.typ"), source).unwrap();
+        let before = std::fs::read_dir(&notes).unwrap().count();
+        let engine = Engine::new();
+        let bytes = engine
+            .export_pdf(
+                dir.path(),
+                "notes/lecture.typ",
+                source,
+                &PdfDefaults::default(),
+            )
+            .unwrap();
+        assert!(bytes.starts_with(b"%PDF"));
+        assert_eq!(
+            std::fs::read_to_string(notes.join("lecture.typ")).unwrap(),
+            source
+        );
+        assert_eq!(std::fs::read_dir(&notes).unwrap().count(), before);
+        assert!(!dir.path().join(".wysityp-pdf-main.typ").exists());
+    }
+
+    // covers: spec 0010 AC-28, an error points at the note's own line
+    #[test]
+    fn an_export_error_points_at_the_notes_own_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "= Wykład\n\nPierwsza linia.\n#brak()\n";
+        let start = source.find("brak").unwrap();
+        let message = engine
+            .export_pdf(
+                dir.path(),
+                "notes/lecture.typ",
+                source,
+                &defaults("A5", 2.0, true),
+            )
+            .unwrap_err()
+            .to_string();
+        assert!(
+            message.starts_with(&format!("notes/lecture.typ:{start}-")),
+            "{message}"
+        );
+        assert!(!message.contains("wysityp-pdf-main"), "{message}");
+        // The byte offset lands on line 4 of the note, counted from 1.
+        assert_eq!(source[..start].matches('\n').count() + 1, 4);
+    }
+
+    // covers: spec 0010 AC-30, the PDF page keeps Typst's own fill
+    #[test]
+    fn the_pdf_page_has_no_page_colour() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        engine
+            .export_pdf(dir.path(), "note.typ", "= One\n", &PdfDefaults::default())
+            .unwrap();
+        let slot = engine.world.lock().unwrap();
+        let document = slot.as_ref().unwrap().last_document.as_ref().unwrap();
+        assert!(document.pages()[0].fill.is_auto());
+        let main = slot.as_ref().unwrap().compiled_main.clone().unwrap();
+        assert!(!main.contains("fill"), "{main}");
+    }
+
+    #[test]
+    fn the_pdf_main_file_quotes_the_note_path() {
+        let main = pdf_main_source("notes/a \"b\" \\ c.typ", &defaults("Letter", 1.5, false));
+        assert_eq!(
+            main,
+            "#set page(paper: \"us-letter\", margin: 1.5cm, numbering: none)\n#include \"/notes/a \\\"b\\\" \\\\ c.typ\"\n"
+        );
+        let main = pdf_main_source("x.typ", &PdfDefaults::default());
+        assert_eq!(
+            main,
+            "#set page(paper: \"a4\", margin: 2.5cm, numbering: \"1\")\n#include \"/x.typ\"\n"
+        );
     }
 
     // covers: feature 12, a changed source is compiled again on export
@@ -670,12 +1031,17 @@ mod tests {
         let engine = Engine::new();
         engine.render(dir.path(), "note.typ", "= One\n", 1).unwrap();
         let message = engine
-            .export_pdf(dir.path(), "note.typ", "= One\n\n#brak()\n")
+            .export_pdf(
+                dir.path(),
+                "note.typ",
+                "= One\n\n#brak()\n",
+                &PdfDefaults::default(),
+            )
             .unwrap_err()
             .to_string();
         assert!(message.contains("brak"), "{message}");
         let bytes = engine
-            .export_pdf(dir.path(), "note.typ", "= Two\n")
+            .export_pdf(dir.path(), "note.typ", "= Two\n", &PdfDefaults::default())
             .unwrap();
         assert!(bytes.starts_with(b"%PDF"));
     }
@@ -695,7 +1061,11 @@ mod tests {
         // With the cache cleared, exporting the good source compiles
         // again and meets the now broken included file.
         std::fs::write(dir.path().join("inc.typ"), "#brak()\n").unwrap();
-        assert!(engine.export_pdf(dir.path(), "note.typ", source).is_err());
+        assert!(
+            engine
+                .export_pdf(dir.path(), "note.typ", source, &PdfDefaults::default())
+                .is_err()
+        );
     }
 
     // covers: feature 12, export never reuses a document from another note
@@ -704,8 +1074,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new();
         engine.render(dir.path(), "a.typ", "= One\n", 1).unwrap();
-        assert!(engine.export_pdf(dir.path(), "b.typ", "#brak()\n").is_err());
-        let bytes = engine.export_pdf(dir.path(), "b.typ", "= Two\n").unwrap();
+        assert!(
+            engine
+                .export_pdf(dir.path(), "b.typ", "#brak()\n", &PdfDefaults::default())
+                .is_err()
+        );
+        let bytes = engine
+            .export_pdf(dir.path(), "b.typ", "= Two\n", &PdfDefaults::default())
+            .unwrap();
         assert!(bytes.starts_with(b"%PDF"));
     }
 
@@ -716,7 +1092,12 @@ mod tests {
         let source = "= Łódź ąę\n\n#brak()\n";
         let expected = source.find("brak").unwrap().to_string();
         let message = engine
-            .export_pdf(dir.path(), "notes/lecture.typ", source)
+            .export_pdf(
+                dir.path(),
+                "notes/lecture.typ",
+                source,
+                &PdfDefaults::default(),
+            )
             .unwrap_err()
             .to_string();
         assert!(message.contains(&expected), "{message}");
