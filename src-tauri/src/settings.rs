@@ -87,6 +87,8 @@ pub struct Settings {
     pub sb_autohide: bool,
     pub status_autohide: bool,
     pub vtb_autohide: bool,
+    /// The Typst engine version, fixed at build time from `Cargo.lock`.
+    pub typst_version: String,
 }
 
 impl Default for Settings {
@@ -480,6 +482,7 @@ fn settings_view(file: &SettingsFile) -> Settings {
         sb_autohide: resolved_bool(object, "sb_autohide", false),
         status_autohide: resolved_bool(object, "status_autohide", false),
         vtb_autohide: resolved_bool(object, "vtb_autohide", true),
+        typst_version: env!("TYPST_VERSION").to_string(),
     }
 }
 
@@ -1142,6 +1145,18 @@ fn retarget_path_list(paths: &[String], from: &str, to: &str) -> Option<Vec<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_typst_version_comes_from_the_lock_file() {
+        let version = Settings::default().typst_version;
+        let lines: Vec<&str> = include_str!("../Cargo.lock").lines().collect();
+        let listed = lines.windows(2).any(|pair| {
+            pair[0].trim() == "name = \"typst\""
+                && pair[1].trim() == format!("version = \"{version}\"")
+        });
+        assert!(listed, "{version} is not the typst version in Cargo.lock");
+        assert!(version.starts_with("0."));
+    }
 
     #[test]
     fn default_locale_is_polish() {

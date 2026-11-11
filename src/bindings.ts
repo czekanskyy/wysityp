@@ -270,6 +270,8 @@ export type Settings = {
 	sb_autohide: boolean,
 	status_autohide: boolean,
 	vtb_autohide: boolean,
+	/**  The Typst engine version, fixed at build time from `Cargo.lock`. */
+	typst_version: string,
 };
 
 /**
