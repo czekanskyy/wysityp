@@ -225,7 +225,7 @@ Replace the small appearance dialog with the large settings modal from the appro
 - [x] Design it (spec): `/architect settings modal and settings keys`
 - [ ] Build it: `/develop settings modal and settings keys`
   - [x] Settings keys, validation, and setters in Rust (AC-6 to AC-9, AC-26, AC-39)
-  - [ ] The modal with Ogólne, Wygląd, Edytor źródła, and Strona, plus the live preview (AC-1 to AC-5, AC-10 to AC-22, AC-40)
+  - [x] The modal with Ogólne, Wygląd, Edytor źródła, and Strona, plus the live preview (AC-1 to AC-5, AC-10 to AC-22, AC-40)
   - [ ] The shortcut editor and live key bindings (AC-23 to AC-27)
   - [ ] PDF defaults, Typst packages, and the files section (AC-28 to AC-36)
   - [ ] Privacy and about, and the final copy check (AC-3, AC-37, AC-38, AC-40)
