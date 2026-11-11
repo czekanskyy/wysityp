@@ -32,6 +32,9 @@
     --color-warning-soft: #2e2716;
     --color-success: #6cc79a;
     --color-success-soft: #18301f;
+    --color-st-unsaved: #d9d9d4;
+    --color-st-saving: #7c7d80;
+    --color-st-saved: #7fbf9a;
     --color-math: #c49af0;
     --color-math-soft: #2c2138;
     --color-code-text: #d6d0ee;

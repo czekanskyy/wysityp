@@ -8,6 +8,7 @@
   import NewNoteDialog from "./lib/shell/NewNoteDialog.svelte";
   import NoteStage from "./lib/shell/NoteStage.svelte";
   import ShortcutSheet from "./lib/shell/ShortcutSheet.svelte";
+  import Toasts from "./lib/ui/Toasts.svelte";
   import Welcome from "./lib/shell/Welcome.svelte";
   import { createSession } from "./lib/state/session.svelte";
   import type { StartupAppearance } from "./lib/appearance";
@@ -184,5 +185,10 @@
     shortcutKeys={session.shortcutFor("show-shortcuts")}
     onAppVersion={() => session.appVersion()}
     onShowShortcuts={() => session.showShortcutsFromSettings()}
+  />
+  <Toasts
+    toasts={session.toasts}
+    closeLabel={session.labels.toastClose}
+    ondismiss={(id) => session.dismissToast(id)}
   />
 </div>

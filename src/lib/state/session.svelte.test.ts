@@ -589,16 +589,18 @@ describe("writing a setting", () => {
     await session.setSetting({ key: "line_height", value: 1.33 });
     expect(session.settingsView.prefs.lineHeight).toBe(1.65);
     expect(session.settingsError).toContain("line_height");
-    expect(session.status).toBe("");
+    expect(session.toasts).toEqual([]);
   });
 
   // covers: AC-8
-  it("puts the reason on the status line when the modal is closed", async () => {
+  it("shows the reason as an err toast when the modal is closed", async () => {
     const session = await start();
     api.setSetting.mockRejectedValue(new Error("disk full"));
     await session.setSetting({ key: "wrap", value: false });
     expect(session.settingsError).toBe("");
-    expect(session.status).toContain("disk full");
+    expect(session.toasts).toHaveLength(1);
+    expect(session.toasts[0]?.type).toBe("err");
+    expect(session.toasts[0]?.text).toContain("disk full");
   });
 
   // covers: AC-8
@@ -798,7 +800,8 @@ describe("what the modal is shown", () => {
       startView: "split",
       pdf: { paper: "A4", marginCm: 2.5, numbers: true, open: false },
     });
-    expect(session.status).toContain("settings.json is broken");
+    expect(session.toasts[0]?.type).toBe("err");
+    expect(session.toasts[0]?.text).toContain("settings.json is broken");
   });
 });
 

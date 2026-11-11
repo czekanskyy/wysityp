@@ -1,0 +1,167 @@
+/* The fixed style shell (spec 0011). Values come from the approved prototype
+   in design/prototype/css/app.css. Sections: base, toasts, scrollbars.
+   Later milestones add the scrim, dialog, menu, and popover sections. */
+
+/* ---------- Base ---------- */
+:root {
+  --sb-thumb: color-mix(in srgb, var(--color-text) 22%, transparent);
+  --sb-thumb-hover: color-mix(in srgb, var(--color-text) 38%, transparent);
+  --sb-thumb-active: color-mix(in srgb, var(--color-text) 50%, transparent);
+  --z-scrim: 60;
+  --z-pop: 70;
+  --z-toast: 90;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.985);
+  }
+}
+
+/* ---------- Toasts ---------- */
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 44px;
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast {
+  --t: var(--color-success);
+  --t-ic: var(--color-success);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 26rem;
+  padding: 10px 10px 12px 10px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--t) 30%, var(--color-border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--t) 6%, var(--color-surface-raised));
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: auto;
+  animation: pop-in 0.16s ease-out;
+}
+
+.toast.warn {
+  --t: var(--color-warning);
+  --t-ic: var(--color-warning);
+}
+
+.toast.err {
+  --t: var(--color-danger);
+  --t-ic: var(--color-danger);
+}
+
+.toast.info {
+  --t: var(--color-accent);
+  --t-ic: var(--color-accent-text);
+}
+
+.toast-ic {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--t) 16%, transparent);
+  color: var(--t-ic);
+}
+
+.toast-msg {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.toast button.btn {
+  flex: none;
+  height: 24px;
+}
+
+.toast button.ibtn {
+  flex: none;
+}
+
+.toast-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--t);
+  opacity: 0.6;
+  transform-origin: left center;
+  animation: toast-drain linear forwards;
+}
+
+.toast-bar.held {
+  animation-play-state: paused;
+}
+
+@keyframes toast-drain {
+  from {
+    transform: scaleX(1);
+  }
+
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.toast.out {
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
+}
+
+/* ---------- Scrollbars: narrow, quiet, a little wider under the pointer ---------- */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--sb-thumb) padding-box;
+  border: 3px solid transparent;
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--sb-thumb-hover);
+  border-width: 2px;
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--sb-thumb-active);
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-color: var(--sb-thumb) transparent;
+    scrollbar-width: thin;
+  }
+}

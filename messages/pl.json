@@ -381,5 +381,8 @@
   "settings_sample_edge": "Na brzegu trzeba sprawdzić osobno, np.",
   "settings_sample_exam": "Na egzamin!",
   "settings_sample_item": "zbieżny dla",
-  "settings_sample_comment": "ważne"
+  "settings_sample_comment": "ważne",
+  "toast_close": "Zamknij",
+  "dlg_close": "Zamknij (Esc)",
+  "confirm_delete_title": "Usunąć „{name}”?"
 }

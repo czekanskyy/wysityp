@@ -280,6 +280,14 @@ export const icons = {
     path("M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6z"),
     path("m9 12 2 2 4-4"),
   ],
+  // toast ok mark
+  check: [path("m5 12.5 4.5 4.5L19 7.5")],
+  // toast error mark
+  error: [
+    circle("12", "12", "8.5"),
+    path("M12 7.5v5"),
+    circle("12", "16", ".5"),
+  ],
   // O programie (settings section)
   info: [circle("12", "12", "8.5"), path("M12 11v5"), circle("12", "8", ".5")],
 } as const satisfies Record<string, readonly IconPart[]>;

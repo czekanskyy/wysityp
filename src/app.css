@@ -370,16 +370,6 @@ button.danger {
   border-color: var(--danger);
 }
 
-.status {
-  white-space: pre-line;
-  margin-top: 1rem;
-  padding: 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-strong);
-  overflow-wrap: anywhere;
-}
-
 .muted {
   color: var(--ink-soft);
 }

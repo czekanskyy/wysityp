@@ -381,5 +381,8 @@
   "settings_sample_edge": "Check the boundary separately, e.g.",
   "settings_sample_exam": "For the exam!",
   "settings_sample_item": "converges for",
-  "settings_sample_comment": "important"
+  "settings_sample_comment": "important",
+  "toast_close": "Close",
+  "dlg_close": "Close (Esc)",
+  "confirm_delete_title": "Delete “{name}”?"
 }

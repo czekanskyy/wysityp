@@ -106,6 +106,13 @@ import {
   type TabModel,
 } from "../tabs";
 import { canInsertImage, runFormat, runImage } from "../toolbarActions";
+import {
+  pushToast,
+  removeToast,
+  type Toast,
+  type ToastAction,
+  type ToastType,
+} from "../toasts";
 import { m } from "../../paraglide/messages.js";
 import type {
   CommandItem,
@@ -172,7 +179,8 @@ export class Session {
   templateFolderReady = $state(true);
   pageUrls = $state<string[]>([]);
   diagnostics = $state<RenderDiagnostic[]>([]);
-  status = $state("");
+  /** Messages for the shell (spec 0011, AC-31). At most four, newest last. */
+  toasts = $state.raw<Toast[]>([]);
   searchQuery = $state("");
   searchHits = $state<SearchHit[]>([]);
   searchTouched = $state(false);
@@ -195,6 +203,7 @@ export class Session {
   private pendingStartupError = "";
   private started = false;
   private nextId = 0;
+  private nextToastId = 0;
   private saveSerial = 0;
   /** True while the native Save As dialog is open, so blur cannot write the draft. */
   private draftDialog = false;
@@ -219,7 +228,7 @@ export class Session {
     pageColor: "white",
     services: createAppEditorServices(),
     onNotice: (message) => {
-      this.status = message;
+      this.notify("err", message);
     },
   };
   private readonly scheduleRender: () => void;
@@ -419,6 +428,7 @@ export class Session {
       notesHeading: m.notes_heading(),
       rowMenu: m.row_menu(),
       settingsLabel: m.settings_label(),
+      toastClose: m.toast_close(),
     };
   }
 
@@ -522,9 +532,20 @@ export class Session {
       (this.rootName !== "" && (this.searchPending || this.searchTouched)) ||
       this.namingFolder ||
       this.renamingPath !== "" ||
-      this.pendingDelete !== "" ||
-      this.status !== ""
+      this.pendingDelete !== ""
     );
+  }
+
+  /** Show a toast and return its id. A repeat of a visible toast restarts it. */
+  notify(type: ToastType, text: string, action?: ToastAction): number {
+    this.nextToastId += 1;
+    const id = this.nextToastId;
+    this.toasts = pushToast(this.toasts, { id, type, text, action });
+    return id;
+  }
+
+  dismissToast(id: number): void {
+    this.toasts = removeToast(this.toasts, id);
   }
 
   get sidebarModel(): { sections: SidebarSection[]; items: SidebarItem[] } {
@@ -833,7 +854,6 @@ export class Session {
     if (!tab) return;
     this.leaveApproved.add(tab.id);
     this.patch(tab.id, { saveFailed: false });
-    this.status = "";
   }
 
   exportPdf(): Promise<void> {
@@ -947,7 +967,7 @@ export class Session {
 
   focusSearch(): void {
     if (!this.rootName) {
-      this.status = this.labels.noFolder;
+      this.notify("info", this.labels.noFolder);
       return;
     }
     if (this.sidebarCollapsed) this.sidebarCollapsed = false;
@@ -1180,7 +1200,7 @@ export class Session {
   private settingsFailed(error: unknown): void {
     const message = `${this.labels.saveFailed}: ${messageOf(error)}`;
     if (this.settingsOpen) this.settingsError = message;
-    else this.status = message;
+    else this.notify("err", message);
   }
 
   changeLocale(next: AppLocale): Promise<void> {
@@ -1348,7 +1368,10 @@ export class Session {
     });
     $effect(() => {
       if (this.pendingStartupError === "") return;
-      this.status = `${this.labels.openFailed}: ${this.pendingStartupError}`;
+      this.notify(
+        "err",
+        `${this.labels.openFailed}: ${this.pendingStartupError}`,
+      );
       this.pendingStartupError = "";
     });
     $effect(() => {
@@ -1631,7 +1654,7 @@ export class Session {
           savePhase: "saved",
         });
         if (origin !== "auto" && this.activeId === saved.id) {
-          this.status = this.labels.saved;
+          this.notify("ok", this.labels.saved);
         }
       } else {
         this.patch(saved.id, {
@@ -1672,7 +1695,7 @@ export class Session {
         dirty: true,
       });
       if (failed.id === this.activeId) {
-        this.status = `${this.labels.saveFailed}: ${messageOf(error)}`;
+        this.notify("err", `${this.labels.saveFailed}: ${messageOf(error)}`);
       }
     }
   }
@@ -1837,7 +1860,7 @@ export class Session {
     try {
       await api.discardDraft(tab.key);
     } catch (error) {
-      this.status = `${this.labels.actionFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
       return false;
     }
     if (!this.tabById(id)) return true;
@@ -2011,7 +2034,7 @@ export class Session {
     const tab = createTab(this.nextId, kind, key, text, this.labels.untitled);
     this.tabs = [...this.tabs, tab];
     await this.focusTabNow(tab.id);
-    if (status) this.status = status;
+    if (status) this.notify("ok", status);
     this.persist();
   }
 
@@ -2020,7 +2043,7 @@ export class Session {
       const note = await api.createDraft();
       await this.addTab(note.draft ? "draft" : "note", note.path, note.text);
     } catch (error) {
-      this.status = this.commandStatus(error, this.labels.actionFailed);
+      this.notify("err", this.commandStatus(error, this.labels.actionFailed));
     }
   }
 
@@ -2031,7 +2054,7 @@ export class Session {
       await this.addTab(note.draft ? "draft" : "note", note.path, note.text);
       if (!note.draft) await this.refreshRecents();
     } catch (error) {
-      this.status = `${this.labels.openFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
     }
   }
 
@@ -2048,7 +2071,7 @@ export class Session {
       await this.addTab("note", note.path, note.text);
       await this.refreshRecents();
     } catch (error) {
-      this.status = `${this.labels.openFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
     }
   }
 
@@ -2069,7 +2092,7 @@ export class Session {
       }
       await this.addTab("note", note.path, note.text);
     } catch (error) {
-      this.status = this.commandStatus(error, this.labels.actionFailed);
+      this.notify("err", this.commandStatus(error, this.labels.actionFailed));
     }
   }
 
@@ -2091,7 +2114,7 @@ export class Session {
         `${this.labels.templateCreated}: ${note.path}`,
       );
     } catch (error) {
-      this.status = this.commandStatus(error, this.labels.templateFailed);
+      this.notify("err", this.commandStatus(error, this.labels.templateFailed));
     } finally {
       this.templatePending = false;
     }
@@ -2105,9 +2128,8 @@ export class Session {
       const doc = await api.copyShippedTemplate(stem);
       await this.refreshTemplates();
       await this.addTab("template", doc.name, doc.text);
-      this.status = "";
     } catch (error) {
-      this.status = this.commandStatus(error, this.labels.templateFailed);
+      this.notify("err", this.commandStatus(error, this.labels.templateFailed));
     } finally {
       this.templatePending = false;
     }
@@ -2120,9 +2142,8 @@ export class Session {
       await this.flushActive(false);
       const doc = await api.openTemplate(name);
       await this.addTab("template", doc.name, doc.text);
-      this.status = "";
     } catch (error) {
-      this.status = `${this.labels.openFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
     } finally {
       this.templatePending = false;
     }
@@ -2135,7 +2156,7 @@ export class Session {
       await this.refreshTree();
       await this.addTab("note", note.path, note.text);
     } catch (error) {
-      this.status = `${this.labels.openFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
     }
   }
 
@@ -2197,7 +2218,7 @@ export class Session {
       this.persist();
       await this.runRender();
     } catch (error) {
-      this.status = this.commandStatus(error, this.labels.actionFailed);
+      this.notify("err", this.commandStatus(error, this.labels.actionFailed));
     } finally {
       this.draftDialog = false;
     }
@@ -2216,7 +2237,7 @@ export class Session {
       );
       this.applyKeys(released);
     } catch (error) {
-      this.status = `${this.labels.openFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
       return;
     }
     try {
@@ -2238,10 +2259,8 @@ export class Session {
       this.entryName = "";
       await this.adoptBack();
       await this.refreshTree();
-      this.status =
-        this.tree.length === 0
-          ? this.labels.clickNote
-          : this.labels.workspaceReady;
+      if (this.tree.length === 0) this.notify("info", this.labels.clickNote);
+      else this.notify("ok", this.labels.workspaceReady);
       await this.runRender();
     } catch (error) {
       try {
@@ -2249,7 +2268,7 @@ export class Session {
       } catch {
         // The keys stay absolute, which is still a path the gate allows.
       }
-      this.status = `${this.labels.openFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
     }
   }
 
@@ -2296,7 +2315,7 @@ export class Session {
       this.dropPages(tab.id);
       await this.runRender();
     } catch (error) {
-      this.status = `${this.labels.openFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
     }
   }
 
@@ -2334,7 +2353,7 @@ export class Session {
       }
       await this.refreshTree();
     } catch (error) {
-      this.status = `${this.labels.actionFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
     }
   }
 
@@ -2387,7 +2406,7 @@ export class Session {
       this.persist();
       await this.runRender();
     } catch (error) {
-      this.status = `${this.labels.actionFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
     }
   }
 
@@ -2416,7 +2435,7 @@ export class Session {
       for (const tab of removed) this.removeTab(tab.id);
       await this.refreshTree();
     } catch (error) {
-      this.status = `${this.labels.actionFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
       const active = this.active;
       if (active && active.savePhase === "unsaved" && !active.conflict) {
         this.scheduleAutosave();
@@ -2472,7 +2491,7 @@ export class Session {
         this.autosave.cancel();
         return;
       }
-      this.status = `${this.labels.actionFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
     }
   }
 
@@ -2480,17 +2499,19 @@ export class Session {
     const tab = this.active;
     if (!tab || this.exporting) return;
     if (tab.kind === "template") {
-      this.status = this.labels.pdfNeedsNote;
+      this.notify("info", this.labels.pdfNeedsNote);
       return;
     }
     const source = this.editor?.getText() ?? tab.text;
     this.exporting = true;
-    this.status = this.labels.exportingPdf;
+    const progress = this.notify("info", this.labels.exportingPdf);
     try {
       const written = await api.exportPdf(tab.key, source);
-      this.status = `${this.labels.exportedPdf}: ${written}`;
+      this.dismissToast(progress);
+      this.notify("ok", `${this.labels.exportedPdf}: ${written}`);
     } catch (error) {
-      this.status = `${this.labels.exportFailed}: ${messageOf(error)}`;
+      this.dismissToast(progress);
+      this.notify("err", `${this.labels.exportFailed}: ${messageOf(error)}`);
     } finally {
       this.exporting = false;
     }
@@ -2531,7 +2552,7 @@ export class Session {
       await this.swapPages(tabId, result.pages, listed, token);
     } catch (error) {
       if (this.guard.isCurrent(token) && this.activeId === tabId) {
-        this.status = `${this.labels.renderFailed}: ${messageOf(error)}`;
+        this.notify("err", `${this.labels.renderFailed}: ${messageOf(error)}`);
       }
     }
   }
@@ -2586,7 +2607,7 @@ export class Session {
       } catch (error) {
         if (this.searchQuery !== query) return;
         this.searchHits = [];
-        this.status = `${this.labels.searchFailed}: ${messageOf(error)}`;
+        this.notify("err", `${this.labels.searchFailed}: ${messageOf(error)}`);
       } finally {
         if (this.searchQuery === query) this.searchPending = false;
       }
@@ -2621,7 +2642,7 @@ export class Session {
       this.yourTemplates = list.yours;
       this.templateFolderReady = list.folder_ready;
     } catch (error) {
-      this.status = `${this.labels.templateFailed}: ${messageOf(error)}`;
+      this.notify("err", `${this.labels.templateFailed}: ${messageOf(error)}`);
     }
   }
 

@@ -84,6 +84,8 @@ const iconIds = [
   "mention",
   "blocks",
   "codeBlock",
+  "check",
+  "error",
 ];
 
 describe("papier tokens", () => {

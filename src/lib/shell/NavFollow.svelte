@@ -130,9 +130,5 @@
         </div>
       </section>
     {/if}
-
-    {#if session.status}
-      <p class="status" role="status">{session.status}</p>
-    {/if}
   </div>
 {/if}

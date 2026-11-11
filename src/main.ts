@@ -8,6 +8,7 @@ import "./app.css";
 import "./styles/ui.css";
 import "./styles/editor.css";
 import "./styles/settings.css";
+import "./styles/shell.css";
 import {
   applyDocumentAccent,
   applyDocumentTheme,
