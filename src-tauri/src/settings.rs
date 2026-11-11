@@ -318,6 +318,10 @@ fn checked_font_name(name: &str) -> AppResult<String> {
 /// word, out of range, off its grid) is refused with `BadSetting` and
 /// leaves the file untouched. Only that key changes. Unknown keys and
 /// every other key ride along unchanged.
+///
+/// Writers read, change, and write the file with no lock. They rely on
+/// the sync Tauri commands that call them running one at a time on the
+/// main thread, so keep those commands sync.
 pub fn set_setting(path: &Path, change: &SettingChange) -> AppResult<Settings> {
     let (key, value) = change.checked()?;
     let mut file = load_file(path)?;
