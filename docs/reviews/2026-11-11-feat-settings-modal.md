@@ -73,3 +73,15 @@ The branch replaces the small appearance dialog with a full settings modal. It a
 
 ## Test coverage
 Rust: very good. The risky parts (moves, rollback, gate, PDF wrapper, validation) each have direct tests, including failure paths. Page: the new pure modules (shortcuts, actions, appearance, editorPrefs, editorSettings, draftsFolder, settingsLabels, packages, noteSafety, spans) have test files, and `SettingsModal.test.ts` is being added by another agent on this branch. Not covered that I could see: the blur skip with autosave off, the restore-tabs-off path, and the shortcut recorder keys (Tab, click away, AltGr). The races in the drafts move are not tested, and are hard to test.
+
+## Resolution
+
+Fixed on this branch after the review:
+
+- Folder that already holds `.typ` files, and a very wide drafts folder: only top-level `.typ` files count as drafts, and `choose_drafts_dir` refuses a folder holding a `.typ` file, a drive root, or the home folder (78955df).
+- Old draft keys in the gate: the moved drafts' old keys are dropped (4f3bff7).
+- Create-new failure and folder links in the move: rollback removes only paths the move made, the rename never replaces a file, and an `.assets` folder holding a link or junction is refused before anything moves (95aa2ca).
+- Shortcut recorder: Tab and Shift+Tab end the recording and move focus, and a click that ends a recording no longer closes the modal (8255cc7).
+- Restore tabs off: drafts that hold text still open at start (c684e7e).
+- Blur save with autosave off, and the split view meaning: kept as built and recorded in spec 0010 (beff92f).
+- Nits: the drag from the box to the scrim no longer closes the modal (8255cc7), the spec lists `exists` (65cff1d), and `settings.rs` notes its sync-command assumption (96b2017). The other nits are open.
