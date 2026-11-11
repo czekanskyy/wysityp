@@ -177,5 +177,7 @@
     actionGroups={session.actionCopy.groups}
     onKeys={(next) => void session.setKeys(next)}
     onRecording={(on) => (session.recordingKeys = on)}
+    onListPackages={() => session.listPackages()}
+    onClearPackages={() => session.clearPackages()}
   />
 </div>

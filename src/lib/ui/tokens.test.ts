@@ -62,6 +62,7 @@ const iconIds = [
   "strike",
   "numberedList",
   "warning",
+  "package",
   "palette",
   "pdf",
   "monitor",

@@ -34,6 +34,8 @@ vi.mock("../bindings", () => ({
     setPageColor: vi.fn(),
     setFonts: vi.fn(),
     setSetting: vi.fn(),
+    listPackages: vi.fn(),
+    clearPackageCache: vi.fn(),
     greetingName: vi.fn(),
   },
 }));
@@ -438,5 +440,41 @@ describe("appearance api", () => {
     await expect(
       api.setSetting({ key: "accent", value: "pink" }),
     ).rejects.toThrow("unknown accent: pink");
+  });
+
+  // covers: AC-32 (spec 0010)
+  it("lists the downloaded packages and sends no path", async () => {
+    const listed = [
+      { namespace: "preview", name: "cetz", version: "0.3.4", bytes: 1800 },
+    ];
+    mocked.listPackages.mockResolvedValue({
+      status: "ok",
+      data: listed,
+    } as never);
+
+    await expect(api.listPackages()).resolves.toEqual(listed);
+    expect(mocked.listPackages).toHaveBeenCalledWith();
+  });
+
+  // covers: AC-32 (spec 0010)
+  it("clears the package cache and returns what was freed", async () => {
+    mocked.clearPackageCache.mockResolvedValue({
+      status: "ok",
+      data: { freed_bytes: 2800000 },
+    } as never);
+
+    await expect(api.clearPackageCache()).resolves.toEqual({
+      freed_bytes: 2800000,
+    });
+    expect(mocked.clearPackageCache).toHaveBeenCalledWith();
+  });
+
+  it("throws the Rust words when the cache cannot be cleared", async () => {
+    mocked.clearPackageCache.mockResolvedValue({
+      status: "error",
+      error: "io error at cache: access denied",
+    } as never);
+
+    await expect(api.clearPackageCache()).rejects.toThrow("access denied");
   });
 });

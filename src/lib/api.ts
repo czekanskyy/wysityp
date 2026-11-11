@@ -112,6 +112,12 @@ export const api = {
   async setSetting(change: SettingChange) {
     return unwrap(await commands.setSetting(change));
   },
+  async listPackages() {
+    return unwrap(await commands.listPackages());
+  },
+  async clearPackageCache() {
+    return unwrap(await commands.clearPackageCache());
+  },
   async setKeys(keys: Record<string, string>) {
     return unwrap(await commands.setKeys(keys));
   },

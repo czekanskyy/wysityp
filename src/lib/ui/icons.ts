@@ -261,6 +261,12 @@ export const icons = {
   monitor: [rect("3", "4", "18", "12", "2"), path("M8 20h8M12 16v4")],
   // Strona (settings section)
   type: [path("M5 7V5h14v2"), path("M12 5v14"), path("M9 19h6")],
+  // Pakiety Typst (settings section)
+  package: [
+    path("M12 3 4 7v10l8 4 8-4V7z"),
+    path("m4 7 8 4 8-4"),
+    path("M12 11v10"),
+  ],
   // warning mark
   warning: [
     path(

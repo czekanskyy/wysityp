@@ -8,7 +8,7 @@
     type UiSize,
   } from "../appearance";
   import { RENDER_FONT_CHOICES, SOURCE_FONT_CHOICES } from "../fonts";
-  import type { SettingChange } from "../../bindings";
+  import type { PackageInfo, SettingChange } from "../../bindings";
   import type { ActionGroup, LabelKey } from "../actions";
   import {
     LINE_HEIGHT_RANGE,
@@ -30,12 +30,13 @@
   import type { IconId } from "./icons";
   import SegmentedControl from "./SegmentedControl.svelte";
   import SettingsPreview from "./SettingsPreview.svelte";
+  import SettingsPackages from "./SettingsPackages.svelte";
   import SettingsShortcuts from "./SettingsShortcuts.svelte";
   import Stepper from "./Stepper.svelte";
   import type { NotePageColor, SegmentOptions } from "./types";
 
   type SectionId =
-    "general" | "appearance" | "keys" | "editor" | "page" | "pdf";
+    "general" | "appearance" | "keys" | "editor" | "page" | "pdf" | "packages";
   type NavGroup = {
     label: string;
     items: { id: SectionId; label: string; icon: IconId }[];
@@ -72,6 +73,8 @@
     actionGroups,
     onKeys,
     onRecording,
+    onListPackages,
+    onClearPackages,
   }: {
     open: boolean;
     restore: HTMLElement | null;
@@ -96,6 +99,8 @@
     actionGroups: Record<ActionGroup, string>;
     onKeys: (next: Record<string, string>) => void;
     onRecording: (on: boolean) => void;
+    onListPackages: () => Promise<PackageInfo[]>;
+    onClearPackages: () => Promise<number>;
   } = $props();
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
@@ -103,6 +108,7 @@
   let mainEl = $state<HTMLElement | null>(null);
   let section = $state<SectionId>("general");
   let recording = false;
+  let clearAsk = $state(false);
   let wasOpen = false;
 
   const nav = $derived<NavGroup[]>([
@@ -123,7 +129,10 @@
     },
     {
       label: copy.groupFiles,
-      items: [{ id: "pdf", label: copy.pdf, icon: "pdf" }],
+      items: [
+        { id: "pdf", label: copy.pdf, icon: "pdf" },
+        { id: "packages", label: copy.packages, icon: "package" },
+      ],
     },
   ]);
 
@@ -270,6 +279,7 @@
 
   function chooseSection(next: SectionId) {
     section = next;
+    clearAsk = false;
     mainEl?.scrollTo({ top: 0 });
   }
 
@@ -277,6 +287,11 @@
     event.preventDefault();
     // Esc while a shortcut is being recorded only stops the recording.
     if (recording) return;
+    // Esc while the cache question is open only answers it with no.
+    if (clearAsk) {
+      clearAsk = false;
+      return;
+    }
     onClose();
   }
 
@@ -297,6 +312,7 @@
       queueMicrotask(focusCurrent);
     } else if (!open && dialog.open) {
       dialog.close();
+      clearAsk = false;
       if (restore?.isConnected) restore.focus();
       else onFocusFallback();
     }
@@ -713,6 +729,19 @@
             </div>
           </div>
         </section>
+      {:else if section === "packages"}
+        <SettingsPackages
+          {copy}
+          locale={view.locale}
+          online={view.packagesOnline}
+          {error}
+          confirming={clearAsk}
+          onOnline={(next) =>
+            onSetting({ key: "packages_online", value: next })}
+          onConfirming={(on) => (clearAsk = on)}
+          list={onListPackages}
+          clear={onClearPackages}
+        />
       {:else if section === "pdf"}
         <h2>{copy.pdf}</h2>
         <p class="st-lead">{copy.pdfLead}</p>

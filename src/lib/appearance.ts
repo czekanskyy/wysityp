@@ -57,6 +57,8 @@ export type SettingsView = {
   autosave: boolean;
   /** Seconds of quiet before a note is written. */
   autosaveDelay: number;
+  /** `packages_online`: may a note's first import fetch a Typst package. */
+  packagesOnline: boolean;
   /** PDF page defaults and the open switch, as Rust saved them. */
   pdf: {
     paper: PdfPaper;

@@ -970,3 +970,52 @@ button.krec:focus-visible {
 .krec .kbd.rec kbd {
   color: var(--color-accent-text);
 }
+
+/* Pakiety Typst */
+
+.st-main .pk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.st-main .pk li {
+  position: relative;
+  padding: 2px 7px;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 12px;
+  color: var(--color-text);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+}
+
+.pk-foot {
+  justify-content: space-between;
+}
+
+.pk-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.pk-confirm p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
+
+.pk-confirm .acts {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}

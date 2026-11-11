@@ -1,4 +1,5 @@
 import { m } from "../paraglide/messages.js";
+import { sizeParts } from "./packages";
 
 /** Every string the settings modal shows, read in the current language. */
 export function settingsCopy() {
@@ -134,6 +135,30 @@ export function settingsCopy() {
     pdfOpen: m.settings_pdf_open(),
     pdfOpenHint: m.settings_pdf_open_hint(),
     pdfNote: m.settings_pdf_note(),
+    packages: m.settings_packages(),
+    packagesLead: m.settings_packages_lead(),
+    packagesOnline: m.settings_packages_online(),
+    packagesOnlineHint: m.settings_packages_online_hint(),
+    packagesDownloaded: m.settings_packages_downloaded(),
+    packagesList: m.settings_packages_list(),
+    packagesEmpty: m.settings_packages_empty(),
+    packagesLoading: m.settings_packages_loading(),
+    packagesFolder: m.settings_packages_folder(),
+    packagesClear: m.settings_packages_clear(),
+    packagesClearTitle: m.settings_packages_clear_title(),
+    packagesClearText: m.settings_packages_clear_text(),
+    packagesClearOk: m.settings_packages_clear_ok(),
+    packagesCleared: (size: string) => m.settings_packages_cleared({ size }),
+    packagesListFailed: m.settings_packages_list_failed(),
+    packagesClearFailed: m.settings_packages_clear_failed(),
+    cancel: m.cancel(),
+    /** A byte count as the reader writes it: `1,8 MB`, `640 KB`, `12 B`. */
+    size: (bytes: number | null | undefined, locale: "pl" | "en") => {
+      const { unit, value } = sizeParts(bytes, locale);
+      if (unit === "mb") return m.settings_size_mb({ value });
+      if (unit === "kb") return m.settings_size_kb({ value });
+      return m.settings_size_b({ value });
+    },
     fontOther: m.font_other(),
     fontOtherHint: m.font_other_hint(),
 

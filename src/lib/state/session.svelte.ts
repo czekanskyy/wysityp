@@ -2,6 +2,7 @@ import type { EditorState } from "@codemirror/state";
 import { untrack } from "svelte";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
+  PackageInfo,
   RenderDiagnostic,
   SearchHit,
   SessionRestore,
@@ -274,6 +275,7 @@ export class Session {
       startView: viewFromSetting(this.settings?.view),
       autosave: this.settings?.autosave ?? true,
       autosaveDelay: this.settings?.autosave_delay ?? 1,
+      packagesOnline: this.settings?.packages_online ?? true,
       pdf: {
         paper: pdfPaper(this.settings?.pdf_paper),
         marginCm: this.settings?.pdf_margin ?? 2.5,
@@ -1065,6 +1067,17 @@ export class Session {
 
   private returnFocus(): void {
     queueMicrotask(() => this.editor?.focus());
+  }
+
+  /** The packages in the Typst download cache. Rust picks the folder. */
+  listPackages(): Promise<PackageInfo[]> {
+    return api.listPackages();
+  }
+
+  /** Empties the download cache and returns the bytes freed. */
+  async clearPackages(): Promise<number> {
+    const cleared = await api.clearPackageCache();
+    return cleared.freed_bytes ?? 0;
   }
 
   /** Shows the saved settings: html attributes, the editor, and the modal. */
