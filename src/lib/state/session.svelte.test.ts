@@ -21,6 +21,9 @@ const hoisted = vi.hoisted(() => ({
     setKeys: vi.fn(),
     chooseDraftsDir: vi.fn(),
     holdClose: vi.fn(),
+    saveNote: vi.fn(),
+    renderNote: vi.fn(),
+    noteChangedOnDisk: vi.fn(),
   },
   close: {
     handler: null as null | ((event: { preventDefault(): void }) => unknown),
@@ -42,6 +45,8 @@ vi.mock("@tauri-apps/api/window", () => ({
   }),
 }));
 
+import NoteStage from "../shell/NoteStage.svelte";
+import { render } from "../ui/testSupport.svelte";
 import { Session } from "./session.svelte";
 
 const api = hoisted.api;
@@ -827,4 +832,95 @@ describe("changing the drafts folder", () => {
     await expect(session.changeDraftsDir()).rejects.toThrow("DraftNameTaken");
     expect(session.settingsView.draftsDir).toBe("C:\\Data\\drafts");
   });
+});
+
+describe("closing the active tab", () => {
+  const note = (name: string, text: string) => ({
+    path: `C:\\Notes\\${name}`,
+    text,
+    fingerprint: { size: text.length, modified: 1 },
+    draft: false,
+    template: false,
+  });
+
+  /** Two note tabs with the real stage (tab strip and editor) mounted. */
+  async function twoTabs(saved: Settings) {
+    // CodeMirror measures text ranges, which jsdom does not lay out.
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+    api.restoreSession.mockResolvedValue({
+      files: [
+        note("sample.typ", "= Sample\n"),
+        note("second.typ", "= Second\n"),
+      ],
+      active: "C:\\Notes\\sample.typ",
+    });
+    api.saveNote.mockResolvedValue(null);
+    api.noteChangedOnDisk.mockResolvedValue(false);
+    api.renderNote.mockReturnValue(new Promise(() => undefined));
+    const session = await start(saved);
+    const stage = render(NoteStage, { session });
+    await settle();
+    return { session, stage };
+  }
+
+  function writesTo(path: string): string[] {
+    return api.saveNote.mock.calls
+      .filter(([target]) => target === path)
+      .map(([, text]) => text as string);
+  }
+
+  // covers: AC-22
+  it("keeps each tab's own text when you switch tabs", async () => {
+    const { session, stage } = await twoTabs(settings({ autosave: false }));
+    session.editor?.insertText("abc");
+    flushSync();
+    const typed = session.editor?.getText() ?? "";
+    const second = session.tabs.find(
+      (tab) => tab.key === "C:\\Notes\\second.typ",
+    );
+    await session.focusTab(second?.id ?? 0);
+    await settle();
+
+    expect(session.tabs.map((tab) => [tab.key, tab.text])).toEqual([
+      ["C:\\Notes\\sample.typ", typed],
+      ["C:\\Notes\\second.typ", "= Second\n"],
+    ]);
+    expect(session.editor?.getText()).toBe("= Second\n");
+    expect(writesTo("C:\\Notes\\second.typ")).not.toContain(typed);
+    expect(writesTo("C:\\Notes\\sample.typ")).not.toContain("= Second\n");
+    stage.unmount();
+  });
+
+  // covers: AC-22
+  it.each([true, false])(
+    "removes the tab and never writes its text into the neighbour (autosave %s)",
+    async (autosave) => {
+      const { session, stage } = await twoTabs(settings({ autosave }));
+      expect(session.active?.key).toBe("C:\\Notes\\sample.typ");
+      const closing = session.activeId;
+      session.editor?.insertText("abc");
+      flushSync();
+      const typed = session.editor?.getText() ?? "";
+      expect(typed).toContain("abc");
+
+      await session.closeTab(closing);
+      await settle();
+
+      expect(writesTo("C:\\Notes\\sample.typ")).toContain(typed);
+      expect(session.tabs.map((tab) => tab.key)).toEqual([
+        "C:\\Notes\\second.typ",
+      ]);
+      expect(stage.host.textContent).not.toContain("sample.typ");
+      expect(session.active?.key).toBe("C:\\Notes\\second.typ");
+      expect(session.editor?.getText()).toBe("= Second\n");
+
+      // A later flush (Ctrl+S, blur, autosave) saves the neighbour as it is.
+      await session.saveActive();
+      await settle();
+      expect(writesTo("C:\\Notes\\second.typ")).not.toContain(typed);
+      stage.unmount();
+    },
+  );
 });

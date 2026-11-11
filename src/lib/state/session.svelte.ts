@@ -224,6 +224,12 @@ export class Session {
   private readonly scheduleRender: () => void;
   private readonly scheduleSearch: () => void;
   editor: EditorHandle | undefined;
+  /**
+   * The tab whose document the live editor holds, or 0. A plain field, not
+   * $state: an effect teardown reads $state as it was before the flush, so
+   * only this field can tell the teardown the editor already moved on.
+   */
+  private editorTabId = 0;
   readonly attachEditor = (node: HTMLDivElement): (() => void) => {
     // Rebuild the editor when the active tab changes, and for no other reason.
     // Setup and teardown both read and write the tab list (they snapshot the
@@ -619,6 +625,7 @@ export class Session {
       this.editorOptions(),
     );
     this.editor = editor;
+    this.editorTabId = tabId;
     const saved = tabId ? this.editorStates.get(tabId) : undefined;
     const restored = Boolean(
       saved && storedEditorMatches(saved.doc.toString(), initial),
@@ -640,10 +647,17 @@ export class Session {
     this.focusEditor();
     void this.runRender();
     return () => {
-      if (this.activeId === tabId) this.snapshotActive();
+      // Svelte runs this teardown with the old activeId and tab list. When a
+      // switch or close already loaded another tab (or none) into the editor,
+      // a snapshot here would write this document into the stale list and
+      // bring a closed tab back. Those paths snapshot before they switch.
+      if (this.editorTabId === tabId && this.activeId === tabId) {
+        this.snapshotActive();
+      }
       if (this.editor === editor) {
         editor.destroy();
         this.editor = undefined;
+        this.editorTabId = 0;
       }
     };
   }
@@ -1552,10 +1566,7 @@ export class Session {
 
   private ticketFor(tab: TabModel | undefined): SaveTicket | null {
     if (!tab) return null;
-    const text =
-      tab.id === this.activeId
-        ? (this.editor?.getText() ?? tab.text)
-        : tab.text;
+    const text = this.editorTextOf(tab.id) ?? tab.text;
     return {
       id: tab.epoch,
       path: sessionToken(tab),
@@ -1608,10 +1619,7 @@ export class Session {
       if (!shouldApplySaveResult(openNow, ticket, serial, this.saveSerial)) {
         return;
       }
-      const textNow =
-        saved.id === this.activeId
-          ? (this.editor?.getText() ?? saved.text)
-          : saved.text;
+      const textNow = this.editorTextOf(saved.id) ?? saved.text;
       if (savedTextIsCurrent(openNow, ticket, textNow)) {
         this.patch(saved.id, {
           text: ticket.text,
@@ -1646,10 +1654,7 @@ export class Session {
         return;
       }
       if (isExternalChange(error)) {
-        const textNow =
-          failed.id === this.activeId
-            ? (this.editor?.getText() ?? failed.text)
-            : failed.text;
+        const textNow = this.editorTextOf(failed.id) ?? failed.text;
         const stillThatWrite = savedTextIsCurrent(openNow, ticket, textNow);
         this.patch(failed.id, {
           conflict: true,
@@ -1806,8 +1811,16 @@ export class Session {
   }
 
   private liveText(tab: TabModel): string {
-    if (tab.id === this.activeId && this.editor) return this.editor.getText();
-    return tab.text;
+    return this.editorTextOf(tab.id) ?? tab.text;
+  }
+
+  /**
+   * The editor text, only when the editor holds that tab's own document.
+   * A save or snapshot never takes text loaded for another tab.
+   */
+  private editorTextOf(id: number): string | undefined {
+    if (!id || id !== this.activeId || id !== this.editorTabId) return;
+    return this.editor?.getText();
   }
 
   private disposable(tab: TabModel): boolean {
@@ -1842,7 +1855,7 @@ export class Session {
 
   private snapshotActive(): void {
     const tab = this.active;
-    if (!tab || !this.editor) return;
+    if (!tab || !this.editor || this.editorTabId !== tab.id) return;
     const state = readEditorState(this.editor);
     const text = state.doc.toString();
     const changed = text !== tab.text;
@@ -1871,6 +1884,7 @@ export class Session {
       this.editorStates.delete(id);
       replaceEditorText(this.editor, tab.text, this.editorOptions());
     }
+    this.editorTabId = id;
     this.applyEditorChrome();
     this.rememberEditor(id);
   }
@@ -1962,6 +1976,9 @@ export class Session {
     this.leaveApproved.delete(id);
     this.tabs = this.tabs.filter((tab) => tab.id !== id);
     if (wasActive) {
+      // The closed note stays in the editor until a neighbour is loaded or the
+      // editor goes away. It must never be snapshotted or saved again.
+      this.editorTabId = 0;
       const neighbor = next >= 0 ? this.tabs[next] : undefined;
       this.activeId = neighbor?.id ?? 0;
       if (neighbor) {
@@ -2157,7 +2174,7 @@ export class Session {
         reloadArmed: false,
         saveFailed: false,
       });
-      const live = this.editor?.getText() ?? placed.text;
+      const live = this.editorTextOf(id) ?? placed.text;
       if (live !== placed.text && this.activeId === id) {
         this.patch(id, { text: live, dirty: true, savePhase: "unsaved" });
         this.applyEditorChrome();
