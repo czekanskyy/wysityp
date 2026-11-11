@@ -30,6 +30,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 22 | Search screen | Release 1 | planned |
 | 23 | Tabs, loose notes and welcome page | Release 1 | in-progress |
 | 24 | Settings modal and settings keys | Release 1 | done |
+| 25 | Fixed style shell | Release 1 | planned |
 | 13 | Smart suggestions for Typst and math | Release 2 | planned |
 | 14 | Visual geometry and diagrams | Release 3 | planned |
 | 15 | Markdown import | Release 4 | planned |
@@ -233,6 +234,11 @@ Replace the small appearance dialog with the large settings modal from the appro
 - [x] Verify it: `/check verify settings modal and settings keys`
 - [x] Test it: `/test settings modal and settings keys`
 
+### 25. Fixed style shell · needs a decision
+Restyle the shell you already have to the fixed style of the approved design (`design/prototype/HANDOFF.md`, sections 5 to 8 and step 2 of section 18): the sidebar, the top panel with tabs and the toolbar, the status bar, toasts, dialog chrome, and the start page. The toolbar gains its overflow menu, the compact and full layouts, and the plain wrap and insert actions that need no dialog. Settings gains the controls for `toolbar`, `status_bar`, and `preview_tabs`. The page view, the float style, palette modes, tags, and insert dialogs come in later slices.
+**Done when:** a student sees the sidebar, tabs, toolbar, status bar, toasts, dialogs, and start page drawn as the prototype draws them, in Polish and English, in light and dark, and at a narrow window. The toolbar folds into its more menu instead of wrapping, and the three new settings change the shell at once and stay after a restart. No control promises an action the app does not have.
+- [ ] Design it (spec): `/architect fixed style shell`
+
 ## Release 2: Faster typing
 
 ### 13. Smart suggestions for Typst and math · needs a decision
@@ -278,13 +284,13 @@ Kept on purpose, so the plan stays honest about what waits.
 - **Free drawing with a pen**: quick ink waits behind precise diagrams.
 - **Help with sentences beyond spelling**: grammar and style help in Polish and English waits behind spell checking.
 - **Files of any kind stored inside a note**: images belong in Release 1; general attachments wait.
-- **Full toolbar controls from the export**: styles, marks, lists, math, code, links, tables, images, and colours. They wait with the editor, math, and tables features, so the toolbar never offers a dead control.
+- **Toolbar controls that need a dialog**: the toolbar layout, its overflow menu, compact and full, and the plain wrap and insert actions moved to feature 25. The symbol picker, shapes, references, theorem blocks, and the table, image, and link dialogs still wait, so the toolbar never offers a dead control.
 - **Subject tags and preview paragraphs** on the start screen.
 - **Search replace, and search by folder name or file name**, drawn on the search screen.
 - **Symbol picker, table grid, and shapes**: they wait with math editing, tables, and visual geometry.
 - **Backups in settings**: packages, shortcut editing, privacy, and about moved to feature 24. Backups are not in the approved design and still wait.
 - **Delete to the Recycle Bin** (from spec 0010): delete is permanent today. The settings switch to skip the delete question waits until a deleted note can come back.
-- **Settings with no behaviour yet** (from spec 0010): `preview_tabs`, `spellcheck`, `toolbar`, `status_bar`, `ui_style`, and the autohide keys are stored and checked, but get no control until their feature ships. The AI assistant section is not built.
+- **Settings with no behaviour yet** (from spec 0010): `spellcheck`, `ui_style`, and the autohide keys are stored and checked, but get no control until their feature ships. `toolbar`, `status_bar`, and `preview_tabs` get their controls in feature 25. The AI assistant section is not built.
 - **Saved greeting name** (from spec 0005): one word the student can set. The shell already reads `display_name`. The editor waits, and it does not block the shell.
 
 ## Legend
