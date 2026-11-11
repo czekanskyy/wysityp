@@ -230,7 +230,7 @@ Replace the small appearance dialog with the large settings modal from the appro
   - [x] PDF defaults, Typst packages, and the files section (AC-28 to AC-36)
   - [x] Privacy and about, and the final copy check (AC-3, AC-37, AC-38, AC-40)
 - [ ] Verify it: `/check verify settings modal and settings keys`
-- [ ] Test it: `/test settings modal and settings keys`
+- [x] Test it: `/test settings modal and settings keys`
 
 ## Release 2: Faster typing
 
