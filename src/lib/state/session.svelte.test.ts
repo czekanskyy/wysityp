@@ -893,6 +893,30 @@ describe("closing the active tab", () => {
     stage.unmount();
   });
 
+  it("leaves a clean tab clean when you switch away from it", async () => {
+    const { session, stage } = await twoTabs(settings({ autosave: false }));
+    const first = session.tabs.find(
+      (tab) => tab.key === "C:\\Notes\\sample.typ",
+    );
+    const second = session.tabs.find(
+      (tab) => tab.key === "C:\\Notes\\second.typ",
+    );
+    await session.focusTab(second?.id ?? 0);
+    await settle();
+    await session.focusTab(first?.id ?? 0);
+    await settle();
+
+    for (const tab of session.tabs) {
+      expect([tab.key, tab.dirty, tab.savePhase]).toEqual([
+        tab.key,
+        false,
+        "saved",
+      ]);
+    }
+    expect(api.saveNote).not.toHaveBeenCalled();
+    stage.unmount();
+  });
+
   // covers: AC-22
   it.each([true, false])(
     "removes the tab and never writes its text into the neighbour (autosave %s)",
