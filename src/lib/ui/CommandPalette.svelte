@@ -10,7 +10,8 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import Kbd from "./Kbd.svelte";
-  import { rankByFuzzy } from "./fold";
+  import { registerLayer } from "../layers";
+  import { matchSegments, rankByFuzzy } from "./fold";
   import type { CommandItem } from "./types";
 
   type Props = {
@@ -105,6 +106,12 @@
     };
   });
 
+  // Esc closes the palette through the layer registry (layers.ts).
+  $effect(() => {
+    if (!open) return;
+    return registerLayer("palette", () => onOpenChange(false));
+  });
+
   $effect(() => {
     if (!open || filtered.length === 0) return;
     document
@@ -172,7 +179,11 @@
           {#if command.icon}
             <Icon id={command.icon} />
           {/if}
-          <span class="one-line" title={command.label}>{command.label}</span>
+          <span class="one-line" title={command.label}
+            >{#each matchSegments(command.label, query) as part, at (at)}{#if part.hit}<mark
+                  >{part.text}</mark
+                >{:else}{part.text}{/if}{/each}</span
+          >
           {#if command.shortcut?.length}
             <Kbd keys={command.shortcut} />
           {/if}

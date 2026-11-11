@@ -69,3 +69,41 @@ export function rankByFuzzy<T>(
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map((row) => row.item);
 }
+
+export type MatchSegment = { text: string; hit: boolean };
+
+/**
+ * Split a label into plain and matching parts for the palette's match mark.
+ * A substring match marks one run. Otherwise the query's letters are marked
+ * in order (the same subsequence rule as `fuzzyScore`), and neighbours merge.
+ * With no match, or when folding changes the length, the label stays whole.
+ */
+export function matchSegments(label: string, query: string): MatchSegment[] {
+  const plain = [{ text: label, hit: false }];
+  const needle = foldPolish(query.trim());
+  if (needle.length === 0 || label.length === 0) return plain;
+  const hay = foldPolish(label);
+  if (hay.length !== label.length) return plain;
+
+  const marked = new Array<boolean>(label.length).fill(false);
+  const at = hay.indexOf(needle);
+  if (at >= 0) {
+    for (let i = at; i < at + needle.length; i += 1) marked[i] = true;
+  } else {
+    let cursor = 0;
+    for (const character of needle) {
+      const found = hay.indexOf(character, cursor);
+      if (found < 0) return plain;
+      marked[found] = true;
+      cursor = found + 1;
+    }
+  }
+
+  const segments: MatchSegment[] = [];
+  for (let i = 0; i < label.length; i += 1) {
+    const last = segments[segments.length - 1];
+    if (last && last.hit === marked[i]) last.text += label[i];
+    else segments.push({ text: label[i], hit: marked[i] });
+  }
+  return segments;
+}

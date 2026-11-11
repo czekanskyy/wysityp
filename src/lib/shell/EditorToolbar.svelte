@@ -2,6 +2,7 @@
   import { m } from "../../paraglide/messages.js";
   import IconButton from "../ui/IconButton.svelte";
   import Menu from "../ui/Menu.svelte";
+  import Popover from "../ui/Popover.svelte";
   import SegmentedControl from "../ui/SegmentedControl.svelte";
   import type { IconId } from "../ui/icons";
   import type { MenuEntry, SegmentOptions } from "../ui/types";
@@ -154,27 +155,6 @@
     }
     focusEditor();
   }
-
-  $effect(() => {
-    if (!tableOpen) return;
-    const onPointer = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (tableWrap?.contains(target)) return;
-      tableOpen = false;
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      tableOpen = false;
-      focusEditor();
-    };
-    document.addEventListener("pointerdown", onPointer, true);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer, true);
-      document.removeEventListener("keydown", onKey);
-    };
-  });
 </script>
 
 {#snippet soonButton(icon: IconId, label: string)}
@@ -265,7 +245,16 @@
         onclick={() => (tableOpen = !tableOpen)}
       />
       {#if tableOpen}
-        <div class="table-pop" role="group" aria-label={copy.tablePicker}>
+        <Popover
+          label={copy.tablePicker}
+          anchor={tableWrap}
+          returnFocus={false}
+          cls="table-pop"
+          onClose={(restore) => {
+            tableOpen = false;
+            if (restore) focusEditor();
+          }}
+        >
           <div class="table-grid">
             {#each tableCells as row (row)}
               {#each tableCells as col (col)}
@@ -283,8 +272,8 @@
               {/each}
             {/each}
           </div>
-          <p>{tableRows}×{tableCols}</p>
-        </div>
+          <p class="table-size">{tableRows}×{tableCols}</p>
+        </Popover>
       {/if}
     </div>
     <IconButton

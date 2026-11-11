@@ -105,30 +105,5 @@
         </div>
       </form>
     {/if}
-
-    {#if session.pendingDelete}
-      <section
-        class="confirm"
-        aria-labelledby="confirm-title"
-        {@attach focusOnMount}
-      >
-        <p id="confirm-title">{session.labels.confirmDelete}</p>
-        <p class="path-line">{session.pendingDelete}</p>
-        <div class="row-actions">
-          <Button
-            variant="danger"
-            size="sm"
-            label={session.labels.delete}
-            onclick={() => void session.confirmDelete()}
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            label={session.labels.cancel}
-            onclick={() => session.closeDelete()}
-          />
-        </div>
-      </section>
-    {/if}
   </div>
 {/if}

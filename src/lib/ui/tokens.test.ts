@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { commandMatches, foldPolish } from "./fold";
+import { commandMatches, foldPolish, matchSegments } from "./fold";
 import { icons } from "./icons";
 
 const tokens = readFileSync(
@@ -136,5 +136,28 @@ describe("command matching", () => {
     expect(commandMatches("Zbiór", "zbior")).toBe(true);
     expect(commandMatches("Notatka", "  ")).toBe(true);
     expect(commandMatches("Notatka", "xyz")).toBe(false);
+  });
+});
+
+describe("match segments", () => {
+  it("marks a substring, then a subsequence, and keeps the label whole otherwise", () => {
+    expect(matchSegments("Nowa notatka", "nota")).toEqual([
+      { text: "Nowa ", hit: false },
+      { text: "nota", hit: true },
+      { text: "tka", hit: false },
+    ]);
+    expect(matchSegments("Zbiór", "zbior")).toEqual([
+      { text: "Zbiór", hit: true },
+    ]);
+    expect(matchSegments("Nowa", "nw")).toEqual([
+      { text: "N", hit: true },
+      { text: "o", hit: false },
+      { text: "w", hit: true },
+      { text: "a", hit: false },
+    ]);
+    expect(matchSegments("Nowa", "xyz")).toEqual([
+      { text: "Nowa", hit: false },
+    ]);
+    expect(matchSegments("Nowa", " ")).toEqual([{ text: "Nowa", hit: false }]);
   });
 });

@@ -21,6 +21,7 @@ export { commandMatches, foldPolish } from "./fold";
 export type {
   CommandItem,
   MenuEntry,
+  MenuHeader,
   MenuItem,
   NotePageColor,
   SegmentOption,

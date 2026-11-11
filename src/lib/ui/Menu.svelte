@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { registerLayer } from "../layers";
   import Icon from "./Icon.svelte";
   import Kbd from "./Kbd.svelte";
-  import type { MenuEntry, MenuItem } from "./types";
+  import type { MenuEntry, MenuHeader, MenuItem } from "./types";
 
   let {
     label,
@@ -28,8 +29,21 @@
   let menuEl = $state<HTMLDivElement | null>(null);
 
   function isItem(entry: MenuEntry): entry is MenuItem {
-    return entry.separator !== true;
+    return entry.separator !== true && entry.header === undefined;
   }
+
+  function isHeader(entry: MenuEntry): entry is MenuHeader {
+    return entry.separator !== true && entry.header !== undefined;
+  }
+
+  // One icon column for the whole menu, so labels line up. A menu with no
+  // icons and no checks keeps its labels flush left.
+  const iconColumn = $derived(
+    entries.some((entry) => isItem(entry) && entry.icon !== undefined),
+  );
+  const checkColumn = $derived(
+    entries.some((entry) => isItem(entry) && entry.check !== undefined),
+  );
 
   function canOpen(): boolean {
     return entries.some((entry) => isItem(entry) && !entry.disabled);
@@ -104,7 +118,8 @@
       next?.focus();
       return;
     }
-    if (event.key === "Escape" || event.key === "Tab") {
+    // Esc closes through the layer registry (spec 0011, AC-41).
+    if (event.key === "Tab") {
       event.preventDefault();
       close(true);
     }
@@ -132,8 +147,10 @@
     const onResize = () => place();
     document.addEventListener("pointerdown", onPointer, true);
     window.addEventListener("resize", onResize);
+    const unregister = registerLayer("menu", () => close(true));
     return () => {
       alive = false;
+      unregister();
       document.removeEventListener("pointerdown", onPointer, true);
       window.removeEventListener("resize", onResize);
     };
@@ -170,20 +187,34 @@
             type="button"
             class="menu-item"
             class:danger={entry.danger}
-            role="menuitem"
+            role={entry.check === undefined ? "menuitem" : "menuitemcheckbox"}
+            aria-checked={entry.check === undefined
+              ? undefined
+              : entry.check
+                ? "true"
+                : "false"}
             title={entry.label}
             disabled={entry.disabled}
             aria-disabled={entry.disabled ? "true" : undefined}
             onclick={() => run(entry)}
           >
-            {#if entry.icon}
-              <Icon id={entry.icon} size="sm" />
+            {#if checkColumn}
+              <span class="menu-check" aria-hidden="true">
+                {#if entry.check}<Icon id="check" size="sm" />{/if}
+              </span>
+            {/if}
+            {#if iconColumn}
+              <span class="menu-ic" aria-hidden="true">
+                {#if entry.icon}<Icon id={entry.icon} size="sm" />{/if}
+              </span>
             {/if}
             <span class="one-line">{entry.label}</span>
             {#if entry.shortcut?.length}
               <Kbd keys={entry.shortcut} />
             {/if}
           </button>
+        {:else if isHeader(entry)}
+          <div class="menu-head" role="presentation">{entry.header}</div>
         {:else}
           <div class="menu-sep" role="separator"></div>
         {/if}

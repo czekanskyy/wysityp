@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import SettingsModal from "./lib/ui/SettingsModal.svelte";
   import CommandPalette from "./lib/ui/CommandPalette.svelte";
+  import ConfirmDialog from "./lib/ui/ConfirmDialog.svelte";
   import Icon from "./lib/ui/Icon.svelte";
   import Sidebar from "./lib/ui/Sidebar.svelte";
   import NavFollow from "./lib/shell/NavFollow.svelte";
@@ -116,6 +117,16 @@
   </div>
 
   <NewNoteDialog {session} />
+  <ConfirmDialog
+    open={session.pendingDelete !== ""}
+    danger
+    title={session.deleteTitle}
+    text={session.labels.confirmDelete}
+    okLabel={session.labels.delete}
+    cancelLabel={session.labels.cancel}
+    onconfirm={() => void session.confirmDelete()}
+    oncancel={() => session.closeDelete()}
+  />
   {#if session.palette !== "closed"}
     {#key session.palette}
       <CommandPalette
@@ -145,7 +156,7 @@
     label={session.actionCopy.sheet.label}
     placeholder={session.actionCopy.sheet.placeholder}
     emptyText={session.actionCopy.sheet.empty}
-    closeLabel={session.actionCopy.sheet.close}
+    closeLabel={session.labels.dialogClose}
     open={session.shortcutsOpen}
     onOpenChange={(open) => {
       if (!open) session.closeShortcuts();

@@ -29,6 +29,7 @@
     stepValue,
   } from "../editorSettings";
   import type { AppLocale } from "../locale";
+  import { registerLayer } from "../layers";
   import { AUTOSAVE_DELAYS, type NoteView } from "../noteSafety";
   import { hintParts, type SettingsCopy } from "../settingsLabels";
   import Icon from "./Icon.svelte";
@@ -326,8 +327,9 @@
     mainEl?.scrollTo({ top: 0 });
   }
 
-  function onCancel(event: Event) {
-    event.preventDefault();
+  // One Esc step: the inner states first, then the modal itself. The layer
+  // registry (layers.ts) calls it, and so does the native cancel event.
+  function escape() {
     // Esc while a shortcut is being recorded only stops the recording.
     if (recording) return;
     // Esc while the cache question is open only answers it with no.
@@ -342,6 +344,16 @@
     }
     onClose();
   }
+
+  function onCancel(event: Event) {
+    event.preventDefault();
+    escape();
+  }
+
+  $effect(() => {
+    if (!open) return;
+    return registerLayer("settings", escape);
+  });
 
   // A press that starts in the box (a drag out to the scrim) or that ends a
   // shortcut recording must not close the modal with the click after it.

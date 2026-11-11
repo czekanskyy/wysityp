@@ -243,7 +243,6 @@ input:focus-visible {
 .entry-form,
 .search-form,
 .rename-form,
-.confirm,
 .recent-block,
 .template-block {
   display: grid;
@@ -355,13 +354,6 @@ input:focus-visible {
 
 .nested-empty {
   margin: 0.35rem 0 0.2rem;
-}
-
-.confirm {
-  padding: 0.7rem;
-  border: 1px solid var(--danger);
-  border-radius: 8px;
-  background: var(--danger-bg);
 }
 
 button.danger {
@@ -678,18 +670,9 @@ button.danger {
   position: relative;
 }
 
-.table-pop {
-  position: absolute;
-  z-index: var(--z-menu);
-  top: calc(100% + 4px);
-  left: 0;
-  display: grid;
+.pop.table-pop {
   gap: var(--space-1);
   padding: var(--space-2);
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
 }
 
 .table-grid {
@@ -712,7 +695,7 @@ button.table-cell.on {
   border-color: var(--color-accent);
 }
 
-.table-pop p {
+.table-pop .table-size {
   margin: 0;
   font-size: 12px;
   color: var(--color-text-muted);
@@ -914,43 +897,6 @@ button.table-cell.on {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--color-bg) 40%, transparent);
-}
-
-.modal-dismiss {
-  position: absolute;
-  inset: 0;
-  border: 0;
-  background: transparent;
-  padding: 0;
-}
-
-.new-note-dialog {
-  position: relative;
-  z-index: 1;
-  width: min(26rem, calc(100vw - 2rem));
-  max-height: min(32rem, calc(100vh - 2rem));
-  overflow: auto;
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--color-surface);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-}
-
-.new-note-dialog h2 {
-  margin: 0;
-  font-size: 1rem;
 }
 
 .new-choice {

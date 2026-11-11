@@ -429,6 +429,7 @@ export class Session {
       rowMenu: m.row_menu(),
       settingsLabel: m.settings_label(),
       toastClose: m.toast_close(),
+      dialogClose: m.dlg_close(),
     };
   }
 
@@ -531,9 +532,15 @@ export class Session {
     return (
       (this.rootName !== "" && (this.searchPending || this.searchTouched)) ||
       this.namingFolder ||
-      this.renamingPath !== "" ||
-      this.pendingDelete !== ""
+      this.renamingPath !== ""
     );
+  }
+
+  /** The title of the delete confirm dialog: the name of the row being deleted. */
+  get deleteTitle(): string {
+    void this.locale;
+    const name = this.pendingDelete.split(/[\\/]/).filter(Boolean).pop() ?? "";
+    return m.confirm_delete_title({ name });
   }
 
   /** Show a toast and return its id. A repeat of a visible toast restarts it. */
@@ -1313,10 +1320,8 @@ export class Session {
 
   onWindowKey(event: KeyboardEvent): void {
     if (this.newNoteOpen) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        this.closeNewNote();
-      } else if (event.key === "Enter") {
+      // Esc closes the dialog through the layer registry (layers.ts).
+      if (event.key === "Enter") {
         event.preventDefault();
         void this.confirmNewNote();
       } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -1348,11 +1353,6 @@ export class Session {
       event.preventDefault();
       event.stopPropagation();
       this.perform(action);
-      return;
-    }
-    if (event.key === "Escape" && this.pendingDelete) {
-      event.preventDefault();
-      this.closeDelete();
     }
   }
 

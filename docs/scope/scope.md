@@ -238,9 +238,10 @@ Replace the small appearance dialog with the large settings modal from the appro
 Restyle the shell you already have to the fixed style of the approved design (`design/prototype/HANDOFF.md`, sections 5 to 8 and step 2 of section 18): the sidebar, the top panel with tabs and the toolbar, the status bar, toasts, dialog chrome, and the start page. The toolbar gains its overflow menu, the compact and full layouts, and the plain wrap and insert actions that need no dialog. Settings gains the controls for `toolbar`, `status_bar`, and `preview_tabs`. The page view, the float style, palette modes, tags, and insert dialogs come in later slices.
 **Done when:** a student sees the sidebar, tabs, toolbar, status bar, toasts, dialogs, and start page drawn as the prototype draws them, in Polish and English, in light and dark, and at a narrow window. The toolbar folds into its more menu instead of wrapping, and the three new settings change the shell at once and stay after a restart. No control promises an action the app does not have.
 **Spec:** [0011. Fixed style shell](../specs/0011-fixed-style-shell/index.md) (four owner decisions open: recent folders, greeting, language in the sidebar, duplicate and Show in Explorer)
+**Code:** `src/lib/toasts.ts`, `src/lib/layers.ts`, `src/lib/ui/Toasts.svelte`, `src/lib/ui/Dialog.svelte`, `src/lib/ui/ConfirmDialog.svelte`, `src/lib/ui/Popover.svelte`, `src/lib/ui/Menu.svelte`, `src/styles/shell.css`
 - [x] Design it (spec): `/architect fixed style shell`
 - [ ] Build it: `/develop fixed style shell`
-  - [ ] Toasts, then dialog, menu, and popover chrome (spec milestones 1 and 2: AC-31 to AC-33, part of AC-41)
+  - [x] Toasts, then dialog, menu, and popover chrome (spec milestones 1 and 2: AC-31 to AC-33, part of AC-41)
   - [ ] Frame and sidebar look, then tree editing with `list_drafts` and `close_workspace` (milestones 3 and 4: AC-1 to AC-4, AC-6 to AC-13, AC-40)
   - [ ] Tabs, top bar, banners, and preview tabs (milestone 5: AC-14 to AC-21)
   - [ ] Toolbar with overflow, compact and full, the new actions and chords (milestone 6: AC-22 to AC-28, AC-42)

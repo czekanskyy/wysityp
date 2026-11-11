@@ -2,19 +2,29 @@ import type { IconId } from "./icons";
 
 export type MenuItem = {
   separator?: false;
+  header?: undefined;
   label: string;
   onclick: () => void;
   icon?: IconId;
   shortcut?: readonly string[];
   danger?: boolean;
   disabled?: boolean;
+  /** Draws a check column. True shows the check, false leaves it empty. */
+  check?: boolean;
 };
 
 export type MenuSeparator = {
   separator: true;
+  header?: undefined;
 };
 
-export type MenuEntry = MenuItem | MenuSeparator;
+/** A small uppercase line that names the group of items under it. */
+export type MenuHeader = {
+  separator?: false;
+  header: string;
+};
+
+export type MenuEntry = MenuItem | MenuSeparator | MenuHeader;
 
 export type SegmentOption = {
   value: string;

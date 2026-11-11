@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
-  import IconButton from "../ui/IconButton.svelte";
   import Kbd from "../ui/Kbd.svelte";
   import { rankByFuzzy } from "../ui/fold";
 
@@ -33,9 +33,6 @@
   }: Props = $props();
 
   let query = $state("");
-  let wasOpen = false;
-  let dialogEl = $state<HTMLDialogElement | null>(null);
-  let inputEl = $state<HTMLInputElement | null>(null);
 
   const filtered = $derived(
     rankByFuzzy(rows, query, (row) =>
@@ -49,54 +46,31 @@
     return index === 0 || filtered[index - 1]?.group !== group;
   }
 
-  function onCancel(event: Event) {
-    event.preventDefault();
-    onOpenChange(false);
-  }
-
+  // Every opening starts with an empty filter.
   $effect(() => {
-    const dialog = dialogEl;
-    if (!dialog) return;
-    if (open && !wasOpen) {
-      query = "";
-      dialog.showModal();
-      queueMicrotask(() => inputEl?.focus());
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-    wasOpen = open;
-    return () => {
-      if (dialog.open) dialog.close();
-    };
+    if (open) query = "";
   });
 </script>
 
-<dialog
-  class="palette sheet"
-  aria-label={label}
-  bind:this={dialogEl}
-  oncancel={onCancel}
-  onclick={(event) => {
-    if (event.target === dialogEl) onOpenChange(false);
-  }}
+<Dialog
+  {open}
+  {onOpenChange}
+  title={label}
+  icon="keyboard"
+  {closeLabel}
+  cls="sheet"
 >
   <div class="palette-query">
-    <Icon id="settings" />
+    <Icon id="search" />
     <label class="visually-hidden" for="shortcut-query">{label}</label>
     <input
       id="shortcut-query"
       class="palette-input"
       type="text"
       autocomplete="off"
+      data-autofocus
       {placeholder}
-      bind:this={inputEl}
       bind:value={query}
-    />
-    <IconButton
-      label={closeLabel}
-      icon="close"
-      size="sm"
-      onclick={() => onOpenChange(false)}
     />
   </div>
   {#if filtered.length === 0}
@@ -119,4 +93,4 @@
       {/each}
     </div>
   {/if}
-</dialog>
+</Dialog>

@@ -96,7 +96,7 @@ html[data-ui-size="l"] {
 .status-bar,
 .toasts,
 dialog.palette,
-.new-note-dialog,
+dialog.dlg,
 .settings {
   zoom: var(--ui-zoom);
 }
