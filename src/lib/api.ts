@@ -151,6 +151,9 @@ export const api = {
   async restoreSession() {
     return unwrap(await commands.restoreSession());
   },
+  async restoreDrafts() {
+    return unwrap(await commands.restoreDrafts());
+  },
   async saveSession(tabs: string[], active: string) {
     return unwrap(await commands.saveSession(tabs, active));
   },

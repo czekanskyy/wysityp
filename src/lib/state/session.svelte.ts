@@ -92,6 +92,7 @@ import {
   draftIsDisposable,
   fileName,
   findTabByKey,
+  isBlankDraft,
   keyWasRemoved,
   moveItem,
   neighborIndex,
@@ -1392,9 +1393,21 @@ export class Session {
     await this.refreshTemplates();
     await this.refreshRecents();
     if (this.tabs.length > 0) return;
-    // With `restore_tabs` off the app starts on the welcome page. The stored
-    // session stays on disk, so turning it back on restores it next time.
-    if (!this.restoreTabs) return;
+    // With `restore_tabs` off the stored session is not read and stays on
+    // disk, so turning it back on restores it next time. Drafts that hold
+    // text still open, because no other place in the app lists them.
+    if (!this.restoreTabs) {
+      try {
+        const restored = await api.restoreDrafts();
+        const files = restored.files.filter(
+          (file) => file.draft && !isBlankDraft(file.text),
+        );
+        if (files.length > 0) this.installRestored({ ...restored, files });
+      } catch {
+        // Unreadable drafts leave the welcome page as it is.
+      }
+      return;
+    }
     try {
       this.installRestored(await api.restoreSession());
     } catch {

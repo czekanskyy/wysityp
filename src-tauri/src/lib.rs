@@ -100,6 +100,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::discard_draft,
         commands::list_global_recents,
         commands::restore_session,
+        commands::restore_drafts,
         commands::save_session,
         commands::release_workspace_paths,
         commands::adopt_open_paths,

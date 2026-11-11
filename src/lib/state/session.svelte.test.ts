@@ -11,6 +11,7 @@ const hoisted = vi.hoisted(() => ({
     listTemplates: vi.fn(),
     listGlobalRecents: vi.fn(),
     restoreSession: vi.fn(),
+    restoreDrafts: vi.fn(),
     saveSession: vi.fn(),
     setTheme: vi.fn(),
     setLocale: vi.fn(),
@@ -172,6 +173,7 @@ beforeEach(() => {
   });
   api.listGlobalRecents.mockResolvedValue([]);
   api.restoreSession.mockResolvedValue({ files: [], active: "" });
+  api.restoreDrafts.mockResolvedValue({ files: [], active: "" });
   api.saveSession.mockResolvedValue(null);
   api.holdClose.mockResolvedValue(undefined);
   hoisted.close.handler = null;
@@ -217,6 +219,30 @@ describe("restore_tabs", () => {
     // Templates and recents still load for the welcome page.
     expect(api.listTemplates).toHaveBeenCalled();
     expect(api.listGlobalRecents).toHaveBeenCalled();
+  });
+
+  it("still opens drafts that hold text when it is off, and skips blank ones", async () => {
+    const draft = (name: string, text: string) => ({
+      path: `C:\\Data\\drafts\\${name}`,
+      text,
+      fingerprint: { size: text.length, modified: 1 },
+      draft: true,
+      template: false,
+    });
+    api.restoreDrafts.mockResolvedValue({
+      files: [
+        draft("a.typ", "= Tytuł\n"),
+        draft("b.typ", "= Wykład 3\nTreść"),
+        draft("c.typ", "  \n"),
+      ],
+      active: "C:\\Data\\drafts\\a.typ",
+    });
+    const session = await start(settings({ restore_tabs: false }));
+    expect(api.restoreSession).not.toHaveBeenCalled();
+    expect(session.tabs.map((tab) => tab.key)).toEqual([
+      "C:\\Data\\drafts\\b.typ",
+    ]);
+    expect(session.active?.key).toBe("C:\\Data\\drafts\\b.typ");
   });
 
   // covers: AC-15

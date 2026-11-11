@@ -83,6 +83,12 @@ export const commands = {
 	 *  A missing file is skipped.
 	 */
 	restoreSession: () => typedError<SessionRestore, string>(__TAURI_INVOKE("restore_session")),
+	/**
+	 *  The draft files in the drafts folder, without reading the stored
+	 *  session. With `restore_tabs` off the page opens the drafts that hold
+	 *  text, because no other place in the app lists them.
+	 */
+	restoreDrafts: () => typedError<SessionRestore, string>(__TAURI_INVOKE("restore_drafts")),
 	/**  Store canonical paths for tabs the gate already allows. Anything else is dropped. */
 	saveSession: (tabs: string[], active: string) => typedError<null, string>(__TAURI_INVOKE("save_session", { tabs, active })),
 	/**  Turn workspace-relative tab keys into absolute paths before the folder changes. */

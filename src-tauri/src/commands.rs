@@ -702,24 +702,49 @@ pub fn restore_session(state: State<'_, AppState>) -> Result<SessionRestore, Str
         }
         push_restored_note(&state, &tab, &mut files, &mut seen);
     }
-    for draft in access::list_draft_files(&drafts) {
-        let Ok(key) = files::canonical_key(&draft) else {
-            continue;
-        };
-        if seen.contains(&key.to_lowercase()) {
-            continue;
-        }
-        if access_gate(&state)?.allow_file(&draft).is_err() {
-            continue;
-        }
-        push_restored_note(&state, &key, &mut files, &mut seen);
-    }
+    push_restored_drafts(&state, &drafts, &mut files, &mut seen)?;
     let active = files
         .iter()
         .map(file_identity)
         .find(|id| id.eq_ignore_ascii_case(&active))
         .or_else(|| files.first().map(file_identity))
         .unwrap_or_default();
+    Ok(SessionRestore { files, active })
+}
+
+/// Every draft file in the drafts folder that is not in `seen` yet.
+fn push_restored_drafts(
+    state: &AppState,
+    drafts: &Path,
+    files: &mut Vec<access::SessionFile>,
+    seen: &mut std::collections::HashSet<String>,
+) -> Result<(), String> {
+    for draft in access::list_draft_files(drafts) {
+        let Ok(key) = files::canonical_key(&draft) else {
+            continue;
+        };
+        if seen.contains(&key.to_lowercase()) {
+            continue;
+        }
+        if access_gate(state)?.allow_file(&draft).is_err() {
+            continue;
+        }
+        push_restored_note(state, &key, files, seen);
+    }
+    Ok(())
+}
+
+/// The draft files in the drafts folder, without reading the stored
+/// session. With `restore_tabs` off the page opens the drafts that hold
+/// text, because no other place in the app lists them.
+#[tauri::command]
+#[specta::specta]
+pub fn restore_drafts(state: State<'_, AppState>) -> Result<SessionRestore, String> {
+    let drafts = access_gate(&state)?.drafts_dir().to_path_buf();
+    let mut files = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    push_restored_drafts(&state, &drafts, &mut files, &mut seen)?;
+    let active = files.first().map(file_identity).unwrap_or_default();
     Ok(SessionRestore { files, active })
 }
 
