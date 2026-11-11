@@ -309,6 +309,33 @@ describe("recording a shortcut", () => {
     expect(props.onKeys).not.toHaveBeenCalled();
   });
 
+  // covers: AC-4, AC-23
+  it("Tab and Shift+Tab end the recording and are not swallowed", async () => {
+    for (const shiftKey of [false, true]) {
+      const props = await show();
+      recorder("save").click();
+      await settle();
+      const reached = vi.fn();
+      document.addEventListener("keydown", reached);
+      // Sent from the page, so the window's capture listener sees it first.
+      const tab = key(document.body, "Tab", { code: "Tab", shiftKey });
+      document.removeEventListener("keydown", reached);
+      expect(tab.defaultPrevented, `shift ${shiftKey}`).toBe(false);
+      expect(reached).toHaveBeenCalledTimes(1);
+      await settle();
+      expect(document.querySelector(".kbd.rec")).toBeNull();
+      expect(document.querySelector('[role="alert"]')).toBeNull();
+      expect(props.onRecording).toHaveBeenLastCalledWith(false);
+      expect(props.onKeys).not.toHaveBeenCalled();
+      // Later keys are not recorded any more.
+      press("KeyJ", { key: "j", ctrlKey: true, altKey: true });
+      expect(props.onKeys).not.toHaveBeenCalled();
+      mounted?.unmount();
+      mounted = null;
+      document.body.innerHTML = "";
+    }
+  });
+
   // covers: AC-23
   it("records one action at a time", async () => {
     await show();

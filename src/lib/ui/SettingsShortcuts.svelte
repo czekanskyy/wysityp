@@ -112,6 +112,11 @@
     onRecording(true);
 
     const onKey = (event: KeyboardEvent) => {
+      // Tab and Shift+Tab end the recording and move focus as usual.
+      if (event.key === "Tab" && !event.ctrlKey && !event.altKey) {
+        stop();
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       if (MODIFIER_KEYS.has(event.key)) return;

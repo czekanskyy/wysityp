@@ -336,9 +336,19 @@
     onClose();
   }
 
+  // A press that starts in the box (a drag out to the scrim) or that ends a
+  // shortcut recording must not close the modal with the click after it.
+  let keepOpenOnClick = false;
+
+  function onDialogDown(event: MouseEvent) {
+    keepOpenOnClick = event.target !== dialogEl || recording;
+  }
+
   function onDialogClick(event: MouseEvent) {
+    const keep = keepOpenOnClick;
+    keepOpenOnClick = false;
     // Only the scrim around the box reports the dialog itself as target.
-    if (event.target === dialogEl) onClose();
+    if (event.target === dialogEl && !keep) onClose();
   }
 
   function focusCurrent() {
@@ -392,6 +402,7 @@
   aria-label={copy.title}
   bind:this={dialogEl}
   oncancel={onCancel}
+  onmousedown={onDialogDown}
   onclick={onDialogClick}
 >
   <div class="settings">

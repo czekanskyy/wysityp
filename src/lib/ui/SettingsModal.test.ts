@@ -217,6 +217,20 @@ describe("opening and closing the modal", () => {
   });
 
   // covers: AC-1
+  it("stays open when a press starts in the box and the click lands on the scrim", async () => {
+    const { props, dialog } = await openModal();
+    document
+      .querySelector(".st-main")
+      ?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    dialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(props.onClose).not.toHaveBeenCalled();
+    // A real press and click on the scrim still closes it.
+    dialog.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    dialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // covers: AC-1
   it("closes on Esc and stops the browser from closing it by itself", async () => {
     const { props, dialog } = await openModal();
     const cancel = new Event("cancel", { cancelable: true });
@@ -269,6 +283,37 @@ describe("Esc layering", () => {
     // The next Esc, with nothing recording, closes the modal.
     dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
     expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // covers: AC-1, AC-23
+  it("a click on the scrim that ends a recording keeps the modal open", async () => {
+    const { props, dialog } = await openModal();
+    await goTo("Skróty klawiszowe");
+    document.querySelector<HTMLButtonElement>("[data-recorder]")?.click();
+    await settle();
+    dialog.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    dialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await settle();
+    expect(props.onRecording).toHaveBeenLastCalledWith(false);
+    expect(document.querySelector(".kbd.rec")).toBeNull();
+    expect(props.onClose).not.toHaveBeenCalled();
+    // With nothing recording, the next click on the scrim closes it.
+    dialog.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    dialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // covers: AC-1, AC-4
+  it("Tab in the recorder stops the recording and keeps the modal open", async () => {
+    const { props } = await openModal();
+    await goTo("Skróty klawiszowe");
+    document.querySelector<HTMLButtonElement>("[data-recorder]")?.click();
+    const tab = key(window, "Tab");
+    expect(tab.defaultPrevented).toBe(false);
+    await settle();
+    expect(props.onRecording).toHaveBeenLastCalledWith(false);
+    expect(props.onKeys).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
   });
 
   // covers: AC-32
