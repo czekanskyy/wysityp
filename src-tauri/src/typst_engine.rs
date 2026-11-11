@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use typst::{LibraryExt, World};
 use typst_kit::datetime::Time;
-use typst_kit::downloader::SystemDownloader;
 use typst_kit::files::{FileLoader, FileStore, FsRoot, SystemFiles};
 use typst_kit::fonts::FontStore;
 use typst_kit::packages::SystemPackages;
@@ -19,6 +19,7 @@ use typst_syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst_utils::LazyHash;
 
 use crate::error::{AppError, AppResult};
+use crate::packages::PackageSource;
 use crate::settings::PdfDefaults;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -138,7 +139,13 @@ struct NoteWorld {
 }
 
 impl NoteWorld {
-    fn new(fonts: Arc<FontStore>, root: &Path, note_path: &str, source: &str) -> AppResult<Self> {
+    fn new(
+        fonts: Arc<FontStore>,
+        packages: SystemPackages,
+        root: &Path,
+        note_path: &str,
+        source: &str,
+    ) -> AppResult<Self> {
         // An empty path is the editor buffer while a template is open.
         // It is not a file in the notes folder. Includes still resolve there.
         let virtual_name = if note_path.is_empty() {
@@ -152,7 +159,6 @@ impl NoteWorld {
         let pdf_vpath = VirtualPath::new(PDF_MAIN_PATH)
             .map_err(|err| AppError::Message(format!("bad main path: {err}")))?;
         let pdf_main_id = FileId::new(RootedPath::new(VirtualRoot::Project, pdf_vpath));
-        let packages = SystemPackages::new(SystemDownloader::new("WYSITyp"));
         let system = SystemFiles::new(FsRoot::new(root.to_path_buf()), packages);
         Ok(Self {
             library: LazyHash::new(Library::builder().build()),
@@ -252,14 +258,21 @@ fn map_diagnostic(world: &NoteWorld, diagnostic: &SourceDiagnostic) -> RenderDia
 /// open note, so work from one compile can help the next one.
 pub struct Engine {
     fonts: Arc<FontStore>,
+    packages: PackageSource,
     world: Mutex<Option<NoteWorld>>,
     gate: Mutex<()>,
 }
 
 impl Engine {
     pub fn new() -> Self {
+        Self::with_packages(PackageSource::new(Arc::new(AtomicBool::new(true))))
+    }
+
+    /// An engine whose package downloads follow `packages`' online flag.
+    pub fn with_packages(packages: PackageSource) -> Self {
         Self {
             fonts: Arc::new(build_fonts()),
+            packages,
             world: Mutex::new(None),
             gate: Mutex::new(()),
         }
@@ -284,7 +297,13 @@ impl Engine {
                 Some(existing) if existing.root == root && existing.note_path == note_path => {
                     existing
                 }
-                _ => NoteWorld::new(self.fonts.clone(), root, note_path, source)?,
+                _ => NoteWorld::new(
+                    self.fonts.clone(),
+                    self.packages.build(),
+                    root,
+                    note_path,
+                    source,
+                )?,
             }
         };
         world.update(source);
@@ -354,7 +373,13 @@ impl Engine {
                 Some(existing) if existing.root == root && existing.note_path == note_path => {
                     existing
                 }
-                _ => NoteWorld::new(self.fonts.clone(), root, note_path, source)?,
+                _ => NoteWorld::new(
+                    self.fonts.clone(),
+                    self.packages.build(),
+                    root,
+                    note_path,
+                    source,
+                )?,
             }
         };
 
@@ -380,7 +405,7 @@ impl Engine {
     ) -> Result<TinyRender, String> {
         let _gate = self.gate.lock().unwrap_or_else(|err| err.into_inner());
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            compile_tiny(&self.fonts, root, note_path, source)
+            compile_tiny(&self.fonts, self.packages.build(), root, note_path, source)
         })) {
             Ok(result) => result,
             Err(_) => Err("Typst panicked while compiling a formula".to_string()),
@@ -403,12 +428,13 @@ fn pt_to_px(pt: f64) -> f64 {
 
 fn compile_tiny(
     fonts: &Arc<FontStore>,
+    packages: SystemPackages,
     root: &Path,
     note_path: &str,
     source: &str,
 ) -> Result<TinyRender, String> {
-    let world =
-        NoteWorld::new(fonts.clone(), root, note_path, source).map_err(|err| err.to_string())?;
+    let world = NoteWorld::new(fonts.clone(), packages, root, note_path, source)
+        .map_err(|err| err.to_string())?;
     let warned = typst::compile::<PagedDocument>(&world as &dyn World);
     let document = match warned.output {
         Ok(document) => document,
@@ -1106,6 +1132,73 @@ mod tests {
         assert!(
             std::fs::read_dir(dir.path()).unwrap().next().is_none(),
             "a failed export must not touch the folder"
+        );
+    }
+
+    fn offline_engine(cache: &Path) -> (Engine, Arc<AtomicBool>) {
+        let online = Arc::new(AtomicBool::new(false));
+        let source = PackageSource::with_cache_dir(online.clone(), cache.to_path_buf());
+        (Engine::with_packages(source), online)
+    }
+
+    // covers: spec 0010 AC-31, off and uncached gives a diagnostic and no request
+    #[test]
+    fn an_uncached_package_gives_a_diagnostic_while_downloads_are_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let (engine, _online) = offline_engine(cache.path());
+        let source = "#import \"@preview/wysityp-no-such-package:0.1.0\": thing
+
+#thing()
+";
+        let result = engine.render(dir.path(), "note.typ", source, 1).unwrap();
+        assert!(result.pages.is_empty());
+        let shown = result
+            .diagnostics
+            .iter()
+            .find(|diag| diag.message.contains(crate::packages::OFFLINE_REASON))
+            .unwrap_or_else(|| panic!("diagnostics: {:?}", result.diagnostics));
+        assert_eq!(shown.file, "note.typ");
+        assert_eq!(shown.start, source.find("\"@preview").unwrap() as u32);
+        assert!(
+            std::fs::read_dir(cache.path()).unwrap().next().is_none(),
+            "nothing may be fetched into the cache"
+        );
+    }
+
+    // covers: spec 0010 AC-31, a cached package still works while downloads are off
+    #[test]
+    fn a_cached_package_still_works_while_downloads_are_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let package = cache.path().join("preview").join("wysipkg").join("0.1.0");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(
+            package.join("typst.toml"),
+            "[package]
+name = \"wysipkg\"
+version = \"0.1.0\"
+entrypoint = \"lib.typ\"
+",
+        )
+        .unwrap();
+        std::fs::write(
+            package.join("lib.typ"),
+            "#let greet() = [Hello from the cache]
+",
+        )
+        .unwrap();
+        let (engine, _online) = offline_engine(cache.path());
+        let source = "#import \"@preview/wysipkg:0.1.0\": greet
+
+#greet()
+";
+        let result = engine.render(dir.path(), "note.typ", source, 1).unwrap();
+        assert_eq!(
+            result.pages.len(),
+            1,
+            "diagnostics: {:?}",
+            result.diagnostics
         );
     }
 }

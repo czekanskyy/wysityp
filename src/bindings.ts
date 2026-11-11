@@ -44,6 +44,10 @@ export const commands = {
 	setSetting: (change: SettingChange) => typedError<Settings, string>(__TAURI_INVOKE("set_setting", { change })),
 	/**  Write the full shortcut override map. One bad entry refuses the map. */
 	setKeys: (keys: { [key in string]: string }) => typedError<Settings, string>(__TAURI_INVOKE("set_keys", { keys })),
+	/**  The packages in the Typst download cache. Rust picks the folder. */
+	listPackages: () => typedError<PackageInfo[], string>(__TAURI_INVOKE("list_packages")),
+	/**  Delete the Typst download cache, never the `@local` packages. */
+	clearPackageCache: () => typedError<CacheCleared, string>(__TAURI_INVOKE("clear_package_cache")),
 	/**
 	 *  The spoken greeting word, or an empty string. Never an error on the page.
 	 * 
@@ -82,6 +86,11 @@ export const commands = {
 };
 
 /* Types */
+/**  What a clear removed. */
+export type CacheCleared = {
+	freed_bytes: number | null,
+};
+
 export type MathFormula = {
 	id: string,
 	source: string,
@@ -118,6 +127,15 @@ export type NoteFingerprint = {
 export type NoteImageBytes = {
 	bytes: number[],
 	mime: string,
+};
+
+/**  One downloaded package version. */
+export type PackageInfo = {
+	namespace: string,
+	name: string,
+	version: string,
+	/**  Size on disk. A JSON number, exact up to 2^53. */
+	bytes: number | null,
 };
 
 /**

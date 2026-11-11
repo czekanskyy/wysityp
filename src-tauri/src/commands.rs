@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
@@ -9,6 +10,7 @@ use crate::AppState;
 use crate::access::{self, AccessGate, PlacedNote, SessionRestore};
 use crate::error::{AppError, AppResult};
 use crate::files::{self, Note, SAMPLE_PATH, SAMPLE_TEXT, SearchHit, TreeNode, WorkspaceInfo};
+use crate::packages;
 use crate::settings::{self, PdfDefaults, Settings};
 use crate::templates;
 use crate::typst_engine::{Engine, RenderResult};
@@ -898,7 +900,28 @@ pub fn set_setting(
 ) -> Result<Settings, String> {
     let path = settings_file(&state)?;
     let saved = settings::set_setting(&path, &change).map_err(String::from)?;
+    state
+        .packages_online
+        .store(saved.packages_online, Ordering::SeqCst);
     settings_for_page(&state, saved)
+}
+
+/// The packages in the Typst download cache. Rust picks the folder.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_packages() -> Result<Vec<packages::PackageInfo>, String> {
+    tauri::async_runtime::spawn_blocking(|| packages::list().map_err(String::from))
+        .await
+        .map_err(|err| AppError::Message(err.to_string()).to_string())?
+}
+
+/// Delete the Typst download cache, never the `@local` packages.
+#[tauri::command]
+#[specta::specta]
+pub async fn clear_package_cache() -> Result<packages::CacheCleared, String> {
+    tauri::async_runtime::spawn_blocking(|| packages::clear().map_err(String::from))
+        .await
+        .map_err(|err| AppError::Message(err.to_string()).to_string())?
 }
 
 /// Write the full shortcut override map. One bad entry refuses the map.

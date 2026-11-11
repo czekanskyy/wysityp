@@ -5,11 +5,13 @@ mod error;
 mod files;
 mod math_render;
 mod media;
+mod packages;
 mod settings;
 mod templates;
 mod typst_engine;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
@@ -28,18 +30,25 @@ pub struct AppState {
     pub access: Mutex<access::AccessGate>,
     /// Makes sure a close request always ends in a closed window.
     pub close_guard: close_guard::CloseGuard,
+    /// The `packages_online` setting. The engine's downloader reads the same
+    /// flag before every request, so a change holds at once.
+    pub packages_online: Arc<AtomicBool>,
 }
 
 impl AppState {
     fn new() -> Self {
+        let packages_online = Arc::new(AtomicBool::new(true));
         Self {
             workspace_root: Mutex::new(None),
             settings_file: Mutex::new(None),
-            engine: Arc::new(Engine::new()),
+            engine: Arc::new(Engine::with_packages(packages::PackageSource::new(
+                packages_online.clone(),
+            ))),
             note_baselines: Mutex::new(files::NoteBaselines::default()),
             template_baselines: Mutex::new(templates::TemplateBaselines::default()),
             access: Mutex::new(access::AccessGate::new(PathBuf::new())),
             close_guard: close_guard::CloseGuard::default(),
+            packages_online,
         }
     }
 }
@@ -79,6 +88,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::set_fonts,
         commands::set_setting,
         commands::set_keys,
+        commands::list_packages,
+        commands::clear_package_cache,
         commands::greeting_name,
         commands::create_draft,
         commands::open_loose_file,
@@ -134,6 +145,12 @@ pub fn run() {
             if let Ok(mut slot) = state.settings_file.lock() {
                 *slot = Some(settings_file.clone());
             }
+            // An unreadable settings file cannot say the student allowed
+            // downloads, so the session stays offline until a write succeeds.
+            let online = settings::load_settings(&settings_file)
+                .map(|loaded| loaded.packages_online)
+                .unwrap_or(false);
+            state.packages_online.store(online, Ordering::SeqCst);
             let data_dir = app.path().app_data_dir().unwrap_or(config_dir);
             let drafts = data_dir.join("drafts");
             let _ = std::fs::create_dir_all(&drafts);
