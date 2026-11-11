@@ -29,7 +29,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 21 | Command palette and shortcut sheet | Release 1 | in-progress |
 | 22 | Search screen | Release 1 | planned |
 | 23 | Tabs, loose notes and welcome page | Release 1 | in-progress |
-| 24 | Settings modal and settings keys | Release 1 | in-progress |
+| 24 | Settings modal and settings keys | Release 1 | done |
 | 13 | Smart suggestions for Typst and math | Release 2 | planned |
 | 14 | Visual geometry and diagrams | Release 3 | planned |
 | 15 | Markdown import | Release 4 | planned |
@@ -181,7 +181,7 @@ Put the Papier shell on the app you already have: the sidebar, the folder tree, 
 Let the student set the interface theme and the note page colour apart from each other, as the export draws. The page uses the page colour tokens only. A PDF export stays a white page. Font choices stay with the rendered page editor.
 **Done when:** a student can choose light, dark, or follow Windows, and a page colour of white, beige, graphite, or OLED black, without one forcing the other. Typing is not animated. Export to PDF is still a white page.
 **Spec:** [0004. Design system and UI foundation](../specs/0004-design-system-ui-foundation/index.md)
-**Code:** `src/lib/appearance.ts`, `src/lib/ui/AppearanceDialog.svelte`, `src/App.svelte`, `src/main.ts`, `src-tauri/src/settings.rs`, `src-tauri/src/commands.rs`
+**Code:** `src/lib/appearance.ts`, `src/lib/ui/SettingsModal.svelte`, `src/App.svelte`, `src/main.ts`, `src-tauri/src/settings.rs`, `src-tauri/src/commands.rs`
 - [x] Design it (spec): `/architect theme and page colour`
 - [x] Build it: `/develop theme and page colour`
   - [x] Settings keys, the two commands, and applying them when the app opens, covers AC-8, AC-9, AC-11
@@ -218,10 +218,11 @@ Several notes stay open in a tab strip. A note can be a draft or a file the stud
 **Code:** `src/App.svelte`, `src/lib/state/session.svelte.ts`, `src/lib/shell/`, `src/lib/tabs.ts`, `src/lib/editorTabs.ts`, `src/lib/noteSafety.ts`, `src-tauri/src/access.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/settings.rs`
 - [x] Build it: `/develop tabs, loose notes and welcome page`
 
-### 24. Settings modal and settings keys · in-progress
+### 24. Settings modal and settings keys · done
 Replace the small appearance dialog with the large settings modal from the approved design (`design/prototype/HANDOFF.md`, sections 10 and 12): sections on the left, the section in the middle, a live preview on the right. Every new key lives in the one settings file Rust owns. Accent colour, UI size, a page colour that follows the theme, and editing shortcuts are part of it. The AI assistant section is not.
 **Done when:** a student can open settings with `Ctrl+,`, change language, theme, accent, UI size, page colour, fonts, and shortcuts, see the preview change at once, and find every choice still there after a restart, in Polish and English, in light and dark. A missing or broken value in the settings file reads as its default and stays on disk untouched, and no control promises a behaviour the app does not have yet.
 **Spec:** [0010. Settings modal and settings keys](../specs/0010-settings-modal-settings-keys/index.md)
+**Code:** `src/lib/ui/SettingsModal.svelte`, `src/lib/ui/Settings*.svelte`, `src/lib/shortcuts.ts`, `src/lib/editorSettings.ts`, `src/lib/draftsFolder.ts`, `src/lib/packages.ts`, `src-tauri/src/settings.rs`, `src-tauri/src/settings/keys.rs`, `src-tauri/src/packages.rs`, `src-tauri/src/drafts.rs`, `src-tauri/src/commands.rs`
 - [x] Design it (spec): `/architect settings modal and settings keys`
 - [x] Build it: `/develop settings modal and settings keys`
   - [x] Settings keys, validation, and setters in Rust (AC-6 to AC-9, AC-26, AC-39)
@@ -283,6 +284,7 @@ Kept on purpose, so the plan stays honest about what waits.
 - **Symbol picker, table grid, and shapes**: they wait with math editing, tables, and visual geometry.
 - **Backups in settings**: packages, shortcut editing, privacy, and about moved to feature 24. Backups are not in the approved design and still wait.
 - **Delete to the Recycle Bin** (from spec 0010): delete is permanent today. The settings switch to skip the delete question waits until a deleted note can come back.
+- **Settings with no behaviour yet** (from spec 0010): `preview_tabs`, `spellcheck`, `toolbar`, `status_bar`, `ui_style`, and the autohide keys are stored and checked, but get no control until their feature ships. The AI assistant section is not built.
 - **Saved greeting name** (from spec 0005): one word the student can set. The shell already reads `display_name`. The editor waits, and it does not block the shell.
 
 ## Legend
