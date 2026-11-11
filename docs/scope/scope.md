@@ -240,11 +240,11 @@ Restyle the shell you already have to the fixed style of the approved design (`d
 **Spec:** [0011. Fixed style shell](../specs/0011-fixed-style-shell/index.md) (four owner decisions open: recent folders, greeting, language in the sidebar, duplicate and Show in Explorer)
 - [x] Design it (spec): `/architect fixed style shell`
 - [ ] Build it: `/develop fixed style shell`
-  - [ ] Toasts, dialog chrome, and menus (AC-31 to AC-33, AC-38, AC-39)
-  - [ ] Sidebar and frame, with `list_drafts` (AC-1 to AC-13)
-  - [ ] Tabs, top bar, banners, and preview tabs (AC-14 to AC-21)
-  - [ ] Toolbar with overflow, compact and full, and the new actions (AC-22 to AC-28)
-  - [ ] Status bar, start page, and welcome (AC-29, AC-30, AC-34 to AC-37)
+  - [ ] Toasts, then dialog, menu, and popover chrome (spec milestones 1 and 2: AC-31 to AC-33, part of AC-41)
+  - [ ] Frame and sidebar look, then tree editing with `list_drafts` and `close_workspace` (milestones 3 and 4: AC-1 to AC-4, AC-6 to AC-13, AC-40)
+  - [ ] Tabs, top bar, banners, and preview tabs (milestone 5: AC-14 to AC-21)
+  - [ ] Toolbar with overflow, compact and full, the new actions and chords (milestone 6: AC-22 to AC-28, AC-42)
+  - [ ] Status bar, then start page and welcome (milestones 7 and 8: AC-5, AC-29, AC-30, AC-34 to AC-39, AC-41)
 - [ ] Verify it: `/check verify fixed style shell`
 - [ ] Test it: `/test fixed style shell`
 
