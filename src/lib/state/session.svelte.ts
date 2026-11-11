@@ -8,8 +8,14 @@ import type {
   SessionRestore,
   SettingChange,
   Settings,
+  SettingsFileText,
   TreeNode,
 } from "../../bindings";
+import {
+  DRAFTS_UNSAVED,
+  hasUnsavedDraft,
+  retargetDraftTabs,
+} from "../draftsFolder";
 import { actionCopy } from "../actionLabels";
 import {
   bindingsFor,
@@ -282,6 +288,7 @@ export class Session {
         numbers: this.settings?.pdf_numbers ?? true,
         open: this.settings?.pdf_open ?? false,
       },
+      draftsDir: this.settings?.drafts_dir_in_use ?? "",
     };
   }
 
@@ -1078,6 +1085,43 @@ export class Session {
   async clearPackages(): Promise<number> {
     const cleared = await api.clearPackageCache();
     return cleared.freed_bytes ?? 0;
+  }
+
+  /** The settings file path and its raw text. Rust picks the file. */
+  readSettingsFile(): Promise<SettingsFileText> {
+    return api.readSettingsFile();
+  }
+
+  /**
+   * Saves every open draft, lets Rust pick a new drafts folder and move the
+   * drafts there, then points draft tabs at their new paths. Returns how many
+   * drafts moved, or null when the picker was cancelled. A refusal or a
+   * failed move throws Rust's words, and nothing changed on disk.
+   */
+  changeDraftsDir(): Promise<number | null> {
+    return this.run(async () => {
+      await this.flushAll();
+      await this.saveChain;
+      // An empty draft is never flushed. Its tab follows the move, and its
+      // text is written to the new path later, so it does not block.
+      const kept = this.tabs.filter((tab) => !this.disposable(tab));
+      if (hasUnsavedDraft(kept)) throw new Error(DRAFTS_UNSAVED);
+      // The picker blurs the window. A blur save must not write a draft
+      // while it is on the way to the new folder.
+      this.autosave.cancel();
+      this.draftDialog = true;
+      try {
+        const result = await api.chooseDraftsDir();
+        if (!result) return null;
+        this.tabs = retargetDraftTabs(this.tabs, result.moved);
+        this.applySettings(result.settings);
+        this.persist();
+        if (this.active?.kind === "draft") void this.runRender();
+        return result.moved.length;
+      } finally {
+        this.draftDialog = false;
+      }
+    });
   }
 
   /** Shows the saved settings: html attributes, the editor, and the modal. */

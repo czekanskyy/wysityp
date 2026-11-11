@@ -66,6 +66,8 @@ export type SettingsView = {
     numbers: boolean;
     open: boolean;
   };
+  /** The drafts folder in use right now, as Rust resolved it. */
+  draftsDir: string;
 };
 
 /** What the live preview draws with. Missing settings fall back to the defaults. */

@@ -8,7 +8,11 @@
     type UiSize,
   } from "../appearance";
   import { RENDER_FONT_CHOICES, SOURCE_FONT_CHOICES } from "../fonts";
-  import type { PackageInfo, SettingChange } from "../../bindings";
+  import type {
+    PackageInfo,
+    SettingChange,
+    SettingsFileText,
+  } from "../../bindings";
   import type { ActionGroup, LabelKey } from "../actions";
   import {
     LINE_HEIGHT_RANGE,
@@ -29,6 +33,7 @@
   import Icon from "./Icon.svelte";
   import type { IconId } from "./icons";
   import SegmentedControl from "./SegmentedControl.svelte";
+  import SettingsFiles from "./SettingsFiles.svelte";
   import SettingsPreview from "./SettingsPreview.svelte";
   import SettingsPackages from "./SettingsPackages.svelte";
   import SettingsShortcuts from "./SettingsShortcuts.svelte";
@@ -36,7 +41,14 @@
   import type { NotePageColor, SegmentOptions } from "./types";
 
   type SectionId =
-    "general" | "appearance" | "keys" | "editor" | "page" | "pdf" | "packages";
+    | "general"
+    | "appearance"
+    | "keys"
+    | "editor"
+    | "page"
+    | "pdf"
+    | "packages"
+    | "files";
   type NavGroup = {
     label: string;
     items: { id: SectionId; label: string; icon: IconId }[];
@@ -75,6 +87,8 @@
     onRecording,
     onListPackages,
     onClearPackages,
+    onChangeDraftsDir,
+    onReadSettingsFile,
   }: {
     open: boolean;
     restore: HTMLElement | null;
@@ -101,6 +115,8 @@
     onRecording: (on: boolean) => void;
     onListPackages: () => Promise<PackageInfo[]>;
     onClearPackages: () => Promise<number>;
+    onChangeDraftsDir: () => Promise<number | null>;
+    onReadSettingsFile: () => Promise<SettingsFileText>;
   } = $props();
 
   let dialogEl = $state<HTMLDialogElement | null>(null);
@@ -109,6 +125,7 @@
   let section = $state<SectionId>("general");
   let recording = false;
   let clearAsk = $state(false);
+  let fileShown = $state(false);
   let wasOpen = false;
 
   const nav = $derived<NavGroup[]>([
@@ -132,6 +149,7 @@
       items: [
         { id: "pdf", label: copy.pdf, icon: "pdf" },
         { id: "packages", label: copy.packages, icon: "package" },
+        { id: "files", label: copy.files, icon: "folder" },
       ],
     },
   ]);
@@ -280,6 +298,7 @@
   function chooseSection(next: SectionId) {
     section = next;
     clearAsk = false;
+    fileShown = false;
     mainEl?.scrollTo({ top: 0 });
   }
 
@@ -290,6 +309,11 @@
     // Esc while the cache question is open only answers it with no.
     if (clearAsk) {
       clearAsk = false;
+      return;
+    }
+    // Esc while the settings file is shown only hides it.
+    if (fileShown) {
+      fileShown = false;
       return;
     }
     onClose();
@@ -313,6 +337,7 @@
     } else if (!open && dialog.open) {
       dialog.close();
       clearAsk = false;
+      fileShown = false;
       if (restore?.isConnected) restore.focus();
       else onFocusFallback();
     }
@@ -741,6 +766,16 @@
           onConfirming={(on) => (clearAsk = on)}
           list={onListPackages}
           clear={onClearPackages}
+        />
+      {:else if section === "files"}
+        <SettingsFiles
+          {copy}
+          draftsDir={view.draftsDir}
+          {error}
+          viewing={fileShown}
+          onViewing={(on) => (fileShown = on)}
+          change={onChangeDraftsDir}
+          read={onReadSettingsFile}
         />
       {:else if section === "pdf"}
         <h2>{copy.pdf}</h2>

@@ -179,5 +179,7 @@
     onRecording={(on) => (session.recordingKeys = on)}
     onListPackages={() => session.listPackages()}
     onClearPackages={() => session.clearPackages()}
+    onChangeDraftsDir={() => session.changeDraftsDir()}
+    onReadSettingsFile={() => session.readSettingsFile()}
   />
 </div>
