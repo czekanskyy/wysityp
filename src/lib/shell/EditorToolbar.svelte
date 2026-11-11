@@ -9,7 +9,6 @@
   import type { Session } from "../state/session.svelte";
   import {
     canInsertImage,
-    formatShortcut,
     runFormat,
     runImage,
     type FormatAction,
@@ -87,25 +86,31 @@
   const styleEntries = $derived<MenuEntry[]>([
     {
       label: copy.body,
-      shortcut: formatShortcut["heading-0"],
+      shortcut: session.shortcutFor("format:heading-0"),
       onclick: () => edit("heading-0"),
     },
     {
       label: copy.heading1,
-      shortcut: formatShortcut["heading-1"],
+      shortcut: session.shortcutFor("format:heading-1"),
       onclick: () => edit("heading-1"),
     },
     {
       label: copy.heading2,
-      shortcut: formatShortcut["heading-2"],
+      shortcut: session.shortcutFor("format:heading-2"),
       onclick: () => edit("heading-2"),
     },
     {
       label: copy.heading3,
-      shortcut: formatShortcut["heading-3"],
+      shortcut: session.shortcutFor("format:heading-3"),
       onclick: () => edit("heading-3"),
     },
   ]);
+
+  function tipWith(label: string, mark: string, id: string): string {
+    const keys = session.shortcutFor(id).join("+");
+    const extra = [mark, keys].filter(Boolean).join(", ");
+    return extra ? `${label} (${extra})` : label;
+  }
 
   function soon(label: string): string {
     return `${label} (${copy.soon})`;
@@ -186,8 +191,8 @@
     {icon}
     {label}
     size="sm"
-    shortcut={formatShortcut[action]}
-    tip={mark ? `${label} (${mark})` : undefined}
+    shortcut={session.shortcutFor(`format:${action}`)}
+    tip={tipWith(label, mark, `format:${action}`)}
     onclick={() => edit(action)}
   />
 {/snippet}
@@ -204,7 +209,7 @@
       icon="undo"
       label={copy.undo}
       size="sm"
-      shortcut={["Ctrl", "Z"]}
+      shortcut={session.shortcutFor("undo")}
       onclick={() => {
         session.editor?.undo();
         focusEditor();
@@ -214,7 +219,7 @@
       icon="redo"
       label={copy.redo}
       size="sm"
-      shortcut={["Ctrl", "Y"]}
+      shortcut={session.shortcutFor("redo")}
       onclick={() => {
         session.editor?.redo();
         focusEditor();
@@ -287,7 +292,10 @@
       label={copy.image}
       size="sm"
       disabled={!imageReady}
-      tip={imageReady ? copy.image : soon(copy.image)}
+      shortcut={session.shortcutFor("insert-image")}
+      tip={imageReady
+        ? tipWith(copy.image, "", "insert-image")
+        : soon(copy.image)}
       onclick={insertImage}
     />
     {@render soonButton("shape", copy.shape)}
@@ -303,6 +311,7 @@
       icon="export"
       label={copy.exportPdf}
       size="sm"
+      shortcut={session.shortcutFor("export-pdf")}
       disabled={exportDisabled}
       onclick={() => {
         void session.exportPdf();

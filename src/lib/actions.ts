@@ -1,5 +1,12 @@
 /** One list of real actions. The palette and the shortcut sheet both read it. */
 
+import {
+  comboFromEvent,
+  comboParts,
+  effectiveBindings,
+  type Bindings,
+  type KeySnapshot,
+} from "./shortcuts";
 import { fileName, pathsMatch } from "./tabs";
 import type { FormatAction } from "./toolbarActions";
 import { formatShortcut } from "./toolbarActions";
@@ -57,21 +64,23 @@ export type LabelKey =
   | "language_pl"
   | "language_en";
 
-type Chord = { code: string; shift?: boolean };
+export type { KeySnapshot } from "./shortcuts";
 
 export type ActionSpec = {
   id: string;
   labelKey: LabelKey;
   group: ActionGroup;
   icon?: IconId;
-  shortcut?: readonly string[];
-  /** A second way to press the same action, shown on the sheet. */
-  extraShortcut?: readonly string[];
+  /** The default shortcut, canonical (`Ctrl+Shift+E`). The `keys` setting overrides it. */
+  key?: string;
+  /** A fixed second way to press the same action, shown on the sheet. */
+  extraKey?: string;
   /** On the sheet, not in the command list. */
   sheetOnly?: boolean;
-  /** The editor keymap owns this chord. The window must leave it alone. */
+  /** A settings choice for the palette. It never takes a shortcut. */
+  keyless?: boolean;
+  /** The editor keymap owns this action's shortcut. The window leaves it alone. */
   editor?: boolean;
-  chord?: Chord;
   format?: FormatAction;
   mark?: string;
 };
@@ -86,8 +95,8 @@ const formatSpec = (
   labelKey,
   group: "format",
   icon,
-  shortcut: formatShortcut[action],
-  editor: formatShortcut[action] !== undefined,
+  key: formatShortcut[action],
+  editor: true,
   format: action,
   mark,
 });
@@ -98,61 +107,56 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     labelKey: "new_note",
     group: "file",
     icon: "plus",
-    shortcut: ["Ctrl", "N"],
-    chord: { code: "KeyN" },
+    key: "Ctrl+N",
   },
   {
     id: "open-note",
     labelKey: "open_note",
     group: "file",
     icon: "note",
-    shortcut: ["Ctrl", "O"],
-    chord: { code: "KeyO" },
+    key: "Ctrl+O",
   },
   {
     id: "open-folder",
     labelKey: "open_folder",
     group: "file",
     icon: "openFolder",
-    shortcut: ["Ctrl", "Shift", "O"],
-    chord: { code: "KeyO", shift: true },
+    key: "Ctrl+Shift+O",
   },
   {
     id: "save",
     labelKey: "save_note",
     group: "file",
     icon: "save",
-    shortcut: ["Ctrl", "S"],
-    chord: { code: "KeyS" },
+    key: "Ctrl+S",
   },
   {
     id: "save-as",
     labelKey: "save_as",
     group: "file",
     icon: "save",
-    shortcut: ["Ctrl", "Shift", "S"],
-    chord: { code: "KeyS", shift: true },
+    key: "Ctrl+Shift+S",
   },
   {
     id: "close-tab",
     labelKey: "tab_close",
     group: "file",
     icon: "close",
-    shortcut: ["Ctrl", "W"],
-    chord: { code: "KeyW" },
+    key: "Ctrl+W",
   },
   {
     id: "export-pdf",
     labelKey: "export_pdf",
     group: "file",
     icon: "export",
+    key: "Ctrl+Shift+E",
   },
   {
     id: "undo",
     labelKey: "undo",
     group: "edit",
     icon: "undo",
-    shortcut: ["Ctrl", "Z"],
+    key: "Ctrl+Z",
     editor: true,
   },
   {
@@ -160,7 +164,7 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     labelKey: "redo",
     group: "edit",
     icon: "redo",
-    shortcut: ["Ctrl", "Y"],
+    key: "Ctrl+Y",
     editor: true,
   },
   {
@@ -168,74 +172,72 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     labelKey: "next_tab",
     group: "view",
     icon: "chevronRight",
-    shortcut: ["Ctrl", "Tab"],
-    chord: { code: "Tab" },
+    key: "Ctrl+Tab",
   },
   {
     id: "previous-tab",
     labelKey: "previous_tab",
     group: "view",
     icon: "chevronDown",
-    shortcut: ["Ctrl", "Shift", "Tab"],
-    chord: { code: "Tab", shift: true },
+    key: "Ctrl+Shift+Tab",
   },
   {
     id: "toggle-sidebar",
     labelKey: "toggle_sidebar",
     group: "view",
     icon: "panel",
-    shortcut: ["Ctrl", "\\"],
-    chord: { code: "Backslash" },
+    key: "Ctrl+Alt+B",
   },
   {
     id: "view-page",
     labelKey: "view_page",
     group: "view",
     icon: "page",
+    key: "Ctrl+Alt+R",
   },
   {
     id: "view-source",
     labelKey: "view_source_mode",
     group: "view",
     icon: "code",
+    key: "Ctrl+Alt+K",
   },
   {
     id: "view-split",
     labelKey: "view_split_mode",
     group: "view",
     icon: "split",
+    key: "Ctrl+Alt+D",
   },
   {
     id: "search-notes",
     labelKey: "search_label",
     group: "view",
     icon: "search",
+    key: "Ctrl+Shift+F",
   },
   {
     id: "go-to-note",
     labelKey: "go_note_label",
     group: "view",
     icon: "note",
-    shortcut: ["Ctrl", "P"],
-    chord: { code: "KeyP" },
+    key: "Ctrl+P",
   },
   {
     id: "show-palette",
     labelKey: "palette_label",
     group: "view",
     icon: "search",
-    shortcut: ["Ctrl", "Shift", "P"],
-    extraShortcut: ["F1"],
+    key: "Ctrl+Shift+P",
+    extraKey: "F1",
     sheetOnly: true,
-    chord: { code: "KeyP", shift: true },
   },
   {
     id: "show-shortcuts",
     labelKey: "show_shortcuts",
     group: "view",
     icon: "settings",
-    shortcut: ["Ctrl", "/"],
-    chord: { code: "Slash" },
+    key: "Ctrl+/",
   },
   formatSpec("bold", "bold", "bold", "*…*"),
   formatSpec("italic", "italic", "italic", "_…_"),
@@ -265,94 +267,147 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     labelKey: "settings_label",
     group: "settings",
     icon: "settings",
-    shortcut: ["Ctrl", ","],
-    chord: { code: "Comma" },
+    key: "Ctrl+,",
   },
   {
     id: "theme-system",
     labelKey: "theme_system",
     group: "settings",
     icon: "settings",
+    keyless: true,
   },
   {
     id: "theme-light",
     labelKey: "theme_light",
     group: "settings",
     icon: "light",
+    keyless: true,
   },
   {
     id: "theme-dark",
     labelKey: "theme_dark",
     group: "settings",
     icon: "dark",
+    keyless: true,
   },
   {
     id: "page-white",
     labelKey: "page_white",
     group: "settings",
     icon: "page",
+    keyless: true,
   },
   {
     id: "page-beige",
     labelKey: "page_beige",
     group: "settings",
     icon: "page",
+    keyless: true,
   },
   {
     id: "page-graphite",
     labelKey: "page_graphite",
     group: "settings",
     icon: "page",
+    keyless: true,
   },
   {
     id: "page-oled",
     labelKey: "page_oled",
     group: "settings",
     icon: "page",
+    keyless: true,
   },
   {
     id: "language-pl",
     labelKey: "language_pl",
     group: "settings",
     icon: "settings",
+    keyless: true,
   },
   {
     id: "language-en",
     labelKey: "language_en",
     group: "settings",
     icon: "settings",
+    keyless: true,
   },
 ];
 
-export type KeySnapshot = {
-  key: string;
-  code: string;
-  ctrlKey: boolean;
-  shiftKey: boolean;
-  altKey: boolean;
-  metaKey: boolean;
-};
+/** Every action that has or may have a shortcut, in list order. */
+export const BINDABLE_ACTIONS: readonly ActionSpec[] = ACTION_SPECS.filter(
+  (spec) => !spec.keyless,
+);
 
-export function windowActionId(event: KeySnapshot): string | null {
-  if (event.metaKey || event.altKey) return null;
-  if (event.key === "F1" && !event.ctrlKey && !event.shiftKey) {
-    return "show-palette";
+/** The default table, with no `keys` overrides. */
+export const DEFAULT_BINDINGS: Bindings = effectiveBindings(
+  BINDABLE_ACTIONS,
+  {},
+);
+
+/** The shortcuts in force: the valid `keys` overrides over the default table. */
+export function bindingsFor(overrides: Bindings | undefined): Bindings {
+  return effectiveBindings(BINDABLE_ACTIONS, overrides ?? {});
+}
+
+/** What a `Kbd` shows for an action now. Empty when it has none. */
+export function shortcutOf(
+  id: string,
+  bindings: Bindings = DEFAULT_BINDINGS,
+): string[] {
+  return comboParts(bindings[id] ?? "");
+}
+
+/** The window owned action a key press runs, or null. */
+export function windowActionId(
+  event: KeySnapshot,
+  bindings: Bindings = DEFAULT_BINDINGS,
+): string | null {
+  if (event.metaKey) return null;
+  const plain = !event.ctrlKey && !event.altKey && !event.shiftKey;
+  if (plain && event.key === "F1") return "show-palette";
+  const combo = comboFromEvent(event);
+  if (combo) {
+    for (const spec of BINDABLE_ACTIONS) {
+      if (!spec.editor && bindings[spec.id] === combo) return spec.id;
+    }
   }
+  // A layout that types `/` with Shift still opens the sheet on Ctrl+/.
   if (
     event.ctrlKey &&
-    (event.key === "/" || (event.code === "Slash" && !event.shiftKey))
+    !event.altKey &&
+    event.key === "/" &&
+    bindings["show-shortcuts"] === "Ctrl+/"
   ) {
     return "show-shortcuts";
   }
-  if (!event.ctrlKey) return null;
-  for (const spec of ACTION_SPECS) {
-    const chord = spec.chord;
-    if (!chord || spec.editor) continue;
-    if (Boolean(chord.shift) !== event.shiftKey) continue;
-    if (chord.code === event.code) return spec.id;
-  }
   return null;
 }
+
+/** What the editor keymap runs for one action. */
+export type EditorCommand = FormatAction | "undo" | "redo";
+
+/** Each editor owned combination and what it runs. */
+export function editorKeyTable(
+  bindings: Bindings = DEFAULT_BINDINGS,
+): Map<string, EditorCommand> {
+  const table = new Map<string, EditorCommand>();
+  for (const spec of BINDABLE_ACTIONS) {
+    const combo = bindings[spec.id];
+    if (!spec.editor || !combo) continue;
+    if (spec.format) table.set(combo, spec.format);
+    else if (spec.id === "undo" || spec.id === "redo")
+      table.set(combo, spec.id);
+  }
+  return table;
+}
+
+/**
+ * Combinations CodeMirror's own history keymap answers. When undo or redo
+ * no longer owns one of them, the editor swallows it, so a removed
+ * shortcut really stops working.
+ */
+export const HISTORY_DEFAULTS: readonly string[] = ["Ctrl+Z", "Ctrl+Y"];
 
 export function formatOf(id: string): FormatAction | null {
   return ACTION_SPECS.find((spec) => spec.id === id)?.format ?? null;
@@ -361,14 +416,18 @@ export function formatOf(id: string): FormatAction | null {
 export function paletteCommands(
   labels: Record<LabelKey, string>,
   groups: Record<ActionGroup, string>,
+  bindings: Bindings = DEFAULT_BINDINGS,
 ): CommandItem[] {
-  return ACTION_SPECS.filter((spec) => !spec.sheetOnly).map((spec) => ({
-    id: spec.id,
-    label: labels[spec.labelKey],
-    icon: spec.icon,
-    shortcut: spec.shortcut,
-    group: groups[spec.group],
-  }));
+  return ACTION_SPECS.filter((spec) => !spec.sheetOnly).map((spec) => {
+    const shortcut = shortcutOf(spec.id, bindings);
+    return {
+      id: spec.id,
+      label: labels[spec.labelKey],
+      icon: spec.icon,
+      shortcut: shortcut.length > 0 ? shortcut : undefined,
+      group: groups[spec.group],
+    };
+  });
 }
 
 export type ShortcutRow = {
@@ -379,24 +438,27 @@ export type ShortcutRow = {
   mark?: string;
 };
 
-export function shortcutRows(): ShortcutRow[] {
+export function shortcutRows(
+  bindings: Bindings = DEFAULT_BINDINGS,
+): ShortcutRow[] {
   const rows: ShortcutRow[] = [];
   for (const spec of ACTION_SPECS) {
-    if (spec.shortcut) {
+    const shortcut = shortcutOf(spec.id, bindings);
+    if (shortcut.length > 0) {
       rows.push({
         id: spec.id,
         labelKey: spec.labelKey,
         group: spec.group,
-        shortcut: spec.shortcut,
+        shortcut,
         mark: spec.mark,
       });
     }
-    if (spec.extraShortcut) {
+    if (spec.extraKey) {
       rows.push({
         id: `${spec.id}:extra`,
         labelKey: spec.labelKey,
         group: spec.group,
-        shortcut: spec.extraShortcut,
+        shortcut: comboParts(spec.extraKey),
         mark: spec.mark,
       });
     }

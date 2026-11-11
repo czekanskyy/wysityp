@@ -112,6 +112,9 @@ export const api = {
   async setSetting(change: SettingChange) {
     return unwrap(await commands.setSetting(change));
   },
+  async setKeys(keys: Record<string, string>) {
+    return unwrap(await commands.setKeys(keys));
+  },
   async setFonts(sourceFont: string, renderFont: string) {
     return unwrap(await commands.setFonts(sourceFont, renderFont));
   },

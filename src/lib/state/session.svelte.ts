@@ -11,10 +11,12 @@ import type {
 } from "../../bindings";
 import { actionCopy } from "../actionLabels";
 import {
+  bindingsFor,
   folderNotes,
   formatOf,
   goToItems,
   paletteCommands,
+  shortcutOf,
   shortcutRows,
   windowActionId,
 } from "../actions";
@@ -141,6 +143,10 @@ export class Session {
   settingsOpen = $state(false);
   settingsTrigger = $state<HTMLElement | null>(null);
   settingsError = $state("");
+  /** True while the shortcut editor records a combination. The window keys wait. */
+  recordingKeys = $state(false);
+  /** The shortcuts in force: defaults plus the valid `keys` overrides. */
+  readonly bindings = $derived(bindingsFor(this.settings?.keys));
   palette = $state<"closed" | "commands" | "notes">("closed");
   shortcutsOpen = $state(false);
   rootName = $state("");
@@ -398,7 +404,7 @@ export class Session {
 
   get commands(): CommandItem[] {
     const copy = this.actionCopy;
-    return paletteCommands(copy.labels, copy.groups);
+    return paletteCommands(copy.labels, copy.groups, this.bindings);
   }
 
   get goCommands(): CommandItem[] {
@@ -417,13 +423,18 @@ export class Session {
 
   get shortcutEntries() {
     const copy = this.actionCopy;
-    return shortcutRows().map((row) => ({
+    return shortcutRows(this.bindings).map((row) => ({
       id: row.id,
       label: copy.labels[row.labelKey],
       group: copy.groups[row.group],
       shortcut: row.shortcut,
       mark: row.mark,
     }));
+  }
+
+  /** The shortcut an action has now, as `Kbd` pieces. Empty when none. */
+  shortcutFor(id: string): string[] {
+    return shortcutOf(id, this.bindings);
   }
 
   get viewOptions(): SegmentOptions {
@@ -866,6 +877,11 @@ export class Session {
     return this.writeSettings(() => api.setSetting(change));
   }
 
+  /** Sends the full override map, unknown ids included, so Rust keeps them. */
+  setKeys(next: Record<string, string>): Promise<void> {
+    return this.writeSettings(() => api.setKeys(next));
+  }
+
   /**
    * Saves the startup view and shows it now. A switch from the toolbar or a
    * shortcut goes through `setView` alone and is not written.
@@ -1064,6 +1080,7 @@ export class Session {
       render: this.renderFont,
     });
     this.editor?.setPrefs(prefsFromSettings(saved));
+    this.editor?.setKeys(bindingsFor(saved.keys));
     if (this.autosaveOff) this.autosave.cancel();
   }
 
@@ -1195,7 +1212,9 @@ export class Session {
       }
       return;
     }
-    const action = windowActionId(event);
+    // The recorder in the settings modal owns every key until it stops.
+    if (this.recordingKeys) return;
+    const action = windowActionId(event, this.bindings);
     if (this.settingsOpen) {
       // The modal owns the keyboard. Only its own shortcut closes it here.
       if (action === "settings") {
@@ -1658,6 +1677,7 @@ export class Session {
       rendered: this.viewMode === "rendered",
       fonts: { source: this.sourceFont, render: this.renderFont },
       prefs: prefsFromSettings(this.settings),
+      keys: this.bindings,
       notePath,
       pageColor: this.pageColor,
       services: this.editorShared.services,
@@ -1676,6 +1696,7 @@ export class Session {
       render: this.renderFont,
     });
     this.editor?.setPrefs(prefsFromSettings(this.settings));
+    this.editor?.setKeys(this.bindings);
     this.editor?.setNotePath(notePath);
     this.editor?.setPageColor(this.pageColor);
   }

@@ -20,7 +20,7 @@
         onclick={() => void session.requestNewNote()}
       >
         <span>{session.labels.newNote}</span>
-        <Kbd keys={["Ctrl", "N"]} />
+        <Kbd keys={session.shortcutFor("new-note")} />
       </button>
     </li>
     <li>
@@ -30,7 +30,7 @@
         onclick={() => void session.openLoose()}
       >
         <span>{session.labels.openNote}</span>
-        <Kbd keys={["Ctrl", "O"]} />
+        <Kbd keys={session.shortcutFor("open-note")} />
       </button>
     </li>
     <li>
@@ -40,7 +40,7 @@
         onclick={() => void session.openFolder()}
       >
         <span>{session.labels.openFolderShort}</span>
-        <Kbd keys={["Ctrl", "Shift", "O"]} />
+        <Kbd keys={session.shortcutFor("open-folder")} />
       </button>
     </li>
   </ul>

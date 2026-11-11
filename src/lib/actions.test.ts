@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   ACTION_SPECS,
+  BINDABLE_ACTIONS,
+  DEFAULT_BINDINGS,
+  bindingsFor,
+  editorKeyTable,
   folderNotes,
   formatOf,
   goToItems,
@@ -62,7 +66,82 @@ describe("action registry", () => {
     ).toBe("show-shortcuts");
     expect(
       windowActionId(key({ ctrlKey: true, code: "Backslash", key: "\\" })),
+    ).toBe(null);
+    expect(
+      windowActionId(
+        key({ ctrlKey: true, altKey: true, code: "KeyB", key: "b" }),
+      ),
     ).toBe("toggle-sidebar");
+  });
+
+  // covers: AC-27 (spec 0010)
+  it("follows the default shortcut table", () => {
+    expect(DEFAULT_BINDINGS).toMatchObject({
+      settings: "Ctrl+,",
+      "toggle-sidebar": "Ctrl+Alt+B",
+      "export-pdf": "Ctrl+Shift+E",
+      "search-notes": "Ctrl+Shift+F",
+      "view-split": "Ctrl+Alt+D",
+      "view-page": "Ctrl+Alt+R",
+      "view-source": "Ctrl+Alt+K",
+      "format:bullet": "Ctrl+Shift+8",
+      "format:numbered": "Ctrl+Shift+7",
+      "save-as": "Ctrl+Shift+S",
+    });
+    const combos = Object.values(DEFAULT_BINDINGS).filter(Boolean);
+    expect(new Set(combos).size).toBe(combos.length);
+    for (const spec of BINDABLE_ACTIONS) {
+      expect(DEFAULT_BINDINGS[spec.id]).toBe(spec.key ?? "");
+    }
+  });
+
+  // covers: AC-25 (spec 0010)
+  it("matches window keys against the effective bindings", () => {
+    const bindings = bindingsFor({
+      "toggle-sidebar": "Ctrl+Alt+J",
+      "export-pdf": "",
+    });
+    expect(
+      windowActionId(
+        key({ ctrlKey: true, altKey: true, code: "KeyJ", key: "j" }),
+        bindings,
+      ),
+    ).toBe("toggle-sidebar");
+    expect(
+      windowActionId(
+        key({ ctrlKey: true, altKey: true, code: "KeyB", key: "b" }),
+        bindings,
+      ),
+    ).toBe(null);
+    expect(
+      windowActionId(
+        key({ ctrlKey: true, shiftKey: true, code: "KeyE", key: "E" }),
+        bindings,
+      ),
+    ).toBe(null);
+    // A layout that types another letter on the same key still matches.
+    expect(
+      windowActionId(
+        key({ ctrlKey: true, altKey: true, code: "KeyJ", key: "x" }),
+        bindings,
+      ),
+    ).toBe("toggle-sidebar");
+  });
+
+  // covers: AC-25 (spec 0010)
+  it("hands editor owned shortcuts to the editor keymap only", () => {
+    const bindings = bindingsFor({ "format:bold": "Ctrl+Alt+B" });
+    const table = editorKeyTable(bindings);
+    expect(table.get("Ctrl+Alt+B")).toBe("bold");
+    expect(table.has("Ctrl+B")).toBe(false);
+    expect(table.get("Ctrl+Z")).toBe("undo");
+    expect(bindings["toggle-sidebar"]).toBe("");
+    expect(
+      windowActionId(
+        key({ ctrlKey: true, altKey: true, code: "KeyB", key: "b" }),
+        bindings,
+      ),
+    ).toBe(null);
   });
 
   // covers: AC-1, AC-27 (spec 0010)
@@ -80,7 +159,7 @@ describe("action registry", () => {
     expect(ids).toContain("settings");
     expect(ids).not.toContain("appearance");
     const settings = ACTION_SPECS.find((spec) => spec.id === "settings");
-    expect(settings?.shortcut).toEqual(["Ctrl", ","]);
+    expect(settings?.key).toBe("Ctrl+,");
   });
 
   it("puts the same shortcuts on the sheet and the formatting toolbar", () => {
@@ -91,7 +170,7 @@ describe("action registry", () => {
     );
     for (const spec of ACTION_SPECS) {
       if (!spec.format) continue;
-      expect(spec.shortcut).toEqual(formatShortcut[spec.format]);
+      expect(spec.key).toBe(formatShortcut[spec.format]);
       expect(formatOf(spec.id)).toBe(spec.format);
     }
     const labels = Object.fromEntries(
@@ -105,6 +184,19 @@ describe("action registry", () => {
       settings: "Settings",
     } as Record<ActionGroup, string>;
     const commands = paletteCommands(labels, groups);
+    const moved = paletteCommands(
+      labels,
+      groups,
+      bindingsFor({ "format:bold": "Ctrl+Alt+J" }),
+    );
+    expect(
+      moved.find((command) => command.id === "format:bold")?.shortcut,
+    ).toEqual(["Ctrl", "Alt", "J"]);
+    expect(
+      shortcutRows(bindingsFor({ "format:bold": "" })).some(
+        (row) => row.id === "format:bold",
+      ),
+    ).toBe(false);
     expect(commands.some((command) => command.id === "show-palette")).toBe(
       false,
     );

@@ -46,7 +46,9 @@ import type {
   MathSnapshot,
   MathSvg,
 } from "./math";
-import { formatCmKeys, formatEdit, type FormatAction } from "./toolbarActions";
+import { DEFAULT_BINDINGS, HISTORY_DEFAULTS, editorKeyTable } from "./actions";
+import { comboFromEvent, type Bindings } from "./shortcuts";
+import { formatEdit, type FormatAction } from "./toolbarActions";
 import type { EditorPlace } from "./noteSafety";
 import {
   extensionForMime,
@@ -96,6 +98,8 @@ export interface EditorHandle {
   setRendered(rendered: boolean): void;
   setFonts(fonts: EditorFonts): void;
   setPrefs(prefs: EditorPrefs): void;
+  /** The shortcuts in force. The editor keymap is rebuilt from them. */
+  setKeys(bindings: Bindings): void;
   setDiagnostics(
     diagnostics: RawDiagnostic[],
     sentSource: string,
@@ -157,6 +161,8 @@ export type EditorOptions = {
   rendered?: boolean;
   fonts?: EditorFonts;
   prefs?: EditorPrefs;
+  /** The shortcuts in force, defaults plus the `keys` overrides. */
+  keys?: Bindings;
   notePath?: string;
   pageColor?: NotePageColor;
   services?: EditorServices;
@@ -202,6 +208,34 @@ const prefsFacet = Facet.define<EditorPrefs, EditorPrefs>({
 
 /** One compartment for every tab, so a settings change reconfigures one place. */
 const prefsCompartment = new Compartment();
+
+/** One compartment for the shortcut keymap, rebuilt when `keys` changes. */
+const keysCompartment = new Compartment();
+
+/**
+ * The editor owned shortcuts. Matching reads `KeyboardEvent.code`, as the
+ * window matcher does, so it does not depend on the keyboard layout.
+ */
+function keysExtension(bindings: Bindings): Extension {
+  const table = editorKeyTable(bindings);
+  const swallow = HISTORY_DEFAULTS.filter((combo) => !table.has(combo));
+  return Prec.high(
+    keymap.of([
+      {
+        any: (view, event) => {
+          const combo = comboFromEvent(event);
+          if (!combo) return false;
+          const command = table.get(combo);
+          if (command === "undo") return undoCommand(view) || true;
+          if (command === "redo") return redoCommand(view) || true;
+          if (command) return runFormat(command)(view);
+          // A history chord that undo or redo gave up does nothing now.
+          return swallow.includes(combo);
+        },
+      },
+    ]),
+  );
+}
 
 /**
  * Line wrapping, the classes and sizes the CSS reads, and which brackets
@@ -1043,14 +1077,7 @@ function editorExtensions(
         { key: "Shift-Tab", run: runStructure("Tab", true) },
       ]),
     ),
-    Prec.high(
-      keymap.of(
-        formatCmKeys.map(({ action, key }) => ({
-          key,
-          run: runFormat(action),
-        })),
-      ),
-    ),
+    keysCompartment.of(keysExtension(options?.keys ?? DEFAULT_BINDINGS)),
     EditorView.inputHandler.of((view, from, to, text) => {
       if (text !== "$" || view.composing) return false;
       if (!view.state.facet(prefsFacet).autopair) return false;
@@ -1430,6 +1457,11 @@ export function createEditor(
     setPrefs: (prefs) => {
       view.dispatch({
         effects: prefsCompartment.reconfigure(prefsExtensions(prefs)),
+      });
+    },
+    setKeys: (bindings) => {
+      view.dispatch({
+        effects: keysCompartment.reconfigure(keysExtension(bindings)),
       });
     },
     setDiagnostics: (diagnostics, sentSource, notePath, accept) => {

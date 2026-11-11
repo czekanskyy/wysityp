@@ -197,40 +197,28 @@ export function runImage(editor: FormatEditor): void {
   editor.insertImageFromDialog?.();
 }
 
-export const formatShortcut: Partial<Record<FormatAction, readonly string[]>> =
-  {
-    bold: ["Ctrl", "B"],
-    italic: ["Ctrl", "I"],
-    underline: ["Ctrl", "U"],
-    strike: ["Ctrl", "Shift", "X"],
-    code: ["Ctrl", "E"],
-    quote: ["Ctrl", "Shift", "Q"],
-    "heading-0": ["Ctrl", "Alt", "0"],
-    "heading-1": ["Ctrl", "Alt", "1"],
-    "heading-2": ["Ctrl", "Alt", "2"],
-    "heading-3": ["Ctrl", "Alt", "3"],
-    "math-inline": ["Ctrl", "M"],
-    "math-block": ["Ctrl", "Shift", "M"],
-    "code-block": ["Ctrl", "Shift", "K"],
-    link: ["Ctrl", "K"],
-  };
-
-export const formatCmKeys: readonly { action: FormatAction; key: string }[] = [
-  { action: "bold", key: "Mod-b" },
-  { action: "italic", key: "Mod-i" },
-  { action: "underline", key: "Mod-u" },
-  { action: "strike", key: "Mod-Shift-x" },
-  { action: "code", key: "Mod-e" },
-  { action: "quote", key: "Mod-Shift-q" },
-  { action: "heading-0", key: "Mod-Alt-0" },
-  { action: "heading-1", key: "Mod-Alt-1" },
-  { action: "heading-2", key: "Mod-Alt-2" },
-  { action: "heading-3", key: "Mod-Alt-3" },
-  { action: "math-inline", key: "Mod-m" },
-  { action: "math-block", key: "Mod-Shift-m" },
-  { action: "code-block", key: "Mod-Shift-k" },
-  { action: "link", key: "Mod-k" },
-];
+/**
+ * The default shortcut of each format action, canonical. This is the
+ * default table only; the `keys` setting decides what is in force.
+ */
+export const formatShortcut: Partial<Record<FormatAction, string>> = {
+  bold: "Ctrl+B",
+  italic: "Ctrl+I",
+  underline: "Ctrl+U",
+  strike: "Ctrl+Shift+X",
+  code: "Ctrl+E",
+  bullet: "Ctrl+Shift+8",
+  numbered: "Ctrl+Shift+7",
+  quote: "Ctrl+Shift+Q",
+  "heading-0": "Ctrl+Alt+0",
+  "heading-1": "Ctrl+Alt+1",
+  "heading-2": "Ctrl+Alt+2",
+  "heading-3": "Ctrl+Alt+3",
+  "math-inline": "Ctrl+M",
+  "math-block": "Ctrl+Shift+M",
+  "code-block": "Ctrl+Shift+K",
+  link: "Ctrl+K",
+};
 
 function clampCount(value: number): number {
   if (!Number.isFinite(value)) return 1;
