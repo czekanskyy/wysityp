@@ -75,6 +75,15 @@ impl AccessGate {
         self.drafts = drafts;
     }
 
+    /// Point the gate at a new drafts folder after a move. The old keys of
+    /// the moved drafts leave the allow list, so a save sent to an old key
+    /// is refused instead of making a new file in the old folder.
+    pub fn moved_drafts(&mut self, drafts: PathBuf, old_keys: &[String]) {
+        self.drafts = drafts;
+        self.allow
+            .retain(|key| !old_keys.iter().any(|old| old.eq_ignore_ascii_case(key)));
+    }
+
     pub fn drafts_dir(&self) -> &Path {
         &self.drafts
     }
@@ -573,6 +582,32 @@ mod tests {
             assert!(discard_draft_file(&gate, &path.to_string_lossy()).is_err());
             assert!(path.is_file());
         }
+    }
+
+    // covers: spec 0010 AC-33, a moved draft's old key leaves the allow list
+    #[test]
+    fn old_draft_keys_are_refused_after_the_drafts_folder_moves() {
+        let old = tempfile::tempdir().unwrap();
+        let new = tempfile::tempdir().unwrap();
+        let picked = tempfile::tempdir().unwrap();
+        let mut gate = AccessGate::new(files::canonical_root(old.path()).unwrap());
+        let draft = write_typ(old.path(), "untitled.typ", "= x\n");
+        let loose = write_typ(picked.path(), "lecture.typ", "= keep\n");
+        // Restore puts every draft on the allow list, as a picked file is.
+        let old_key = gate.allow_file(&draft).unwrap();
+        let loose_key = gate.allow_file(&loose).unwrap();
+        std::fs::rename(&draft, new.path().join("untitled.typ")).unwrap();
+        gate.moved_drafts(
+            files::canonical_root(new.path()).unwrap(),
+            std::slice::from_ref(&old_key),
+        );
+        assert!(gate.resolve(&old_key).is_err());
+        assert!(!draft.exists(), "nothing is made in the old folder");
+        // A file that later shows up at the old path is not writable either.
+        std::fs::write(&draft, "= someone else\n").unwrap();
+        let err = gate.resolve(&old_key).unwrap_err();
+        assert!(matches!(err, AppError::NotAllowed(_)), "{err}");
+        assert!(gate.resolve(&loose_key).is_ok(), "other picks stay");
     }
 
     #[test]

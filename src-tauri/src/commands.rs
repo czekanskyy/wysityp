@@ -965,7 +965,8 @@ pub fn choose_drafts_dir(
             &mut drafts::move_entry,
         )
         .map_err(String::from)?;
-        gate.set_drafts(changed.folder.clone());
+        let old_keys: Vec<String> = changed.moved.iter().map(|(from, _)| from.clone()).collect();
+        gate.moved_drafts(changed.folder.clone(), &old_keys);
         changed
     };
     let mut moved = Vec::new();
