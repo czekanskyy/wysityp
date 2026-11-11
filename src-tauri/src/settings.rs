@@ -1,11 +1,23 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Map, Value};
 use specta::Type;
 
 use crate::error::{AppError, AppResult};
 use crate::files;
+
+mod keys;
+
+pub use keys::SettingChange;
+use keys::{
+    ACCENTS, ALIGNS, AUTOSAVE_DELAYS, DEFAULT_ACCENT, DEFAULT_ALIGN, DEFAULT_AUTOSAVE_DELAY,
+    DEFAULT_LINE_HEIGHT, DEFAULT_PDF_MARGIN, DEFAULT_PDF_PAPER, DEFAULT_RENDER_SIZE,
+    DEFAULT_SOURCE_SIZE, DEFAULT_TOOLBAR, DEFAULT_UI_SIZE, DEFAULT_UI_STYLE, DEFAULT_VIEW,
+    LINE_HEIGHT, PDF_MARGIN, PDF_PAPERS, RENDER_SIZE, SOURCE_SIZE, TOOLBARS, UI_SIZES, UI_STYLES,
+    VIEWS, is_valid_binding, resolved_bool, resolved_choice_number, resolved_grid,
+};
 
 pub const DEFAULT_LOCALE: &str = "pl";
 pub const LOCALES: [&str; 2] = ["pl", "en"];
@@ -20,26 +32,66 @@ const MAX_FONT_CHARS: usize = 200;
 
 /// What the page is allowed to see. Recent notes stay on their own
 /// command so the workspace identity never travels to the page.
-/// `source_font` and `render_font` are editor families only. A missing
-/// or illegal stored name is read as the shipped default and left on disk.
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+/// `source_font` and `render_font` are editor families only. Every field
+/// is the resolved value of one key in the settings file: a missing or
+/// illegal stored value is read as the shipped default and left on disk.
+///
+/// `drafts_dir` is the stored folder when it is a non empty absolute path,
+/// else an empty string (the app data default). `drafts_dir_in_use` is the folder
+/// the access gate really uses this session. Rust commands fill it in;
+/// the settings reader leaves it empty. `keys` holds only the valid
+/// shortcut entries, an empty string meaning the shortcut was removed.
+#[derive(Debug, Clone, Serialize, Type)]
 pub struct Settings {
     pub locale: String,
     pub theme: String,
     pub page_color: String,
+    pub page_follow: bool,
+    pub accent: String,
+    pub ui_size: String,
     pub source_font: String,
     pub render_font: String,
+    #[specta(type = u32)]
+    pub source_size: f64,
+    pub ligatures: bool,
+    #[specta(type = u32)]
+    pub render_size: f64,
+    #[specta(type = u32)]
+    pub line_height: f64,
+    pub align: String,
+    pub view: String,
+    pub line_numbers: bool,
+    pub wrap: bool,
+    pub autopair: bool,
+    pub list_continue: bool,
+    pub autosave: bool,
+    #[specta(type = u32)]
+    pub autosave_delay: f64,
+    pub restore_tabs: bool,
+    pub pdf_paper: String,
+    #[specta(type = u32)]
+    pub pdf_margin: f64,
+    pub pdf_numbers: bool,
+    pub pdf_open: bool,
+    pub packages_online: bool,
+    pub drafts_dir: String,
+    pub drafts_dir_in_use: String,
+    pub keys: BTreeMap<String, String>,
+    pub preview_tabs: bool,
+    pub confirm_delete: bool,
+    pub spellcheck: bool,
+    pub toolbar: String,
+    pub status_bar: bool,
+    pub ui_style: String,
+    pub top_autohide: bool,
+    pub sb_autohide: bool,
+    pub status_autohide: bool,
+    pub vtb_autohide: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self {
-            locale: DEFAULT_LOCALE.to_string(),
-            theme: DEFAULT_THEME.to_string(),
-            page_color: DEFAULT_PAGE_COLOR.to_string(),
-            source_font: DEFAULT_SOURCE_FONT.to_string(),
-            render_font: DEFAULT_RENDER_FONT.to_string(),
-        }
+        settings_view(&SettingsFile::new_default())
     }
 }
 
@@ -260,19 +312,139 @@ fn checked_font_name(name: &str) -> AppResult<String> {
     Ok(trimmed.to_string())
 }
 
+/// Write one simple key. A value a reader would not accept (wrong enum
+/// word, out of range, off its grid) is refused with `BadSetting` and
+/// leaves the file untouched. Only that key changes. Unknown keys and
+/// every other key ride along unchanged.
+pub fn set_setting(path: &Path, change: &SettingChange) -> AppResult<Settings> {
+    let (key, value) = change.checked()?;
+    let mut file = load_file(path)?;
+    let _ = file.object.insert(key.to_string(), value);
+    save_file(path, &file)?;
+    Ok(settings_view(&file))
+}
+
+/// Write only `keys`, the full shortcut override map the page wants.
+///
+/// Every entry must be a valid binding or the whole map is refused with
+/// `BadShortcut` and the file is untouched. The reader hands the page only
+/// valid entries, so an entry already in the file that the reader would
+/// ignore (a bad action id or a bad combination) is one the page never
+/// saw. Those stay in the file beside the new map. A sent entry replaces
+/// a stored one with the same id.
+pub fn set_keys(path: &Path, keys: &BTreeMap<String, String>) -> AppResult<Settings> {
+    if let Some(id) = keys
+        .iter()
+        .find(|(id, combo)| !is_valid_binding(id, combo))
+        .map(|(id, _)| id)
+    {
+        return Err(AppError::BadShortcut { id: id.clone() });
+    }
+    let mut file = load_file(path)?;
+    let mut next = Map::new();
+    if let Some(Value::Object(stored)) = file.object.get("keys") {
+        for (id, value) in stored {
+            let readable = matches!(value, Value::String(combo) if is_valid_binding(id, combo));
+            if !readable {
+                let _ = next.insert(id.clone(), value.clone());
+            }
+        }
+    }
+    for (id, combo) in keys {
+        let _ = next.insert(id.clone(), Value::String(combo.clone()));
+    }
+    let _ = file.object.insert("keys".to_string(), Value::Object(next));
+    save_file(path, &file)?;
+    Ok(settings_view(&file))
+}
+
 fn settings_view(file: &SettingsFile) -> Settings {
+    let object = &file.object;
     Settings {
         locale: file.locale.clone(),
-        theme: resolved_setting(&file.object, "theme", THEMES.as_slice(), DEFAULT_THEME),
+        theme: resolved_setting(object, "theme", THEMES.as_slice(), DEFAULT_THEME),
         page_color: resolved_setting(
-            &file.object,
+            object,
             "page_color",
             PAGE_COLORS.as_slice(),
             DEFAULT_PAGE_COLOR,
         ),
-        source_font: resolved_font(&file.object, "source_font", DEFAULT_SOURCE_FONT),
-        render_font: resolved_font(&file.object, "render_font", DEFAULT_RENDER_FONT),
+        page_follow: resolved_bool(object, "page_follow", false),
+        accent: resolved_setting(object, "accent", ACCENTS.as_slice(), DEFAULT_ACCENT),
+        ui_size: resolved_setting(object, "ui_size", UI_SIZES.as_slice(), DEFAULT_UI_SIZE),
+        source_font: resolved_font(object, "source_font", DEFAULT_SOURCE_FONT),
+        render_font: resolved_font(object, "render_font", DEFAULT_RENDER_FONT),
+        source_size: resolved_grid(object, "source_size", &SOURCE_SIZE, DEFAULT_SOURCE_SIZE),
+        ligatures: resolved_bool(object, "ligatures", false),
+        render_size: resolved_grid(object, "render_size", &RENDER_SIZE, DEFAULT_RENDER_SIZE),
+        line_height: resolved_grid(object, "line_height", &LINE_HEIGHT, DEFAULT_LINE_HEIGHT),
+        align: resolved_setting(object, "align", ALIGNS.as_slice(), DEFAULT_ALIGN),
+        view: resolved_setting(object, "view", VIEWS.as_slice(), DEFAULT_VIEW),
+        line_numbers: resolved_bool(object, "line_numbers", true),
+        wrap: resolved_bool(object, "wrap", true),
+        autopair: resolved_bool(object, "autopair", true),
+        list_continue: resolved_bool(object, "list_continue", true),
+        autosave: resolved_bool(object, "autosave", true),
+        autosave_delay: resolved_choice_number(
+            object,
+            "autosave_delay",
+            AUTOSAVE_DELAYS.as_slice(),
+            DEFAULT_AUTOSAVE_DELAY,
+        ),
+        restore_tabs: resolved_bool(object, "restore_tabs", true),
+        pdf_paper: resolved_setting(
+            object,
+            "pdf_paper",
+            PDF_PAPERS.as_slice(),
+            DEFAULT_PDF_PAPER,
+        ),
+        pdf_margin: resolved_grid(object, "pdf_margin", &PDF_MARGIN, DEFAULT_PDF_MARGIN),
+        pdf_numbers: resolved_bool(object, "pdf_numbers", true),
+        pdf_open: resolved_bool(object, "pdf_open", false),
+        packages_online: resolved_bool(object, "packages_online", true),
+        drafts_dir: resolved_drafts_dir(object),
+        drafts_dir_in_use: String::new(),
+        keys: resolved_keys(object),
+        preview_tabs: resolved_bool(object, "preview_tabs", true),
+        confirm_delete: resolved_bool(object, "confirm_delete", true),
+        spellcheck: resolved_bool(object, "spellcheck", false),
+        toolbar: resolved_setting(object, "toolbar", TOOLBARS.as_slice(), DEFAULT_TOOLBAR),
+        status_bar: resolved_bool(object, "status_bar", true),
+        ui_style: resolved_setting(object, "ui_style", UI_STYLES.as_slice(), DEFAULT_UI_STYLE),
+        top_autohide: resolved_bool(object, "top_autohide", false),
+        sb_autohide: resolved_bool(object, "sb_autohide", false),
+        status_autohide: resolved_bool(object, "status_autohide", false),
+        vtb_autohide: resolved_bool(object, "vtb_autohide", true),
     }
+}
+
+/// The stored drafts folder when it is a non empty absolute path. Anything
+/// else reads as an empty string, which means the app data default. This does not
+/// check the disk; the start up code decides if the folder is usable.
+fn resolved_drafts_dir(object: &Map<String, Value>) -> String {
+    match object.get("drafts_dir") {
+        Some(Value::String(value)) if !value.is_empty() && Path::new(value).is_absolute() => {
+            value.clone()
+        }
+        _ => String::new(),
+    }
+}
+
+/// Only the valid shortcut entries. A `keys` value that is not an object
+/// reads as empty. A bad entry is ignored on its own and stays on disk.
+fn resolved_keys(object: &Map<String, Value>) -> BTreeMap<String, String> {
+    let Some(Value::Object(stored)) = object.get("keys") else {
+        return BTreeMap::new();
+    };
+    stored
+        .iter()
+        .filter_map(|(id, value)| match value {
+            Value::String(combo) if is_valid_binding(id, combo) => {
+                Some((id.clone(), combo.clone()))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// A missing key, a value that is not a string, or an illegal family
@@ -1979,5 +2151,596 @@ mod tests {
         let missing = dir.path().join("missing.json");
         assert!(set_fonts(&missing, "Bad\"Name", "Inter").is_err());
         assert!(!missing.exists());
+    }
+
+    // covers: AC-7, AC-39, a new file has every key at its default
+    #[test]
+    fn every_key_reads_as_its_default_when_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let original = "{\"locale\":\"pl\"}\n";
+        std::fs::write(&path, original).unwrap();
+        let loaded = load_settings(&path).unwrap();
+        assert!(!loaded.page_follow);
+        assert_eq!(loaded.accent, "blue");
+        assert_eq!(loaded.ui_size, "m");
+        assert_eq!(loaded.source_size, 13.0);
+        assert!(!loaded.ligatures);
+        assert_eq!(loaded.render_size, 17.0);
+        assert_eq!(loaded.line_height, 1.65);
+        assert_eq!(loaded.align, "left");
+        assert_eq!(loaded.view, "split");
+        assert!(loaded.line_numbers && loaded.wrap && loaded.autopair && loaded.list_continue);
+        assert!(loaded.autosave);
+        assert_eq!(loaded.autosave_delay, 1.0);
+        assert!(loaded.restore_tabs);
+        assert_eq!(loaded.pdf_paper, "A4");
+        assert_eq!(loaded.pdf_margin, 2.5);
+        assert!(loaded.pdf_numbers);
+        assert!(!loaded.pdf_open);
+        assert!(loaded.packages_online);
+        assert_eq!(loaded.drafts_dir, "");
+        assert!(loaded.keys.is_empty());
+        assert!(loaded.preview_tabs && loaded.confirm_delete);
+        assert!(!loaded.spellcheck);
+        assert_eq!(loaded.toolbar, "compact");
+        assert!(loaded.status_bar);
+        assert_eq!(loaded.ui_style, "fixed");
+        assert!(!loaded.top_autohide && !loaded.sb_autohide && !loaded.status_autohide);
+        assert!(loaded.vtb_autohide);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        let defaults = Settings::default();
+        assert_eq!(defaults.accent, loaded.accent);
+        assert_eq!(defaults.line_height, loaded.line_height);
+        assert_eq!(defaults.vtb_autohide, loaded.vtb_autohide);
+    }
+
+    // covers: AC-7, a wrong type, a bad range, an off grid number, or an unknown word
+    #[test]
+    fn a_bad_stored_value_reads_as_its_default_and_the_file_is_not_rewritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let original = serde_json::json!({
+            "locale": "en",
+            "page_follow": "yes",
+            "accent": "pink",
+            "ui_size": 1,
+            "source_size": 40,
+            "ligatures": 1,
+            "render_size": 12.5,
+            "line_height": 1.33,
+            "align": "center",
+            "view": "rendered",
+            "line_numbers": null,
+            "wrap": "false",
+            "autopair": [],
+            "list_continue": {},
+            "autosave": 0,
+            "autosave_delay": 3,
+            "restore_tabs": "no",
+            "pdf_paper": "a4",
+            "pdf_margin": 2.3,
+            "pdf_numbers": "true",
+            "pdf_open": 1,
+            "packages_online": "off",
+            "drafts_dir": "relative/drafts",
+            "preview_tabs": 0,
+            "confirm_delete": "1",
+            "spellcheck": "true",
+            "toolbar": "mini",
+            "status_bar": 1,
+            "ui_style": "floating",
+            "top_autohide": "x",
+            "sb_autohide": 2,
+            "status_autohide": null,
+            "vtb_autohide": "x",
+            "ai_enabled": true,
+        });
+        let text = format!("{original}\n");
+        std::fs::write(&path, &text).unwrap();
+        let loaded = load_settings(&path).unwrap();
+        assert_eq!(loaded.locale, "en");
+        assert!(!loaded.page_follow);
+        assert_eq!(loaded.accent, "blue");
+        assert_eq!(loaded.ui_size, "m");
+        assert_eq!(loaded.source_size, 13.0);
+        assert!(!loaded.ligatures);
+        assert_eq!(loaded.render_size, 17.0);
+        assert_eq!(loaded.line_height, 1.65);
+        assert_eq!(loaded.align, "left");
+        assert_eq!(loaded.view, "split");
+        assert!(loaded.line_numbers && loaded.wrap && loaded.autopair && loaded.list_continue);
+        assert!(loaded.autosave);
+        assert_eq!(loaded.autosave_delay, 1.0);
+        assert!(loaded.restore_tabs);
+        assert_eq!(loaded.pdf_paper, "A4");
+        assert_eq!(loaded.pdf_margin, 2.5);
+        assert!(loaded.pdf_numbers);
+        assert!(!loaded.pdf_open);
+        assert!(loaded.packages_online);
+        assert_eq!(loaded.drafts_dir, "");
+        assert!(loaded.preview_tabs && loaded.confirm_delete);
+        assert!(!loaded.spellcheck);
+        assert_eq!(loaded.toolbar, "compact");
+        assert!(loaded.status_bar);
+        assert_eq!(loaded.ui_style, "fixed");
+        assert!(!loaded.top_autohide && !loaded.sb_autohide && !loaded.status_autohide);
+        assert!(loaded.vtb_autohide);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+
+    // covers: AC-7, a good stored value is read as stored, ranges are inclusive
+    #[test]
+    fn good_stored_values_are_read_as_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let drafts = dir.path().join("my drafts");
+        let body = serde_json::json!({
+            "locale": "pl",
+            "page_follow": true,
+            "accent": "amber",
+            "ui_size": "l",
+            "source_size": 13.0,
+            "ligatures": true,
+            "render_size": 24,
+            "line_height": 1.3,
+            "align": "justify",
+            "view": "page",
+            "line_numbers": false,
+            "wrap": false,
+            "autopair": false,
+            "list_continue": false,
+            "autosave": false,
+            "autosave_delay": 0.5,
+            "restore_tabs": false,
+            "pdf_paper": "Letter",
+            "pdf_margin": 4,
+            "pdf_numbers": false,
+            "pdf_open": true,
+            "packages_online": false,
+            "drafts_dir": drafts.to_string_lossy(),
+            "preview_tabs": false,
+            "confirm_delete": false,
+            "spellcheck": true,
+            "toolbar": "full",
+            "status_bar": false,
+            "ui_style": "float",
+            "top_autohide": true,
+            "sb_autohide": true,
+            "status_autohide": true,
+            "vtb_autohide": false,
+        });
+        std::fs::write(&path, format!("{body}\n")).unwrap();
+        let loaded = load_settings(&path).unwrap();
+        assert!(loaded.page_follow);
+        assert_eq!(loaded.accent, "amber");
+        assert_eq!(loaded.ui_size, "l");
+        assert_eq!(loaded.source_size, 13.0);
+        assert!(loaded.ligatures);
+        assert_eq!(loaded.render_size, 24.0);
+        assert_eq!(loaded.line_height, 1.3);
+        assert_eq!(loaded.align, "justify");
+        assert_eq!(loaded.view, "page");
+        assert!(!loaded.line_numbers && !loaded.wrap && !loaded.autopair && !loaded.list_continue);
+        assert!(!loaded.autosave);
+        assert_eq!(loaded.autosave_delay, 0.5);
+        assert!(!loaded.restore_tabs);
+        assert_eq!(loaded.pdf_paper, "Letter");
+        assert_eq!(loaded.pdf_margin, 4.0);
+        assert!(!loaded.pdf_numbers);
+        assert!(loaded.pdf_open);
+        assert!(!loaded.packages_online);
+        assert_eq!(loaded.drafts_dir, drafts.to_string_lossy());
+        assert!(!loaded.preview_tabs && !loaded.confirm_delete);
+        assert!(loaded.spellcheck);
+        assert_eq!(loaded.toolbar, "full");
+        assert!(!loaded.status_bar);
+        assert_eq!(loaded.ui_style, "float");
+        assert!(loaded.top_autohide && loaded.sb_autohide && loaded.status_autohide);
+        assert!(!loaded.vtb_autohide);
+    }
+
+    // covers: AC-7, a number on its grid but past either end is not clamped
+    #[test]
+    fn numbers_past_the_range_read_as_the_default_not_the_edge() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let body = serde_json::json!({
+            "locale": "pl",
+            "source_size": 21,
+            "render_size": 12,
+            "line_height": 2.05,
+            "pdf_margin": 4.5,
+            "autosave_delay": 10,
+        });
+        std::fs::write(&path, format!("{body}\n")).unwrap();
+        let loaded = load_settings(&path).unwrap();
+        assert_eq!(loaded.source_size, 13.0);
+        assert_eq!(loaded.render_size, 17.0);
+        assert_eq!(loaded.line_height, 1.65);
+        assert_eq!(loaded.pdf_margin, 2.5);
+        assert_eq!(loaded.autosave_delay, 1.0);
+    }
+
+    // covers: AC-7, AC-26, the critical scenario of spec 0010
+    #[test]
+    fn bad_values_and_bad_shortcuts_read_as_defaults_and_the_file_bytes_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let original = "{\"locale\":\"pl\",\"source_size\":40,\"accent\":\"pink\",\"keys\":{\"save\":\"S\",\"toggle-sidebar\":\"Ctrl+Alt+J\"}}\n";
+        std::fs::write(&path, original).unwrap();
+        let loaded = load_settings(&path).unwrap();
+        assert_eq!(loaded.source_size, 13.0);
+        assert_eq!(loaded.accent, "blue");
+        assert!(!loaded.keys.contains_key("save"));
+        assert_eq!(loaded.keys["toggle-sidebar"], "Ctrl+Alt+J");
+        assert_eq!(loaded.keys.len(), 1);
+        assert_eq!(std::fs::read(&path).unwrap(), original.as_bytes());
+    }
+
+    // covers: AC-26, each keys entry stands on its own
+    #[test]
+    fn each_keys_entry_is_checked_on_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let body = serde_json::json!({
+            "locale": "pl",
+            "keys": {
+                "save": "Ctrl+Shift+S",
+                "Bad Id": "Ctrl+B",
+                "bold": 12,
+                "italic": "Ctrl+Alt+S",
+                "underline": "",
+                "future-action": "Ctrl+Alt+9",
+                "": "Ctrl+B",
+            }
+        });
+        let text = format!("{body}\n");
+        std::fs::write(&path, &text).unwrap();
+        let loaded = load_settings(&path).unwrap();
+        let expected = key_map(&[
+            ("save", "Ctrl+Shift+S"),
+            ("underline", ""),
+            ("future-action", "Ctrl+Alt+9"),
+        ]);
+        assert_eq!(loaded.keys, expected);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+
+        for not_an_object in [
+            serde_json::json!([]),
+            serde_json::json!("Ctrl+S"),
+            serde_json::json!(null),
+        ] {
+            let body = serde_json::json!({ "locale": "pl", "keys": not_an_object });
+            std::fs::write(&path, format!("{body}\n")).unwrap();
+            assert!(load_settings(&path).unwrap().keys.is_empty());
+        }
+    }
+
+    fn key_map(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
+        entries
+            .iter()
+            .map(|(id, combo)| (id.to_string(), combo.to_string()))
+            .collect()
+    }
+
+    // covers: AC-7, a drafts folder must be a non empty absolute path
+    #[test]
+    fn the_drafts_folder_must_be_absolute_and_not_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for bad in [
+            serde_json::json!(""),
+            serde_json::json!("drafts"),
+            serde_json::json!("..\\drafts"),
+            serde_json::json!(7),
+            serde_json::json!(null),
+        ] {
+            let body = serde_json::json!({ "locale": "pl", "drafts_dir": bad });
+            std::fs::write(&path, format!("{body}\n")).unwrap();
+            assert_eq!(load_settings(&path).unwrap().drafts_dir, "", "{bad}");
+        }
+        let absolute = dir.path().join("drafts");
+        let body = serde_json::json!({ "locale": "pl", "drafts_dir": absolute.to_string_lossy() });
+        std::fs::write(&path, format!("{body}\n")).unwrap();
+        assert_eq!(
+            load_settings(&path).unwrap().drafts_dir,
+            absolute.to_string_lossy()
+        );
+    }
+
+    // covers: AC-6, every simple key round trips through the setter and a reload
+    #[test]
+    fn every_simple_setter_stores_its_value_and_it_survives_a_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let changes = [
+            (SettingChange::PageFollow(true), "page_follow"),
+            (SettingChange::Accent("teal".into()), "accent"),
+            (SettingChange::UiSize("l".into()), "ui_size"),
+            (SettingChange::SourceSize(16.0), "source_size"),
+            (SettingChange::Ligatures(true), "ligatures"),
+            (SettingChange::RenderSize(20.0), "render_size"),
+            (SettingChange::LineHeight(1.8), "line_height"),
+            (SettingChange::Align("justify".into()), "align"),
+            (SettingChange::View("page".into()), "view"),
+            (SettingChange::LineNumbers(false), "line_numbers"),
+            (SettingChange::Wrap(false), "wrap"),
+            (SettingChange::Autopair(false), "autopair"),
+            (SettingChange::ListContinue(false), "list_continue"),
+            (SettingChange::Autosave(false), "autosave"),
+            (SettingChange::AutosaveDelay(5.0), "autosave_delay"),
+            (SettingChange::RestoreTabs(false), "restore_tabs"),
+            (SettingChange::PdfPaper("Letter".into()), "pdf_paper"),
+            (SettingChange::PdfMargin(3.5), "pdf_margin"),
+            (SettingChange::PdfNumbers(false), "pdf_numbers"),
+            (SettingChange::PdfOpen(true), "pdf_open"),
+            (SettingChange::PackagesOnline(false), "packages_online"),
+            (SettingChange::PreviewTabs(false), "preview_tabs"),
+            (SettingChange::ConfirmDelete(false), "confirm_delete"),
+            (SettingChange::Spellcheck(true), "spellcheck"),
+            (SettingChange::Toolbar("full".into()), "toolbar"),
+            (SettingChange::StatusBar(false), "status_bar"),
+            (SettingChange::UiStyle("float".into()), "ui_style"),
+            (SettingChange::TopAutohide(true), "top_autohide"),
+            (SettingChange::SbAutohide(true), "sb_autohide"),
+            (SettingChange::StatusAutohide(true), "status_autohide"),
+            (SettingChange::VtbAutohide(false), "vtb_autohide"),
+        ];
+        for (change, key) in &changes {
+            set_setting(&path, change).unwrap();
+            assert!(read_settings(&path).get(key).is_some(), "{key}");
+        }
+        let saved = load_settings(&path).unwrap();
+        assert!(saved.page_follow);
+        assert_eq!(saved.accent, "teal");
+        assert_eq!(saved.ui_size, "l");
+        assert_eq!(saved.source_size, 16.0);
+        assert!(saved.ligatures);
+        assert_eq!(saved.render_size, 20.0);
+        assert_eq!(saved.line_height, 1.8);
+        assert_eq!(saved.align, "justify");
+        assert_eq!(saved.view, "page");
+        assert!(!saved.line_numbers && !saved.wrap && !saved.autopair && !saved.list_continue);
+        assert!(!saved.autosave);
+        assert_eq!(saved.autosave_delay, 5.0);
+        assert!(!saved.restore_tabs);
+        assert_eq!(saved.pdf_paper, "Letter");
+        assert_eq!(saved.pdf_margin, 3.5);
+        assert!(!saved.pdf_numbers);
+        assert!(saved.pdf_open);
+        assert!(!saved.packages_online);
+        assert!(!saved.preview_tabs && !saved.confirm_delete);
+        assert!(saved.spellcheck);
+        assert_eq!(saved.toolbar, "full");
+        assert!(!saved.status_bar);
+        assert_eq!(saved.ui_style, "float");
+        assert!(saved.top_autohide && saved.sb_autohide && saved.status_autohide);
+        assert!(!saved.vtb_autohide);
+        let file = read_settings(&path);
+        assert_eq!(file["source_size"].to_string(), "16");
+        assert_eq!(file["line_height"].to_string(), "1.8");
+        assert_eq!(file["autosave_delay"].to_string(), "5");
+    }
+
+    // covers: AC-8, the critical scenario: 1.33 is refused and the bytes stay
+    #[test]
+    fn an_illegal_value_is_refused_and_the_file_stays_byte_for_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let original = "{\"locale\":\"en\",\"accent\":\"green\",\"zzz\":1}\n";
+        std::fs::write(&path, original).unwrap();
+        let refused = [
+            (SettingChange::LineHeight(1.33), "line_height"),
+            (SettingChange::LineHeight(2.05), "line_height"),
+            (SettingChange::LineHeight(1.25), "line_height"),
+            (SettingChange::LineHeight(f64::NAN), "line_height"),
+            (SettingChange::SourceSize(10.0), "source_size"),
+            (SettingChange::SourceSize(21.0), "source_size"),
+            (SettingChange::SourceSize(13.5), "source_size"),
+            (SettingChange::RenderSize(12.0), "render_size"),
+            (SettingChange::RenderSize(25.0), "render_size"),
+            (SettingChange::AutosaveDelay(3.0), "autosave_delay"),
+            (SettingChange::AutosaveDelay(0.0), "autosave_delay"),
+            (SettingChange::PdfMargin(2.3), "pdf_margin"),
+            (SettingChange::PdfMargin(0.5), "pdf_margin"),
+            (SettingChange::PdfMargin(4.5), "pdf_margin"),
+            (SettingChange::Accent("pink".into()), "accent"),
+            (SettingChange::Accent("Blue".into()), "accent"),
+            (SettingChange::Accent(String::new()), "accent"),
+            (SettingChange::UiSize("xl".into()), "ui_size"),
+            (SettingChange::Align("center".into()), "align"),
+            (SettingChange::View("rendered".into()), "view"),
+            (SettingChange::PdfPaper("a4".into()), "pdf_paper"),
+            (SettingChange::PdfPaper("A3".into()), "pdf_paper"),
+            (SettingChange::Toolbar("mini".into()), "toolbar"),
+            (SettingChange::UiStyle("floating".into()), "ui_style"),
+        ];
+        for (change, key) in refused {
+            let error = set_setting(&path, &change).unwrap_err();
+            assert!(
+                matches!(&error, AppError::BadSetting { key: bad } if bad == key),
+                "{change:?} gave {error}"
+            );
+            assert_eq!(std::fs::read(&path).unwrap(), original.as_bytes());
+        }
+        let missing = dir.path().join("missing.json");
+        assert!(set_setting(&missing, &SettingChange::LineHeight(1.33)).is_err());
+        assert!(!missing.exists());
+    }
+
+    // covers: AC-7, a broken settings file is still an error for the new writers
+    #[test]
+    fn a_broken_file_is_an_error_for_the_new_writers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, "{ broken").unwrap();
+        assert!(set_setting(&path, &SettingChange::Wrap(false)).is_err());
+        assert!(set_keys(&path, &BTreeMap::new()).is_err());
+        assert!(load_settings(&path).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ broken");
+    }
+
+    // covers: AC-9, the critical scenario: a write keeps ai_ and unknown keys
+    #[test]
+    fn a_write_changes_only_its_own_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let body = serde_json::json!({
+            "locale": "en",
+            "theme": "dark",
+            "ai_enabled": true,
+            "ai_model": {"name": "x"},
+            "future_field": [1, 2, 3],
+            "display_name": "Ada",
+            "keys": {"save": "Ctrl+Shift+S", "weird id": "Ctrl+B"},
+            "recent_notes": {"workspaces": {"c:/notes": ["a.typ"]}},
+            "session": {"tabs": ["c:/a.typ"], "active": "c:/a.typ"},
+        });
+        std::fs::write(&path, format!("{body}\n")).unwrap();
+        set_setting(&path, &SettingChange::Accent("violet".into())).unwrap();
+        let mut expected = body.clone();
+        expected["accent"] = serde_json::json!("violet");
+        assert_eq!(read_settings(&path), expected);
+
+        set_setting(&path, &SettingChange::LineHeight(1.5)).unwrap();
+        set_setting(&path, &SettingChange::Autosave(false)).unwrap();
+        let saved = read_settings(&path);
+        expected["line_height"] = serde_json::json!(1.5);
+        expected["autosave"] = serde_json::json!(false);
+        assert_eq!(saved, expected);
+        assert_eq!(saved["ai_enabled"], true);
+        assert_eq!(saved["future_field"], serde_json::json!([1, 2, 3]));
+    }
+
+    // covers: AC-9, set_keys keeps every other key and the unreadable entries
+    #[test]
+    fn set_keys_writes_only_keys_and_keeps_entries_the_page_never_saw() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let body = serde_json::json!({
+            "locale": "en",
+            "accent": "teal",
+            "ai_enabled": true,
+            "keys": {
+                "save": "Ctrl+Shift+S",
+                "bold": "Ctrl+Alt+B",
+                "Bad Id": "Ctrl+B",
+                "italic": "Ctrl+Alt+S",
+                "underline": 5,
+            },
+        });
+        std::fs::write(&path, format!("{body}\n")).unwrap();
+        let sent = key_map(&[("save", "Ctrl+Shift+F"), ("view-page", "")]);
+        let saved = set_keys(&path, &sent).unwrap();
+        assert_eq!(saved.keys, sent);
+        assert_eq!(saved.accent, "teal");
+        let file = read_settings(&path);
+        assert_eq!(file["locale"], "en");
+        assert_eq!(file["accent"], "teal");
+        assert_eq!(file["ai_enabled"], true);
+        assert_eq!(
+            file["keys"],
+            serde_json::json!({
+                "save": "Ctrl+Shift+F",
+                "view-page": "",
+                "Bad Id": "Ctrl+B",
+                "italic": "Ctrl+Alt+S",
+                "underline": 5,
+            })
+        );
+        assert_eq!(load_settings(&path).unwrap().keys, sent);
+
+        let empty = set_keys(&path, &BTreeMap::new()).unwrap();
+        assert!(empty.keys.is_empty());
+        assert_eq!(
+            read_settings(&path)["keys"],
+            serde_json::json!({"Bad Id": "Ctrl+B", "italic": "Ctrl+Alt+S", "underline": 5})
+        );
+    }
+
+    // covers: AC-8, one bad entry refuses the whole map and the bytes stay
+    #[test]
+    fn one_bad_shortcut_refuses_the_whole_map() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let original = "{\"locale\":\"pl\",\"keys\":{\"save\":\"Ctrl+Shift+S\"}}\n";
+        std::fs::write(&path, original).unwrap();
+        let cases = [
+            ("save", "S"),
+            ("save", "Ctrl+Alt+S"),
+            ("save", "Ctrl+C"),
+            ("save", "Alt+F4"),
+            ("save", "ctrl+s"),
+            ("Save", "Ctrl+Shift+S"),
+            ("", "Ctrl+Shift+S"),
+        ];
+        for (id, combo) in cases {
+            let sent = key_map(&[("view-page", "Ctrl+Alt+R"), (id, combo)]);
+            let error = set_keys(&path, &sent).unwrap_err();
+            assert!(
+                matches!(&error, AppError::BadShortcut { id: bad } if bad == id),
+                "{id} {combo} gave {error}"
+            );
+            assert_eq!(std::fs::read(&path).unwrap(), original.as_bytes());
+        }
+        let missing = dir.path().join("missing.json");
+        assert!(set_keys(&missing, &key_map(&[("save", "S")])).is_err());
+        assert!(!missing.exists());
+    }
+
+    // covers: AC-8, the setter error names the key and the shortcut error names the action
+    #[test]
+    fn the_new_errors_name_what_was_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert_eq!(
+            set_setting(&path, &SettingChange::LineHeight(1.33))
+                .unwrap_err()
+                .to_string(),
+            "invalid value for setting: line_height"
+        );
+        assert_eq!(
+            set_keys(&path, &key_map(&[("save", "S")]))
+                .unwrap_err()
+                .to_string(),
+            "invalid shortcut for action: save"
+        );
+    }
+
+    // covers: AC-8, the page sends the change as a tagged value
+    #[test]
+    fn a_setting_change_reads_from_its_tagged_json() {
+        let change: SettingChange =
+            serde_json::from_str(r#"{"key":"line_height","value":1.5}"#).unwrap();
+        assert_eq!(change, SettingChange::LineHeight(1.5));
+        let change: SettingChange =
+            serde_json::from_str(r#"{"key":"sb_autohide","value":true}"#).unwrap();
+        assert_eq!(change, SettingChange::SbAutohide(true));
+        let change: SettingChange =
+            serde_json::from_str(r#"{"key":"pdf_paper","value":"A5"}"#).unwrap();
+        assert_eq!(change, SettingChange::PdfPaper("A5".to_string()));
+        assert!(serde_json::from_str::<SettingChange>(r#"{"key":"wrap","value":"yes"}"#).is_err());
+        assert!(serde_json::from_str::<SettingChange>(r#"{"key":"locale","value":"en"}"#).is_err());
+    }
+
+    // covers: AC-39, no ai_ key is read or written by any reader or writer
+    #[test]
+    fn ai_keys_are_never_read_or_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let body = serde_json::json!({"locale": "pl", "ai_enabled": "maybe", "ai_provider": 3});
+        let text = format!("{body}\n");
+        std::fs::write(&path, &text).unwrap();
+        load_settings(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        let needle = ["\"ai", "_"].concat();
+        for source in [
+            include_str!("settings.rs"),
+            include_str!("settings/keys.rs"),
+        ] {
+            let code = source.split("#[cfg(test)]").next().unwrap();
+            assert!(!code.contains(&needle));
+        }
     }
 }

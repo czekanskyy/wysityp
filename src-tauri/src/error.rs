@@ -34,6 +34,12 @@ pub enum AppError {
     BadPageColor(String),
     #[error("invalid font name: {0}")]
     BadFont(String),
+    /// `key` is the settings key whose value a reader would not accept.
+    #[error("invalid value for setting: {key}")]
+    BadSetting { key: String },
+    /// `id` is the action id whose shortcut is not a valid combination.
+    #[error("invalid shortcut for action: {id}")]
+    BadShortcut { id: String },
     #[error("settings are not ready yet")]
     SettingsNotReady,
     /// The page matches this prefix. The words after it are for logs.

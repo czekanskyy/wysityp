@@ -77,6 +77,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::set_theme,
         commands::set_page_color,
         commands::set_fonts,
+        commands::set_setting,
+        commands::set_keys,
         commands::greeting_name,
         commands::create_draft,
         commands::open_loose_file,

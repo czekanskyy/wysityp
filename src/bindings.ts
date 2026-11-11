@@ -38,6 +38,13 @@ export const commands = {
 	/**  Write the editor families. The note file is not changed. */
 	setFonts: (sourceFont: string, renderFont: string) => typedError<Settings, string>(__TAURI_INVOKE("set_fonts", { sourceFont, renderFont })),
 	/**
+	 *  Write one simple settings key. An illegal value is refused and the
+	 *  file stays as it was.
+	 */
+	setSetting: (change: SettingChange) => typedError<Settings, string>(__TAURI_INVOKE("set_setting", { change })),
+	/**  Write the full shortcut override map. One bad entry refuses the map. */
+	setKeys: (keys: { [key in string]: string }) => typedError<Settings, string>(__TAURI_INVOKE("set_keys", { keys })),
+	/**
 	 *  The spoken greeting word, or an empty string. Never an error on the page.
 	 * 
 	 *  A saved `display_name` wins. Otherwise the account display name is
@@ -161,17 +168,67 @@ export type SessionRestore = {
 };
 
 /**
+ *  One simple key and the typed value the page wants to store. The tag
+ *  is the key name in the file. Strings are checked here against the
+ *  same lists the readers use, so the file rule holds whatever the page
+ *  sends. `locale`, `theme`, `page_color`, the fonts, `keys`, and
+ *  `drafts_dir` have their own writers.
+ */
+export type SettingChange = { key: "page_follow"; value: boolean } | { key: "accent"; value: string } | { key: "ui_size"; value: string } | { key: "source_size"; value: number } | { key: "ligatures"; value: boolean } | { key: "render_size"; value: number } | { key: "line_height"; value: number } | { key: "align"; value: string } | { key: "view"; value: string } | { key: "line_numbers"; value: boolean } | { key: "wrap"; value: boolean } | { key: "autopair"; value: boolean } | { key: "list_continue"; value: boolean } | { key: "autosave"; value: boolean } | { key: "autosave_delay"; value: number } | { key: "restore_tabs"; value: boolean } | { key: "pdf_paper"; value: string } | { key: "pdf_margin"; value: number } | { key: "pdf_numbers"; value: boolean } | { key: "pdf_open"; value: boolean } | { key: "packages_online"; value: boolean } | { key: "preview_tabs"; value: boolean } | { key: "confirm_delete"; value: boolean } | { key: "spellcheck"; value: boolean } | { key: "toolbar"; value: string } | { key: "status_bar"; value: boolean } | { key: "ui_style"; value: string } | { key: "top_autohide"; value: boolean } | { key: "sb_autohide"; value: boolean } | { key: "status_autohide"; value: boolean } | { key: "vtb_autohide"; value: boolean };
+
+/**
  *  What the page is allowed to see. Recent notes stay on their own
  *  command so the workspace identity never travels to the page.
- *  `source_font` and `render_font` are editor families only. A missing
- *  or illegal stored name is read as the shipped default and left on disk.
+ *  `source_font` and `render_font` are editor families only. Every field
+ *  is the resolved value of one key in the settings file: a missing or
+ *  illegal stored value is read as the shipped default and left on disk.
+ * 
+ *  `drafts_dir` is the stored folder when it is a non empty absolute path,
+ *  else an empty string (the app data default). `drafts_dir_in_use` is the folder
+ *  the access gate really uses this session. Rust commands fill it in;
+ *  the settings reader leaves it empty. `keys` holds only the valid
+ *  shortcut entries, an empty string meaning the shortcut was removed.
  */
 export type Settings = {
 	locale: string,
 	theme: string,
 	page_color: string,
+	page_follow: boolean,
+	accent: string,
+	ui_size: string,
 	source_font: string,
 	render_font: string,
+	source_size: number,
+	ligatures: boolean,
+	render_size: number,
+	line_height: number,
+	align: string,
+	view: string,
+	line_numbers: boolean,
+	wrap: boolean,
+	autopair: boolean,
+	list_continue: boolean,
+	autosave: boolean,
+	autosave_delay: number,
+	restore_tabs: boolean,
+	pdf_paper: string,
+	pdf_margin: number,
+	pdf_numbers: boolean,
+	pdf_open: boolean,
+	packages_online: boolean,
+	drafts_dir: string,
+	drafts_dir_in_use: string,
+	keys: { [key in string]: string },
+	preview_tabs: boolean,
+	confirm_delete: boolean,
+	spellcheck: boolean,
+	toolbar: string,
+	status_bar: boolean,
+	ui_style: string,
+	top_autohide: boolean,
+	sb_autohide: boolean,
+	status_autohide: boolean,
+	vtb_autohide: boolean,
 };
 
 /**  One template open in the editor. `name` is the file name, including `.typ`. */

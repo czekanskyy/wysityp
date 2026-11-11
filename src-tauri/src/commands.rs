@@ -802,32 +802,46 @@ pub fn hold_close(state: State<'_, AppState>) {
     state.close_guard.hold();
 }
 
+/// The settings the page may see, with the drafts folder the access gate
+/// really uses this session filled in.
+fn settings_for_page(state: &AppState, mut settings: Settings) -> Result<Settings, String> {
+    settings.drafts_dir_in_use = access_gate(state)?
+        .drafts_dir()
+        .to_string_lossy()
+        .to_string();
+    Ok(settings)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
     let path = settings_file(&state)?;
-    settings::load_settings(&path).map_err(String::from)
+    let loaded = settings::load_settings(&path).map_err(String::from)?;
+    settings_for_page(&state, loaded)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn set_locale(state: State<'_, AppState>, locale: String) -> Result<Settings, String> {
     let path = settings_file(&state)?;
-    settings::set_locale(&path, &locale).map_err(String::from)
+    let saved = settings::set_locale(&path, &locale).map_err(String::from)?;
+    settings_for_page(&state, saved)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn set_theme(state: State<'_, AppState>, theme: String) -> Result<Settings, String> {
     let path = settings_file(&state)?;
-    settings::set_theme(&path, &theme).map_err(String::from)
+    let saved = settings::set_theme(&path, &theme).map_err(String::from)?;
+    settings_for_page(&state, saved)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn set_page_color(state: State<'_, AppState>, page_color: String) -> Result<Settings, String> {
     let path = settings_file(&state)?;
-    settings::set_page_color(&path, &page_color).map_err(String::from)
+    let saved = settings::set_page_color(&path, &page_color).map_err(String::from)?;
+    settings_for_page(&state, saved)
 }
 
 /// Write the editor families. The note file is not changed.
@@ -839,7 +853,33 @@ pub fn set_fonts(
     render_font: String,
 ) -> Result<Settings, String> {
     let path = settings_file(&state)?;
-    settings::set_fonts(&path, &source_font, &render_font).map_err(String::from)
+    let saved = settings::set_fonts(&path, &source_font, &render_font).map_err(String::from)?;
+    settings_for_page(&state, saved)
+}
+
+/// Write one simple settings key. An illegal value is refused and the
+/// file stays as it was.
+#[tauri::command]
+#[specta::specta]
+pub fn set_setting(
+    state: State<'_, AppState>,
+    change: settings::SettingChange,
+) -> Result<Settings, String> {
+    let path = settings_file(&state)?;
+    let saved = settings::set_setting(&path, &change).map_err(String::from)?;
+    settings_for_page(&state, saved)
+}
+
+/// Write the full shortcut override map. One bad entry refuses the map.
+#[tauri::command]
+#[specta::specta]
+pub fn set_keys(
+    state: State<'_, AppState>,
+    keys: std::collections::BTreeMap<String, String>,
+) -> Result<Settings, String> {
+    let path = settings_file(&state)?;
+    let saved = settings::set_keys(&path, &keys).map_err(String::from)?;
+    settings_for_page(&state, saved)
 }
 
 /// The spoken greeting word, or an empty string. Never an error on the page.
