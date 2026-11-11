@@ -2,7 +2,7 @@
 
 Branch `feat/settings-modal`. Spec `docs/specs/0010-settings-modal-settings-keys/index.md`. Date 2026-11-11.
 
-## Verdict: FAIL
+## Verdict: FAIL (first pass; superseded by "Re-verify (2026-11-11)" at the end, which is PASS)
 
 One acceptance criterion is not met, and the cause is a bug that can lose a note. Closing the active tab while another tab is open does not close it, and a later save writes the closed tab's text into the neighbour's file (see F1). Everything else you can drive natively passed, with a few criteria proven only partly in the real app (listed under "Not proven natively"). Nothing was ticked in `docs/scope/scope.md`.
 
@@ -191,3 +191,111 @@ Not touched:
 
 - The low contrast of source text on the dark theme with the beige page colour (not measured).
 - A related finding from the test above: switching away from a clean note that has CRLF line endings saves it with LF, with no edit. That is the existing line ending follow-up in the spec.
+
+## Re-verify (2026-11-11)
+
+Branch `feat/settings-modal` at `4de9cd8`. This pass checked the F1 fix (`ba50e35`) and the polish pass (`217f5c6`, `79fe499`, `4de9cd8`) in the real native app. Scratch folder `S` is the same as above. Everything of this pass is in `S\rv\` (called `R` below).
+
+### Verdict: PASS, with two open items that are not acceptance criteria
+
+Every acceptance criterion now passes. AC-22 passes natively. AC-29, the online path of AC-31 and the real clear of AC-32 stay "proven by Rust tests" (see "Not proven natively" above, unchanged). Two things are still wrong and are not ACs:
+
+1. The "no stale nav focus ring on mouse reopen" fix does not work in the real app (P5 below).
+2. A clean CRLF note is rewritten with LF when you leave its tab or close it, with no edit (the line ending finding below). This is the follow up already listed in the spec at line 314. This pass adds exact numbers and shows it also happens on a plain open then close.
+
+The Verify box in `docs/scope/scope.md` is ticked on this basis. If you treat either open item as a blocker, untick it.
+
+### How it was run
+
+- Same method as above: `bun run tauri dev`, WebView2 over CDP on 9222, 1440 by 900, native folder picker driven with `SendKeys`. Prototype from `python -m http.server 5199` read in a headless Edge on 9333.
+- Data protection, stricter this time. Before the app started, `settings.json` and the whole drafts and templates folders were copied to `R\backup\` with hashes in `R\backup\hashes.txt`. The drafts folder setting was pointed at an empty throwaway folder (`R\drafts`) and the stored session was removed, so the real draft never opened. All typing happened in throwaway notes in `R\notes\` (`a.typ`, `b.typ`, `crlf1.typ`, `crlf2.typ`, `plain.typ`). No real draft tab was ever opened, typed in or closed.
+- The app and dev server, the prototype server and the headless Edge were killed, and no process of mine is left (checked with `Get-Process` and `netstat`).
+
+### 1. F1 and AC-22: closing the active tab
+
+Script `R\f1.mjs`, output `R\f1-out.txt`. Two notes open (`a.typ`, `b.typ`), type `zzz` in `a.typ`, close `a.typ`, then wait 3.5 s, blur, and press `Ctrl+S`.
+
+| Close way | Autosave | Tab gone | Editor shows | `b.typ` bytes after timer, blur, `Ctrl+S` | `a.typ` on disk |
+|---|---|---|---|---|---|
+| close button | on | yes, tabs `["b.typ*"]` | `= Bravo\nbravo line\n\n` | unchanged (`b unchanged: true` three times) | `= Alpha\nalpha line\nzzz` |
+| close button | off | yes | the neighbour | unchanged | same text, saved by the close |
+| `Ctrl+W` | on | yes | the neighbour | unchanged | same |
+| `Ctrl+W` | off | yes | the neighbour | unchanged | same |
+| middle click | on | yes | the neighbour | unchanged | same |
+| middle click | off | yes | the neighbour | unchanged | same |
+
+With autosave off the tab showed a dirty dot before the close and the close still saved the text, as AC-22 asks. No dialog appeared (`dialogs: []`). The earlier symptom (closed tab stays, neighbour overwritten) did not occur in any of the six runs.
+
+Tab switching, script `R\sw.mjs`, output `R\sw-out.txt`: type `AAA` in `a.typ` and `BBB` in `b.typ`, then switch back and forth five times, autosave on and off. Each switch showed the right tab's own text (`on a.typ editor: "= Alpha\nalpha line\nAAA"`, `on b.typ editor: "= Bravo\nbravo line\nBBB"`). On disk after more typing, `a.typ` held only `AAAa2` and `b.typ` only `BBBb2`. Closing `b.typ` (the right tab) and pressing `Ctrl+S` changed neither file's text. Result: AC-22 met.
+
+### 2. Line endings (CRLF), exact finding
+
+Script `R\le.mjs`, output `R\le-out.txt`. Files were written with CRLF by the script. Hashes are the first 12 characters of sha256, lengths in bytes.
+
+| Step | `crlf1.typ` | `crlf2.typ` | `plain.typ` |
+|---|---|---|---|
+| at start (written by script) | `ea241312deab`, 37 B, 3 CRLF | `46da8ea5ee69`, 24 B, 2 CRLF | `04942afc7d11`, 30 B, 2 CRLF |
+| open `crlf1.typ` | unchanged | unchanged | unchanged |
+| open `crlf2.typ` (so `crlf1.typ` is left) | `b2ea40ff2ee0`, 34 B, 0 CRLF | unchanged | unchanged |
+| switch to `crlf1.typ` (so `crlf2.typ` is left) | same | `3fa2c6fed892`, 22 B, 0 CRLF | unchanged |
+| focus the editor, then blur | no change | no change | unchanged |
+| close both tabs | no change | no change | unchanged |
+| open `plain.typ` | | | unchanged |
+| close `plain.typ`, no edit | | | `7ecd5329965c`, 28 B, 0 CRLF |
+
+- Yes, a clean CRLF note is rewritten with LF when you switch away from its tab, with no edit and no dirty dot. Each rewrite drops one byte per line break (37 to 34, 24 to 22, 30 to 28).
+- It also happens on a plain open then close of one note (`plain.typ`: `04942afc…` to `7ecd5329…`, mtime changes), so you do not need two tabs.
+- It does not happen on open alone, focus, or blur.
+- It happens with autosave on and with autosave off (the run was repeated, hashes identical).
+- After typing `Q` and saving, `crlf1.typ` was `390b841d69ce`, 35 B, `"= Crlf one\nfirst line\nsecond line\nQ"`, so an edit also leaves LF only.
+- Cause: CodeMirror reads the file with its line breaks as LF, and the leave or close flush writes the editor text back. This is the open item at spec line 314 ("Check that saving keeps CRLF or LF as found"). It is not a regression of F1, and it touches nothing outside the note you opened. It does break the invariant that the note on disk only changes when you change it, so it should be fixed soon.
+
+### 3. Polish items
+
+| # | Item | Verdict | Evidence |
+|---|---|---|---|
+| P1 | Thin scrollbar | PASS | The modal scroller is 10 px wide in the app and in the prototype (`R\app\*.metrics.json` against `R\proto\*.metrics.json`, script `R\pm.mjs`). Shots `R\app\dark-1440-keys.png`, `R\proto\dark-1440-keys.png`. |
+| P2 | Preview column position | PASS | Card top 104 against 104.4, "Źródło" caption 548 against 548.4, mini page 589.4 against 589.8 (app against prototype, `R\app\dark-general.metrics.json` and `R\proto\dark-general.metrics.json`). |
+| P3 | Path row in Pliki i foldery | PARTLY | One row, and the long path wraps inside its own box, as the fix says. But the look still differs from the prototype (U1 below). `R\app\light-1440-files.png`, `R\proto\light-1440-files.png`. |
+| P4 | Package list reload on reopen | PASS | Added a fake package while the modal was closed, reopened on Pakiety, and the new row showed with no section change. Shots `R\shots\pk-reopen-1.png`, `R\shots\pk-reopen-2.png`, script `R\pk.mjs`. The fake package folder was removed after. |
+| P5 | No stale nav ring on mouse reopen | FAIL | After a mouse reopen the last used nav button still shows the blue ring: `R\shots\pl-nav-mouse-reopen.png` (compare `pl-nav-key-reopen.png`, `pl-nav-unfocused-current.png`; scripts `Rpl1.mjs`, `Rpl1b.mjs`). Cause: the ring is a `box-shadow` set in `src/app.css:67-73` (`button:focus-visible`). The new rule in `src/styles/settings.css:280-282` (`dialog.settings-modal.quiet .st-nav button:focus-visible { outline: none; }`) removes only the `outline`, not the `box-shadow`, so the ring stays. A jsdom test cannot see this because jsdom computes no cascade. Fix idea: also set `box-shadow: none` in that rule. |
+| P6 | Esc clears the recorder notice | PASS | Triggered a refusal notice, started a recording, pressed `Esc`: the recording stopped and the notice was gone. `R\shots\pl-esc-notice.png`, script `R\pl2.mjs`. |
+| P7 | No extra Tab stop | PARTLY | The preview box and the source `pre` are no longer stops (`tabindex="-1"`). One empty stop still sits at the wrap point of the cycle in every section, and the shortcut sheet shows the same, so it is the platform's own modal behaviour (WebView2 puts `BODY` in the cycle when the last control is passed). I count this as not an app bug. Scripts `R\pl3.mjs`, `R\pl3b.mjs`, `R\pl3c.mjs`. |
+| P8 | Stepper double click | PASS | Source size 13 to 15 with two quick clicks, 13 to 16 with three. Script `R\pl4.mjs`. |
+
+### 4. Fresh screenshot pass against the prototype
+
+1440 by 900, light and dark, all ten sections, and the modal at 760 in light. Screenshots: `R\app\{light,dark}-1440-{general,appearance,keys,editor,page,pdf,packages,files,privacy,about}.png` and `R\app\light-760-appearance.png`. Prototype shots in `R\proto\` with the same names. Side by side composites: `R\comp-{light,dark}-{general-appearance,keys-editor,page-pdf,packages-files,privacy-about}.png`. Text was also diffed (`R\app\*.txt` against `R\proto\*.txt`): every text difference is on the spec's recorded list.
+
+The ring on Ogólne seen in my app shots is my script (a JS click leaves focus there), not the app. P5 is the real ring finding.
+
+Differences the spec's recorded list does not cover:
+
+- U1: Pliki i foldery path styling. The app shows the path in a tinted box in regular weight with the "Zmień…" button pushed to the right edge. The prototype shows a bold plain path with the button right after it. `R\app\light-1440-files.png` and `R\proto\light-1440-files.png`.
+- U2: Źródło preview markers. In the app the `=` and `*` markers are bright, the prototype's are muted, and the comment line is upright where the prototype's is italic. `R\z-source-dark.png`, `R\comp-dark-keys-editor.png`.
+- U3: mini page preview. The text is a little larger and the heading lighter, so the callout wraps on a different line. `R\z-minipage-dark.png`.
+
+The Pakiety section shows an empty list in the app and a sample list in the prototype. That is a data state, not a difference.
+
+Still open from the recorded list and unchanged: shortcut groups and labels, the page font hint, ligature glyphs, rows stacked at 760.
+
+### Not proven natively (unchanged)
+
+- AC-29: opening the PDF viewer (Rust tests).
+- AC-31: the online path and an actual "no network request" check (Rust tests for the gate).
+- AC-32: the real cache delete and freed size message (Rust tests).
+- AC-13: drag handles do not exist yet.
+
+### Restore and clean up
+
+`settings.json` was copied back from `R\backup\settings.json` after the app was stopped. Hashes after, compared with `R\backup\hashes.txt`:
+
+| File | sha256 | Same as backup |
+|---|---|---|
+| `%APPDATA%\app.wysityp\settings.json` | `8f1c04ee1f20e0b58db10947a4266c6097e51df0af5dbafc5739906ec9f95aa1` | yes |
+| `%APPDATA%\app.wysityp\drafts\untitled.typ` | `b6a2655c29c082d6b45e08f57aab50284c847950b3954c7b5b363a7dca818086` | yes |
+| `%APPDATA%\app.wysityp\templates\CON.typ` | `2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881` | yes |
+
+- `wysityp.log` gained app start lines (the app's own log, not in the backup).
+- `%LOCALAPPDATA%\typst` does not exist, so the real package cache was never created or cleared.
+- No real draft or note was opened, edited, moved or deleted.
