@@ -12,7 +12,7 @@ The shell is Tauri 2. The page is Svelte 5 and TypeScript, built with Vite (not 
 
 Page packages are installed with Bun. `bun.lock` is committed. Rust versions are pinned in `src-tauri/Cargo.lock`.
 
-Settings are one JSON file in the app config folder, written by Rust. The chosen language is the `locale` field in that file (Polish by default). The interface theme is the `theme` field (`system`, `light`, or `dark`). The note page colour is the `page_color` field (`white`, `beige`, `graphite`, or `oled`). A missing or illegal value is left on disk and read as `system` or `white`. The editor families are `source_font` (default JetBrains Mono) and `render_font` (default Inter). A missing or illegal family is left on disk and read as that default. Those names are never written into a note.
+Settings are one JSON file in the app config folder, written by Rust. The chosen language is the `locale` field in that file (Polish by default). The interface theme is the `theme` field (`system`, `light`, or `dark`). The note page colour is the `page_color` field (`white`, `beige`, `graphite`, or `oled`). A missing or illegal value is left on disk and read as `system` or `white`. The editor families are `source_font` (default JetBrains Mono) and `render_font` (default Inter). A missing or illegal family is left on disk and read as that default. Those names are never written into a note. Many more keys sit in the same file now (accent, UI size, editor and PDF options, packages, drafts folder, shortcut overrides under `keys`). Spec 0010 holds the key table, each key's check and default. Simple keys are written through `set_setting`, shortcuts through `set_keys`. A writer refuses an illegal value and leaves the file unchanged, and every write keeps the keys it does not know. The settings modal is `src/lib/ui/SettingsModal.svelte`.
 
 ## Layout
 
@@ -40,7 +40,7 @@ bun run rust:clippy
 bun run rust:test
 ```
 
-`bun run messages` compiles Paraglide into `src/paraglide/` (that directory is gitignored). `check` runs that compile, then `svelte-check`, because the checker reads the generated files and does not start Vite. `test` is Vitest (`src/**/*.test.ts`). `build` is the Vite page build. `lint` is ESLint (flat config) with `typescript-eslint` and `eslint-plugin-svelte`. `format` writes with Prettier and `prettier-plugin-svelte`. `format:check` only reports drift. Prettier keeps each file's existing line endings (`endOfLine: "auto"`), so a Windows checkout is not rewritten from CRLF to LF.
+`bun run messages` compiles Paraglide into `src/paraglide/` (that directory is gitignored). `check` runs that compile, then `svelte-check`, because the checker reads the generated files and does not start Vite. `test` is Vitest (`src/**/*.test.ts`). Most tests run on plain node. A component test starts with `// @vitest-environment jsdom`, and its helpers are in `src/lib/ui/testSupport.svelte.ts`. `build` is the Vite page build. `lint` is ESLint (flat config) with `typescript-eslint` and `eslint-plugin-svelte`. `format` writes with Prettier and `prettier-plugin-svelte`. `format:check` only reports drift. Prettier keeps each file's existing line endings (`endOfLine: "auto"`), so a Windows checkout is not rewritten from CRLF to LF.
 
 Rust is not formatted or linted by those page tools. `bun run rust:fmt` applies `cargo fmt --manifest-path src-tauri/Cargo.toml`. `bun run rust:fmt:check` is that command plus `-- --check`. `bun run rust:clippy` is `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`. `bun run rust:test` is `cargo test --manifest-path src-tauri/Cargo.toml`. Install the `rustfmt` and `clippy` components before those Rust checks (`rustup component add rustfmt clippy`). GitHub Actions runs the page checks and these Rust checks on `windows-latest` (`.github/workflows/ci.yml`).
 
@@ -56,6 +56,9 @@ These come from spec 0001 and the scaffold. Later features keep them.
 - Theme and page colour live only in that same settings file. `system` leaves `data-theme` off `html`, so the window follows the system setting. A PDF export does not read `page_color`.
 - Every app string exists in both `messages/pl.json` and `messages/en.json`.
 - Do not hand edit `src/bindings.ts` or `src/paraglide/`.
+- A note keeps its own line endings (CRLF stays CRLF), and a note that has not changed is never written.
+- A draft is only a top level `.typ` file of the drafts folder. A note in a subfolder of it is an ordinary file.
+- Every Typst package download goes through the gate in `src-tauri/src/packages.rs`, which refuses while `packages_online` is off.
 - No tracking. The app is offline first. The only network use in this stack is fetching a Typst package the first time a note imports it, and only while online.
 
 ## Commits
