@@ -12,6 +12,31 @@ export function clampSidebarWidth(width: number): number {
   return Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width)));
 }
 
+/** How far one arrow key press moves the sidebar edge. */
+export const SIDEBAR_STEP = 16;
+
+/**
+ * The width a key on the resize separator asks for, or null for a key it
+ * does not use: arrows move the edge, Home and End go to the limits, and
+ * Enter restores the start width (as a double click does).
+ */
+export function sidebarWidthForKey(key: string, width: number): number | null {
+  switch (key) {
+    case "ArrowLeft":
+      return clampSidebarWidth(width - SIDEBAR_STEP);
+    case "ArrowRight":
+      return clampSidebarWidth(width + SIDEBAR_STEP);
+    case "Home":
+      return SIDEBAR_MIN;
+    case "End":
+      return SIDEBAR_MAX;
+    case "Enter":
+      return SIDEBAR_START;
+    default:
+      return null;
+  }
+}
+
 /** The notes under these nodes, at every depth. */
 export function countNotes(nodes: readonly TreeNode[]): number {
   let total = 0;

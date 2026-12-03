@@ -285,6 +285,7 @@ Every string below is new unless marked *existing*. Keys are a suggestion; `/dev
 | `name_taken` | Ta nazwa jest już zajęta. | That name is already taken. |
 | `sb_edge` | Schowaj albo pokaż pasek boczny ({key}) | Hide or show the sidebar ({key}) |
 | `sb_resize` | Przeciągnij, aby zmienić szerokość. Podwójne kliknięcie przywraca domyślną. | Drag to change the width. Double click restores the default. |
+| `sb_resize_label` | Szerokość paska bocznego | Sidebar width |
 | `menu_collapse_all` | Zwiń wszystkie | Collapse all |
 | `menu_open_file` | Otwórz plik… | Open file… |
 | `menu_sample` | Utwórz przykładową notatkę | Create a sample note |

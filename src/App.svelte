@@ -14,7 +14,12 @@
   import Welcome from "./lib/shell/Welcome.svelte";
   import { registerLayer } from "./lib/layers";
   import { createSession } from "./lib/state/session.svelte";
-  import { SIDEBAR_START } from "./lib/sidebarModel";
+  import {
+    SIDEBAR_MAX,
+    SIDEBAR_MIN,
+    SIDEBAR_START,
+    sidebarWidthForKey,
+  } from "./lib/sidebarModel";
   import type { StartupAppearance } from "./lib/appearance";
   import { DEFAULT_RENDER_FONT, DEFAULT_SOURCE_FONT } from "./lib/fonts";
 
@@ -91,6 +96,15 @@
     handle.addEventListener("pointerup", stop);
     handle.addEventListener("pointercancel", stop);
   }
+
+  /** The keyboard path of the same edge (arrows, Home, End, Enter). */
+  function resizeByKey(event: KeyboardEvent) {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    const width = sidebarWidthForKey(event.key, session.sidebarWidth);
+    if (width === null) return;
+    event.preventDefault();
+    session.setSidebarWidth(width);
+  }
 </script>
 
 <svelte:window
@@ -152,14 +166,21 @@
       onTheme={() => void session.cycleTheme()}
     />
   </aside>
+  <!-- A focusable separator is an interactive widget (ARIA window splitter). -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="sb-resize"
     role="separator"
+    tabindex={session.sidebarCollapsed ? -1 : 0}
     aria-orientation="vertical"
-    aria-hidden="true"
+    aria-label={session.sidebarCopy.resizeLabel}
+    aria-valuenow={session.sidebarWidth}
+    aria-valuemin={SIDEBAR_MIN}
+    aria-valuemax={SIDEBAR_MAX}
     title={session.sidebarCopy.resize}
     onpointerdown={startResize}
     ondblclick={() => session.setSidebarWidth(SIDEBAR_START)}
+    onkeydown={resizeByKey}
   ></div>
   <button
     type="button"

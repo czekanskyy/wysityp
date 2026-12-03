@@ -386,6 +386,7 @@
   "cycle_theme": "Przełącz motyw",
   "sb_edge": "Schowaj albo pokaż pasek boczny ({key})",
   "sb_resize": "Przeciągnij, aby zmienić szerokość. Podwójne kliknięcie przywraca domyślną.",
+  "sb_resize_label": "Szerokość paska bocznego",
   "menu_collapse_all": "Zwiń wszystkie",
   "menu_open_file": "Otwórz plik…",
   "sb_loose": "Luźne pliki",

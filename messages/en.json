@@ -386,6 +386,7 @@
   "cycle_theme": "Switch theme",
   "sb_edge": "Hide or show the sidebar ({key})",
   "sb_resize": "Drag to change the width. Double click restores the default.",
+  "sb_resize_label": "Sidebar width",
   "menu_collapse_all": "Collapse all",
   "menu_open_file": "Open file…",
   "sb_loose": "Loose files",

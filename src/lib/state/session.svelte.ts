@@ -1102,6 +1102,7 @@ export class Session {
       conflict: m.sb_conflict(),
       emptyFolder: m.sb_empty_folder(),
       resize: m.sb_resize(),
+      resizeLabel: m.sb_resize_label(),
       start: m.sb_start(),
     };
   }

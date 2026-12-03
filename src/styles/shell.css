@@ -490,7 +490,13 @@ dialog.dlg.sheet .palette-query {
   touch-action: none;
 }
 
+.sb-resize:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-focus-ring);
+}
+
 .sb-resize:hover,
+.sb-resize:focus-visible,
 .shell.dragging .sb-resize {
   background: linear-gradient(
     90deg,

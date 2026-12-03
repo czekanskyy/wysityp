@@ -1767,6 +1767,46 @@ describe("the start page and the welcome page (spec 0011 M8)", () => {
     app.unmount();
   });
 
+  it("resizes the sidebar from the keyboard on its focusable separator", async () => {
+    installBrowserGaps();
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+    api.restoreSession.mockResolvedValue({ files: [], active: null });
+    api.renderNote.mockRejectedValue(new Error("no render in tests"));
+    initLocale("pl");
+    const app = render(App, { startup: startupFor(settings()) });
+    await settle();
+    const handle = app.host.querySelector<HTMLElement>(".sb-resize")!;
+    expect(handle.getAttribute("aria-hidden")).toBeNull();
+    expect(handle.tabIndex).toBe(0);
+    expect(handle.getAttribute("aria-label")).toBe("Szerokość paska bocznego");
+    expect(handle.getAttribute("aria-valuemin")).toBe("240");
+    expect(handle.getAttribute("aria-valuemax")).toBe("440");
+    expect(handle.getAttribute("aria-valuenow")).toBe("264");
+    const key = (name: string) => {
+      const event = new KeyboardEvent("keydown", {
+        key: name,
+        bubbles: true,
+        cancelable: true,
+      });
+      handle.dispatchEvent(event);
+      return event;
+    };
+
+    expect(key("ArrowRight").defaultPrevented).toBe(true);
+    await settle();
+    expect(handle.getAttribute("aria-valuenow")).toBe("280");
+    key("End");
+    await settle();
+    expect(handle.getAttribute("aria-valuenow")).toBe("440");
+    key("Enter");
+    await settle();
+    expect(handle.getAttribute("aria-valuenow")).toBe("264");
+    expect(key("Tab").defaultPrevented).toBe(false);
+    app.unmount();
+  });
+
   // covers: AC-34
   it("does not close a tab by Ctrl+W while the start page covers it", async () => {
     const session = await home();
