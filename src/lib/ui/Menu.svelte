@@ -18,7 +18,7 @@
     trigger,
     disabled = false,
     tip,
-    at = null,
+    at,
     menuClass,
     onClose,
   }: {
@@ -39,7 +39,8 @@
     tip?: string;
     /**
      * Point mode: no trigger, and the menu opens at this window point while
-     * it is set (a right click). The caller clears it in onClose.
+     * it is set (a right click). The caller clears it in onClose. `null` is
+     * point mode with no point yet; only an omitted prop draws the trigger.
      */
     at?: { x: number; y: number } | null;
     /** An extra class on the menu box (the toolbar's ⋯ menu scrolls). */
@@ -188,7 +189,7 @@
 </script>
 
 <span class="menu-wrap">
-  {#if !at}
+  {#if at === undefined}
     <button
       type="button"
       class={triggerClass ??

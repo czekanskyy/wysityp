@@ -275,6 +275,27 @@ describe("activating and closing", () => {
   });
 });
 
+// covers: AC-14, AC-16
+describe("the strip's own buttons", () => {
+  it("draws the new note and more buttons only, with no stray menu trigger", () => {
+    setup([tab(1), tab(2)]);
+    const buttons = [
+      ...document.querySelectorAll<HTMLButtonElement>(".tabs button"),
+    ].filter((el) => !el.classList.contains("x"));
+    expect(buttons.map((el) => el.getAttribute("aria-label"))).toEqual([
+      "Nowa notatka",
+      "Więcej",
+    ]);
+    // The context menu is a point menu: it has no trigger while it is closed.
+    expect(
+      document.querySelectorAll('.tabs [aria-haspopup="menu"]'),
+    ).toHaveLength(1);
+    expect(
+      document.querySelector('.tab-act [aria-haspopup="menu"]'),
+    ).not.toBeNull();
+  });
+});
+
 // covers: AC-17
 describe("tab context menu", () => {
   it("opens at the pointer with the five close and path actions", async () => {
