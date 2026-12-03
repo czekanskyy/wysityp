@@ -2057,44 +2057,57 @@ describe("data safety around closing, reopening, and leaving (spec 0011)", () =>
 
     // A relative key means nothing once the folder is closed: Rust refuses it
     // (spec 0011 AC-40), so the reopen can only fail with an error toast.
-    it.fails(
-      "does not offer a folder note for reopening after Zamknij folder",
-      async () => {
-        const { session, stage } = await inFolder();
-        await session.closeTab(session.activeId);
-        await settle();
-        expect(session.closedTabs).toEqual(["a.typ"]);
-        await session.closeFolder();
-        await settle();
-        expect(session.rootName).toBe("");
-        api.openNote.mockClear();
+    it("does not offer a folder note for reopening after Zamknij folder", async () => {
+      const { session, stage } = await inFolder();
+      await session.closeTab(session.activeId);
+      await settle();
+      expect(session.closedTabs).toEqual(["a.typ"]);
+      await session.closeFolder();
+      await settle();
+      expect(session.rootName).toBe("");
+      api.openNote.mockClear();
 
-        session.onWindowKey(chord(REOPEN));
-        await settle();
-        const asked = api.openNote.mock.calls.map(([path]) => String(path));
-        expect(asked.filter((path) => !isAbsoluteKey(path))).toEqual([]);
-        stage.unmount();
-      },
-    );
+      session.onWindowKey(chord(REOPEN));
+      await settle();
+      const asked = api.openNote.mock.calls.map(([path]) => String(path));
+      expect(asked.filter((path) => !isAbsoluteKey(path))).toEqual([]);
+      stage.unmount();
+    });
 
     // The stack holds names relative to the folder that was open. Another
     // folder would answer to the same name with a different file.
-    it.fails(
-      "forgets the closed tabs of the old folder when another folder opens",
-      async () => {
-        const { session, stage } = await inFolder();
-        await session.closeTab(session.activeId);
-        await settle();
-        expect(session.closedTabs).toEqual(["a.typ"]);
+    it("forgets the closed tabs of the old folder when another folder opens", async () => {
+      const { session, stage } = await inFolder();
+      await session.closeTab(session.activeId);
+      await settle();
+      expect(session.closedTabs).toEqual(["a.typ"]);
 
-        api.openWorkspace.mockResolvedValue({ root_name: "Other", notes: [] });
-        await session.openFolder();
-        await settle();
-        expect(session.rootName).toBe("Other");
-        expect(session.closedTabs).toEqual([]);
-        stage.unmount();
-      },
-    );
+      api.openWorkspace.mockResolvedValue({ root_name: "Other", notes: [] });
+      await session.openFolder();
+      await settle();
+      expect(session.rootName).toBe("Other");
+      expect(session.closedTabs).toEqual([]);
+      api.openNote.mockClear();
+      session.onWindowKey(chord(REOPEN));
+      await settle();
+      expect(api.openNote).not.toHaveBeenCalled();
+      stage.unmount();
+    });
+
+    it("keeps a closed loose file on the stack across a folder change", async () => {
+      const { session, stage } = await inFolder();
+      await session.closeFolder();
+      await settle();
+      // The tabs are loose now; closing one stacks its absolute key.
+      await session.closeTab(session.activeId);
+      await settle();
+      expect(session.closedTabs).toEqual([`${ROOT}a.typ`]);
+      api.openWorkspace.mockResolvedValue({ root_name: "Other", notes: [] });
+      await session.openFolder();
+      await settle();
+      expect(session.closedTabs).toEqual([`${ROOT}a.typ`]);
+      stage.unmount();
+    });
   });
 
   describe("Zamknij folder and the leave rules (AC-40)", () => {

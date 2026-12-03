@@ -3189,6 +3189,7 @@ export class Session {
         return;
       }
       this.rootName = picked.root_name;
+      this.forgetFolderClosedTabs();
       this.folderRecents = [];
       this.searchQuery = "";
       this.searchHits = [];
@@ -3212,6 +3213,15 @@ export class Session {
       }
       this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
     }
+  }
+
+  /**
+   * The reopen stack keeps folder notes by their folder relative key. Once
+   * the folder changes, that key names nothing, or another folder's file,
+   * so those entries go. Loose files keep their absolute keys.
+   */
+  private forgetFolderClosedTabs(): void {
+    this.closedTabs = this.closedTabs.filter((key) => isAbsoluteKey(key));
   }
 
   private async adoptBack(): Promise<void> {
@@ -3362,6 +3372,7 @@ export class Session {
       return;
     }
     this.rootName = "";
+    this.forgetFolderClosedTabs();
     this.folderRecents = [];
     this.tree = [];
     this.openFolders = [];
