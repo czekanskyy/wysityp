@@ -30,6 +30,7 @@ export type {
   SidebarHit,
   SidebarItem,
   SidebarRoot,
+  SidebarRename,
   SidebarSearch,
   TagColor,
   ToolbarItem,

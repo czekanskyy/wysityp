@@ -58,6 +58,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new().commands(tauri_specta::collect_commands![
         commands::open_workspace,
         commands::list_tree,
+        commands::close_workspace,
+        commands::list_drafts,
         commands::create_note,
         commands::create_blank_note,
         commands::create_folder,

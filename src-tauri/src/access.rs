@@ -375,6 +375,35 @@ pub fn discard_draft_file(gate: &AccessGate, path: &str) -> AppResult<()> {
     }
 }
 
+/// One draft the sidebar lists under Szkice (spec 0011, AC-8). `path` is
+/// the canonical absolute key the gate resolves against the drafts folder.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct DraftEntry {
+    pub name: String,
+    pub path: String,
+}
+
+/// The top level `.typ` files of the drafts folder, sorted by name without
+/// case. A file in a subfolder is an ordinary file, not a draft. A missing
+/// or unreadable folder lists nothing.
+pub fn list_drafts_in(drafts: &Path) -> Vec<DraftEntry> {
+    let mut entries: Vec<DraftEntry> = list_draft_files(drafts)
+        .into_iter()
+        .filter_map(|file| {
+            let path = files::canonical_key(&file).ok()?;
+            let name = file.file_name()?.to_string_lossy().to_string();
+            Some(DraftEntry { name, path })
+        })
+        .collect();
+    entries.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    entries
+}
+
 pub fn list_draft_files(drafts: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(drafts) else {
         return Vec::new();
@@ -428,6 +457,47 @@ fn canonical_file(path: &Path) -> AppResult<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // covers: spec 0011 AC-8, Szkice lists top level .typ files only
+    #[test]
+    fn lists_only_top_level_typ_drafts() {
+        let drafts = tempfile::tempdir().unwrap();
+        write_typ(drafts.path(), "zeta.typ", "= z\n");
+        write_typ(drafts.path(), "Alfa.typ", "= a\n");
+        write_typ(drafts.path(), "beta.TYP", "= b\n");
+        write_typ(drafts.path(), "notes.txt", "plain\n");
+        write_typ(&drafts.path().join("sub"), "nested.typ", "= n\n");
+        std::fs::create_dir_all(drafts.path().join("folder.typ")).unwrap();
+
+        let listed = list_drafts_in(drafts.path());
+        let names: Vec<&str> = listed.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["Alfa.typ", "beta.TYP", "zeta.typ"]);
+        for entry in &listed {
+            assert!(Path::new(&entry.path).is_absolute(), "{}", entry.path);
+            assert!(!entry.path.contains('\\'), "{}", entry.path);
+        }
+    }
+
+    // covers: spec 0011 AC-8, a listed draft path opens through the gate as a draft
+    #[test]
+    fn a_listed_draft_resolves_as_a_draft() {
+        let drafts = tempfile::tempdir().unwrap();
+        write_typ(drafts.path(), "szkic.typ", "= s\n");
+        let gate = AccessGate::new(drafts.path().to_path_buf());
+        let listed = list_drafts_in(gate.drafts_dir());
+        assert_eq!(listed.len(), 1);
+        let resolved = gate.resolve(&listed[0].path).unwrap();
+        assert!(resolved.draft);
+        assert!(!resolved.in_workspace);
+    }
+
+    // covers: spec 0011 AC-8, an empty or missing drafts folder lists nothing
+    #[test]
+    fn an_empty_or_missing_drafts_folder_lists_nothing() {
+        let drafts = tempfile::tempdir().unwrap();
+        assert!(list_drafts_in(drafts.path()).is_empty());
+        assert!(list_drafts_in(&drafts.path().join("missing")).is_empty());
+    }
 
     fn write_typ(dir: &Path, name: &str, text: &str) -> PathBuf {
         std::fs::create_dir_all(dir).unwrap();

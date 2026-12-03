@@ -401,5 +401,11 @@
   "sb_edge": "Schowaj albo pokaż pasek boczny ({key})",
   "sb_resize": "Przeciągnij, aby zmienić szerokość. Podwójne kliknięcie przywraca domyślną.",
   "menu_collapse_all": "Zwiń wszystkie",
-  "menu_open_file": "Otwórz plik…"
+  "menu_open_file": "Otwórz plik…",
+  "sb_loose": "Luźne pliki",
+  "sb_loose_title": "Pliki otwarte spoza folderu",
+  "sb_drafts": "Szkice",
+  "name_taken": "Ta nazwa jest już zajęta.",
+  "menu_close_folder": "Zamknij folder",
+  "menu_rename": "Zmień nazwę"
 }

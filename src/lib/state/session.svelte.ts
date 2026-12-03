@@ -3,6 +3,7 @@ import { untrack } from "svelte";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
+  DraftEntry,
   PackageInfo,
   RenderDiagnostic,
   SearchHit,
@@ -79,9 +80,14 @@ import {
 } from "../noteSafety";
 import { welcomeRecents } from "../recents";
 import {
+  childrenOf,
   clampSidebarWidth,
   countNotes,
+  freeFolderName,
   nextTheme,
+  parentOf,
+  renameStem,
+  renameTarget,
   SIDEBAR_START,
 } from "../sidebarModel";
 import {
@@ -99,6 +105,7 @@ import {
   editorText,
   fileName,
   findTabByKey,
+  isAbsoluteKey,
   isBlankDraft,
   keyWasRemoved,
   moveItem,
@@ -126,6 +133,7 @@ import type {
   NotePageColor,
   SegmentOptions,
   SidebarItem,
+  SidebarRename,
   SidebarRoot,
   SidebarSearch,
 } from "../ui";
@@ -145,6 +153,11 @@ type PageCache = {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Rust's `AlreadyExists` answer: a file or folder already has that name. */
+function isNameTaken(error: unknown): boolean {
+  return messageOf(error).startsWith("a file or folder already has that name");
 }
 
 /**
@@ -178,9 +191,15 @@ export class Session {
   tree = $state.raw<TreeNode[]>([]);
   openFolders = $state<string[]>([]);
   selectedFolder = $state("");
-  entryName = $state("");
+  /** The tree row being renamed in place (AC-13), or "". */
   renamingPath = $state("");
+  renamingKind = $state<"folder" | "note">("note");
   renameValue = $state("");
+  renameError = $state("");
+  /** The top level drafts, from `list_drafts` (AC-8). */
+  drafts = $state.raw<DraftEntry[]>([]);
+  looseExpanded = $state(true);
+  draftsExpanded = $state(true);
   pendingDelete = $state("");
   shippedStems = $state<string[]>([]);
   yourTemplates = $state<string[]>([]);
@@ -199,7 +218,6 @@ export class Session {
   templatePending = $state(false);
   exporting = $state(false);
   viewMode = $state<NoteView>("split");
-  namingFolder = $state(false);
   notesExpanded = $state(true);
   sidebarCollapsed = $state(false);
   /** The sidebar width for this session only. It is never written to disk. */
@@ -218,6 +236,7 @@ export class Session {
   private draftDialog = false;
   private saveChain: Promise<void> = Promise.resolve();
   private gate: Promise<void> = Promise.resolve();
+  private renameBusy = false;
   private pendingJump: number | null = null;
   private persistTimer: ReturnType<typeof setTimeout> | undefined;
   // EditorState breaks if a Svelte proxy wraps it. The page cache and the
@@ -449,7 +468,11 @@ export class Session {
 
   get commands(): CommandItem[] {
     const copy = this.actionCopy;
-    return paletteCommands(copy.labels, copy.groups, this.bindings);
+    const items = paletteCommands(copy.labels, copy.groups, this.bindings);
+    // Zamknij folder is offered only while a folder is open.
+    return this.rootName
+      ? items
+      : items.filter((item) => item.id !== "close-folder");
   }
 
   get goCommands(): CommandItem[] {
@@ -537,10 +560,6 @@ export class Session {
     ];
   }
 
-  get showFollow(): boolean {
-    return this.namingFolder || this.renamingPath !== "";
-  }
-
   /** The title of the delete confirm dialog: the name of the row being deleted. */
   get deleteTitle(): string {
     void this.locale;
@@ -580,54 +599,135 @@ export class Session {
           unsaved: !isFolder && this.tabIsDirty(node.path),
           conflict: !isFolder && this.tabHasConflict(node.path),
           count: isFolder ? countNotes(node.children) : undefined,
+          renamable: true,
           ...this.entryMenu(node.path, node.name),
         });
         if (isFolder && expanded) walk(node.children, level + 1);
       }
     };
     if (this.rootName) walk(this.tree, 1);
+    // Loose files and drafts only open: no menu, no F2 (AC-8).
+    for (const tab of this.looseTabs) {
+      rows.push({
+        id: `loose:${tab.id}`,
+        sectionId: "loose",
+        label: fileName(tab.key),
+        title: tab.key,
+        level: 1,
+        kind: "note",
+        current: tab.id === this.activeId,
+        unsaved: tab.dirty || tab.conflict || tab.savePhase !== "saved",
+        conflict: tab.conflict,
+      });
+    }
+    for (const draft of this.drafts) {
+      rows.push({
+        id: `draft:${draft.path}`,
+        sectionId: "drafts",
+        label: draft.name,
+        title: draft.path,
+        level: 1,
+        kind: "note",
+        current: this.tabIsCurrent(draft.path),
+        unsaved: this.tabIsDirty(draft.path),
+        conflict: this.tabHasConflict(draft.path),
+      });
+    }
     return rows;
   }
 
-  /** The root sections of the sidebar body. M4 adds loose files and drafts. */
-  get sidebarRoots(): SidebarRoot[] {
-    if (!this.rootName) return [];
-    void this.locale;
-    const labels = this.labels;
-    return [
-      {
-        id: "folder",
-        name: this.rootName,
-        title: this.rootName,
-        count: countNotes(this.tree),
-        expanded: this.notesExpanded,
-        onToggle: () => {
-          this.notesExpanded = !this.notesExpanded;
-        },
-        actions: [
-          {
-            label: labels.newNote,
-            icon: "plus",
-            onclick: () => void this.requestNewNote(),
-          },
-          {
-            label: labels.newFolder,
-            icon: "folderPlus",
-            onclick: () => this.openNameField(),
-          },
-          {
-            label: m.sb_collapse_all(),
-            icon: "chevronUp",
-            onclick: () => this.collapseAll(),
-          },
-        ],
-        menu: { label: m.sb_folder_more(), entries: this.folderMenu },
-        empty: m.sb_folder_empty(),
-      },
-    ];
+  /** Note tabs of files outside the opened folder (Luźne pliki, AC-8). */
+  private get looseTabs(): TabModel[] {
+    return this.tabs.filter(
+      (tab) => tab.kind === "note" && isAbsoluteKey(tab.key),
+    );
   }
 
-  /** The folder menu (spec 0011, AC-6). Zamknij folder comes in milestone 4. */
+  /** The root sections of the sidebar body: folder, Luźne pliki, Szkice. */
+  get sidebarRoots(): SidebarRoot[] {
+    void this.locale;
+    const roots: SidebarRoot[] = [];
+    if (this.rootName) roots.push(this.folderRoot);
+    const loose = this.looseTabs;
+    if (loose.length > 0) {
+      roots.push({
+        id: "loose",
+        name: m.sb_loose(),
+        title: m.sb_loose_title(),
+        count: loose.length,
+        expanded: this.looseExpanded,
+        onToggle: () => {
+          this.looseExpanded = !this.looseExpanded;
+        },
+      });
+    }
+    if (this.drafts.length > 0) {
+      roots.push({
+        id: "drafts",
+        name: m.sb_drafts(),
+        title: this.settings?.drafts_dir_in_use || m.sb_drafts(),
+        count: this.drafts.length,
+        expanded: this.draftsExpanded,
+        onToggle: () => {
+          this.draftsExpanded = !this.draftsExpanded;
+        },
+      });
+    }
+    return roots;
+  }
+
+  private get folderRoot(): SidebarRoot {
+    const labels = this.labels;
+    return {
+      id: "folder",
+      name: this.rootName,
+      title: this.rootName,
+      count: countNotes(this.tree),
+      expanded: this.notesExpanded,
+      onToggle: () => {
+        this.notesExpanded = !this.notesExpanded;
+      },
+      actions: [
+        {
+          label: labels.newNote,
+          icon: "plus",
+          onclick: () => void this.requestNewNote(),
+        },
+        {
+          label: labels.newFolder,
+          icon: "folderPlus",
+          onclick: () => void this.newFolder(),
+        },
+        {
+          label: m.sb_collapse_all(),
+          icon: "chevronUp",
+          onclick: () => this.collapseAll(),
+        },
+      ],
+      menu: { label: m.sb_folder_more(), entries: this.folderMenu },
+      empty: m.sb_folder_empty(),
+    };
+  }
+
+  /** The inline rename the sidebar draws in a tree row (AC-13), or null. */
+  get sidebarRename(): SidebarRename | null {
+    if (!this.renamingPath) return null;
+    void this.locale;
+    return {
+      id: this.renamingPath,
+      value: this.renameValue,
+      error: this.renameError,
+      label: m.menu_rename(),
+      onInput: (value) => {
+        this.renameValue = value;
+        this.renameError = "";
+      },
+      onCommit: () => void this.applyRename(),
+      onCancel: () => this.cancelRename(),
+    };
+  }
+
+  /** The folder menu (spec 0011, AC-6 and AC-40). */
   get folderMenu(): MenuEntry[] {
     void this.locale;
     const labels = this.labels;
@@ -640,7 +740,7 @@ export class Session {
       {
         label: labels.newFolder,
         icon: "folderPlus",
-        onclick: () => this.openNameField(),
+        onclick: () => void this.newFolder(),
       },
       {
         label: m.menu_collapse_all(),
@@ -662,6 +762,12 @@ export class Session {
         label: labels.createSample,
         icon: "note",
         onclick: () => void this.createSample(),
+      },
+      { separator: true },
+      {
+        label: m.menu_close_folder(),
+        icon: "close",
+        onclick: () => void this.closeFolder(),
       },
     ];
   }
@@ -1125,6 +1231,9 @@ export class Session {
       case "open-note":
         void this.openLoose();
         return false;
+      case "close-folder":
+        void this.closeFolder();
+        return false;
       case "open-folder":
         void this.openFolder();
         return false;
@@ -1274,6 +1383,7 @@ export class Session {
         this.tabs = retargetDraftTabs(this.tabs, result.moved);
         this.applySettings(result.settings);
         this.persist();
+        void this.refreshDrafts();
         if (this.active?.kind === "draft") void this.runRender();
         return result.moved.length;
       } finally {
@@ -1354,44 +1464,62 @@ export class Session {
     this.selectedFolder = "";
   }
 
-  openNameField(): void {
-    if (!this.rootName) return;
-    this.namingFolder = true;
-    this.entryName = "";
-    this.renamingPath = "";
-    this.pendingDelete = "";
-    this.sidebarCollapsed = false;
+  /**
+   * New folder (AC-13): the first free "Nowy folder" name among the siblings
+   * in the tree, made through `create_folder`, then renamed in place.
+   */
+  newFolder(): Promise<void> {
+    return this.run(() => this.newFolderNow());
   }
 
-  cancelNewFolder(): void {
-    this.namingFolder = false;
-    this.entryName = "";
+  /** Open a Luźne pliki or Szkice row, or a note of the tree (AC-8). */
+  openSidebarRow(id: string): Promise<void> {
+    if (id.startsWith("loose:")) {
+      const tab = this.tabById(Number(id.slice("loose:".length)));
+      return tab ? this.focusTab(tab.id) : Promise.resolve();
+    }
+    if (id.startsWith("draft:")) {
+      const path = id.slice("draft:".length);
+      return this.run(() => this.openDraftNow(path));
+    }
+    return this.openNote(id);
   }
 
-  submitNewFolder(): Promise<void> {
-    return this.run(() => this.submitNewFolderNow());
-  }
-
+  /** F2 or Zmień nazwę on a row of the opened folder (AC-13). */
   startRename(path: string): void {
+    const node = this.findTreeNode(path);
+    if (!node) return;
     this.renamingPath = path;
-    this.renameValue = path;
+    this.renamingKind = node.kind === "folder" ? "folder" : "note";
+    this.renameValue = renameStem(path, this.renamingKind);
+    this.renameError = "";
     this.pendingDelete = "";
-    this.namingFolder = false;
     this.sidebarCollapsed = false;
   }
 
   cancelRename(): void {
     this.renamingPath = "";
+    this.renameError = "";
   }
 
   applyRename(): Promise<void> {
-    return this.run(() => this.applyRenameNow());
+    // Enter and the blur that follows must not rename twice.
+    if (this.renameBusy || !this.renamingPath) return Promise.resolve();
+    this.renameBusy = true;
+    return this.run(() => this.applyRenameNow()).finally(() => {
+      this.renameBusy = false;
+    });
+  }
+
+  /** Zamknij folder (AC-40): open tabs stay, as loose files. */
+  closeFolder(): Promise<void> {
+    if (!this.rootName) return Promise.resolve();
+    return this.run(() => this.closeFolderNow());
   }
 
   askDelete(path: string): void {
     this.pendingDelete = path;
     this.renamingPath = "";
-    this.namingFolder = false;
     this.sidebarCollapsed = false;
   }
 
@@ -1531,6 +1659,7 @@ export class Session {
   private async boot(): Promise<void> {
     await this.refreshTemplates();
     await this.refreshRecents();
+    await this.refreshDrafts();
     if (this.tabs.length > 0) return;
     // With `restore_tabs` off the stored session is not read and stays on
     // disk, so turning it back on restores it next time. Drafts that hold
@@ -1640,7 +1769,7 @@ export class Session {
       menuLabel: `${this.labels.rowMenu} ${name}`,
       menu: [
         {
-          label: this.labels.renameOrMove,
+          label: m.menu_rename(),
           icon: "rename" as const,
           onclick: () => this.startRename(path),
         },
@@ -1971,8 +2100,8 @@ export class Session {
       this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
       return false;
     }
-    if (!this.tabById(id)) return true;
-    this.removeTab(id);
+    if (this.tabById(id)) this.removeTab(id);
+    await this.refreshDrafts();
     return true;
   }
 
@@ -2150,6 +2279,7 @@ export class Session {
     try {
       const note = await api.createDraft();
       await this.addTab(note.draft ? "draft" : "note", note.path, note.text);
+      await this.refreshDrafts();
     } catch (error) {
       this.notify("err", this.commandStatus(error, this.labels.actionFailed));
     }
@@ -2322,6 +2452,7 @@ export class Session {
         this.applyEditorChrome();
       }
       if (!placed.draft) await this.refreshRecents();
+      await this.refreshDrafts();
       if (this.rootName) await this.refreshTree();
       this.persist();
       await this.runRender();
@@ -2362,9 +2493,8 @@ export class Session {
       this.selectedFolder = "";
       this.openFolders = [];
       this.renamingPath = "";
+      this.renameError = "";
       this.pendingDelete = "";
-      this.namingFolder = false;
-      this.entryName = "";
       await this.adoptBack();
       await this.refreshTree();
       if (this.tree.length === 0) this.notify("info", this.labels.clickNote);
@@ -2448,27 +2578,125 @@ export class Session {
     }
   }
 
-  private async submitNewFolderNow(): Promise<void> {
-    const name = this.entryName.trim();
-    if (!name || !this.rootName) return;
+  private async newFolderNow(): Promise<void> {
+    if (!this.rootName) return;
+    const parent = this.findTreeNode(this.selectedFolder)
+      ? this.selectedFolder
+      : "";
+    const name = freeFolderName(
+      childrenOf(this.tree, parent).map((node) => node.name),
+      m.new_folder(),
+    );
     try {
-      const created = await api.createFolder(this.selectedFolder, name);
-      this.entryName = "";
-      this.namingFolder = false;
-      this.selectedFolder = created;
-      if (!this.openFolders.includes(created)) {
-        this.openFolders = [...this.openFolders, created];
+      const created = await api.createFolder(parent, name);
+      this.searchQuery = "";
+      this.searchHits = [];
+      this.searchTouched = false;
+      this.notesExpanded = true;
+      this.sidebarCollapsed = false;
+      if (parent && !this.openFolders.includes(parent)) {
+        this.openFolders = [...this.openFolders, parent];
       }
       await this.refreshTree();
+      this.startRename(created);
     } catch (error) {
+      if (isNameTaken(error)) {
+        // The disk changed under the tree. Show what is there now.
+        await this.refreshTree();
+        this.notify("err", m.name_taken());
+        return;
+      }
       this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
     }
   }
 
+  private async openDraftNow(path: string): Promise<void> {
+    const existing = this.findNote(path);
+    if (existing >= 0) {
+      const found = this.tabs[existing];
+      if (found) await this.focusTabNow(found.id);
+      return;
+    }
+    await this.flushActive(false);
+    try {
+      const note = await api.openNote(path);
+      await this.addTab("draft", note.path, note.text);
+    } catch (error) {
+      this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
+      await this.refreshDrafts();
+    }
+  }
+
+  private async closeFolderNow(): Promise<void> {
+    if (!this.rootName) return;
+    // The leave rules: a conflict or a failed save stops it with its banner.
+    const active = this.active;
+    if (active && (active.conflict || active.saveFailed)) {
+      if (!(await this.flushActive(true))) return;
+    } else {
+      await this.flushAll();
+    }
+    const stuck = this.tabs.find(
+      (tab) =>
+        tab.kind === "note" &&
+        !isAbsoluteKey(tab.key) &&
+        (tab.conflict || tab.saveFailed),
+    );
+    if (stuck) {
+      if (stuck.id !== this.activeId) await this.focusTabNow(stuck.id);
+      return;
+    }
+    try {
+      // Tabs of the folder keep their files: their keys become absolute.
+      const released = await api.releaseWorkspacePaths(
+        this.tabs.map((tab) => sessionToken(tab)),
+      );
+      this.applyKeys(released);
+      await api.closeWorkspace();
+    } catch (error) {
+      this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
+      return;
+    }
+    this.rootName = "";
+    this.tree = [];
+    this.openFolders = [];
+    this.selectedFolder = "";
+    this.searchQuery = "";
+    this.searchHits = [];
+    this.searchTouched = false;
+    this.searchPending = false;
+    this.renamingPath = "";
+    this.renameError = "";
+    this.pendingDelete = "";
+    this.persist();
+    await this.refreshDrafts();
+  }
+
+  /** Reread the top level drafts. A failure leaves the list as it was. */
+  async refreshDrafts(): Promise<void> {
+    try {
+      this.drafts = await api.listDrafts();
+    } catch {
+      // Szkice keeps its last rows. The tabs still open each draft.
+    }
+  }
+
+  private findTreeNode(path: string): TreeNode | undefined {
+    if (!path) return undefined;
+    return childrenOf(this.tree, parentOf(path)).find(
+      (node) => node.path === path,
+    );
+  }
+
   private async applyRenameNow(): Promise<void> {
     const from = this.renamingPath;
-    const to = this.renameValue.trim();
-    if (!from || !to) return;
+    if (!from) return;
+    const name = this.renameValue.trim();
+    if (!name || name === renameStem(from, this.renamingKind)) {
+      this.cancelRename();
+      return;
+    }
+    const to = renameTarget(from, this.renamingKind, name);
     const affected = this.tabs.filter(
       (tab) => tab.kind !== "template" && keyWasRemoved(tab.key, from),
     );
@@ -2478,6 +2706,7 @@ export class Session {
     try {
       const next = await api.renameEntry(from, to);
       this.renamingPath = "";
+      this.renameError = "";
       this.tabs = this.tabs.map((tab) => {
         if (tab.kind === "template") return tab;
         const key = retargetKey(tab.key, from, next);
@@ -2514,6 +2743,11 @@ export class Session {
       this.persist();
       await this.runRender();
     } catch (error) {
+      if (isNameTaken(error) && this.renamingPath === from) {
+        // The input stays open with the message under it (AC-13).
+        this.renameError = m.name_taken();
+        return;
+      }
       this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
     }
   }

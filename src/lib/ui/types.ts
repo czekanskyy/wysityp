@@ -93,6 +93,20 @@ export type SidebarItem = {
   current?: boolean;
   menu?: readonly MenuEntry[];
   menuLabel?: string;
+  /** F2 renames this row in place. Only rows of the opened folder (AC-13). */
+  renamable?: boolean;
+};
+
+/** The inline rename of one tree row (spec 0011, AC-13). */
+export type SidebarRename = {
+  id: string;
+  value: string;
+  /** Shown under the input, for example when the name is taken. */
+  error: string;
+  label: string;
+  onInput: (value: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
 };
 
 /** One note text hit, shown in the sidebar body while the search box holds text. */

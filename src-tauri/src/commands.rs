@@ -7,7 +7,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::AppState;
-use crate::access::{self, AccessGate, PlacedNote, SessionRestore};
+use crate::access::{self, AccessGate, DraftEntry, PlacedNote, SessionRestore};
 use crate::drafts;
 use crate::error::{AppError, AppResult};
 use crate::files::{self, Note, SAMPLE_PATH, SAMPLE_TEXT, SearchHit, TreeNode, WorkspaceInfo};
@@ -141,6 +141,38 @@ pub fn open_workspace(
         gate.set_workspace(Some(root));
     }
     Ok(Some(WorkspaceInfo { root_name, notes }))
+}
+
+/// Forget the open folder: no root, no relative baselines, and the gate
+/// refuses every relative path. Loose files and drafts stay allowed. The
+/// page releases its folder tabs to absolute keys first.
+fn close_workspace_in(state: &AppState) -> Result<(), String> {
+    {
+        let mut slot = state
+            .workspace_root
+            .lock()
+            .map_err(|_| "workspace lock was poisoned".to_string())?;
+        *slot = None;
+    }
+    baselines(state)?.forget_relative();
+    access_gate(state)?.set_workspace(None);
+    Ok(())
+}
+
+/// Zamknij folder (spec 0011, AC-40).
+#[tauri::command]
+#[specta::specta]
+pub fn close_workspace(state: State<'_, AppState>) -> Result<(), String> {
+    close_workspace_in(&state)
+}
+
+/// The drafts Szkice lists: top level `.typ` files of the drafts folder the
+/// gate uses (spec 0011, AC-8). The page sends no folder.
+#[tauri::command]
+#[specta::specta]
+pub fn list_drafts(state: State<'_, AppState>) -> Result<Vec<DraftEntry>, String> {
+    let drafts = access_gate(&state)?.drafts_dir().to_path_buf();
+    Ok(access::list_drafts_in(&drafts))
 }
 
 #[tauri::command]
@@ -388,15 +420,24 @@ pub fn save_note(
     text: String,
     force: bool,
 ) -> Result<files::NoteFingerprint, String> {
-    let resolved = resolve_note(&state, &path)?;
-    let mut baselines = baselines(&state)?;
+    save_note_in(&state, &path, &text, force)
+}
+
+fn save_note_in(
+    state: &AppState,
+    path: &str,
+    text: &str,
+    force: bool,
+) -> Result<files::NoteFingerprint, String> {
+    let resolved = resolve_note(state, path)?;
+    let mut baselines = baselines(state)?;
     if resolved.in_workspace {
         baselines
-            .save(&resolved.root, &resolved.relative, &text, force)
+            .save(&resolved.root, &resolved.relative, text, force)
             .map_err(String::from)
     } else {
         baselines
-            .save_at(&resolved.key, &resolved.file, &text, force)
+            .save_at(&resolved.key, &resolved.file, text, force)
             .map_err(String::from)
     }
 }
@@ -1053,8 +1094,101 @@ pub fn greeting_name(state: State<'_, AppState>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{export_open_note, remember_opened};
+    use super::{
+        close_workspace_in, export_open_note, map_open_paths, remember_opened, save_note_in,
+    };
     use crate::AppState;
+
+    // covers: spec 0011 AC-40, close folder refuses relative paths and keeps
+    // released tabs and drafts open
+    #[test]
+    fn close_workspace_refuses_relative_paths_and_keeps_released_tabs() {
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "notes/a.typ", "= A\n").unwrap();
+        std::fs::write(drafts.path().join("szkic.typ"), "= S\n").unwrap();
+        let canonical = crate::files::canonical_root(root.path()).unwrap();
+
+        let state = AppState::new();
+        *state.workspace_root.lock().unwrap() = Some(canonical.clone());
+        {
+            let mut gate = state.access.lock().unwrap();
+            gate.set_drafts(drafts.path().to_path_buf());
+            gate.set_workspace(Some(canonical.clone()));
+        }
+        state
+            .note_baselines
+            .lock()
+            .unwrap()
+            .remember("notes/a.typ", crate::files::fingerprint_of(b"= A\n"));
+
+        // The page releases its folder tabs first, then closes the folder.
+        let released = map_open_paths(&state, vec!["notes/a.typ".to_string()], true).unwrap();
+        assert!(std::path::Path::new(&released[0]).is_absolute());
+        close_workspace_in(&state).unwrap();
+
+        assert!(state.workspace_root.lock().unwrap().is_none());
+        let gate = state.access.lock().unwrap();
+        assert!(gate.workspace().is_none());
+        assert!(
+            gate.resolve("notes/a.typ").is_err(),
+            "relative path must be refused"
+        );
+        let still = gate.resolve(&released[0]).unwrap();
+        assert!(!still.in_workspace);
+        let draft = crate::access::list_drafts_in(gate.drafts_dir());
+        assert!(gate.resolve(&draft[0].path).unwrap().draft);
+        drop(gate);
+        assert!(super::root_or_err(&state).is_err());
+    }
+
+    // covers: spec 0011 AC-40, an unsaved edit survives close folder and its
+    // later save lands in its own file, never in another one
+    #[test]
+    fn an_unsaved_edit_saves_to_its_own_file_after_close_folder() {
+        let root = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "a.typ", "= A\n").unwrap();
+        crate::files::write_note(root.path(), "b.typ", "= B\n").unwrap();
+        let canonical = crate::files::canonical_root(root.path()).unwrap();
+
+        let state = AppState::new();
+        *state.workspace_root.lock().unwrap() = Some(canonical.clone());
+        state
+            .access
+            .lock()
+            .unwrap()
+            .set_workspace(Some(canonical.clone()));
+        for (path, text) in [("a.typ", "= A\n"), ("b.typ", "= B\n")] {
+            state
+                .note_baselines
+                .lock()
+                .unwrap()
+                .remember(path, crate::files::fingerprint_of(text.as_bytes()));
+        }
+
+        // The tab of a.typ holds an edit that was never written.
+        let released = map_open_paths(&state, vec!["a.typ".to_string()], true).unwrap();
+        close_workspace_in(&state).unwrap();
+
+        // A save still aimed at the old relative key is refused, not written.
+        assert!(save_note_in(&state, "a.typ", "= A edited\n", false).is_err());
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("a.typ")).unwrap(),
+            "= A\n"
+        );
+
+        // The save under the released key lands in a.typ without a force,
+        // because the baseline moved with the key.
+        save_note_in(&state, &released[0], "= A edited\n", false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("a.typ")).unwrap(),
+            "= A edited\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("b.typ")).unwrap(),
+            "= B\n"
+        );
+    }
 
     // covers: features 9 and 10 together, a broken settings file cannot block a note
     #[test]

@@ -25,6 +25,12 @@ export const api = {
   async listTree() {
     return unwrap(await commands.listTree());
   },
+  async closeWorkspace() {
+    unwrap(await commands.closeWorkspace());
+  },
+  async listDrafts() {
+    return unwrap(await commands.listDrafts());
+  },
   async createNote(parent: string, name: string) {
     return unwrap(await commands.createNote(parent, name));
   },

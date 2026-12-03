@@ -10,7 +10,12 @@ import {
   settle,
   type Mounted,
 } from "./testSupport.svelte";
-import type { SidebarItem, SidebarRoot, SidebarSearch } from "./types";
+import type {
+  SidebarItem,
+  SidebarRename,
+  SidebarRoot,
+  SidebarSearch,
+} from "./types";
 
 let mounted: Mounted | null = null;
 
@@ -50,6 +55,7 @@ const rows: SidebarItem[] = [
     kind: "folder",
     expanded: true,
     count: 2,
+    renamable: true,
   },
   {
     id: "lectures/one.typ",
@@ -86,6 +92,7 @@ function show(
     search: SidebarSearch | null;
     noFolder: { text: string; openLabel: string; onOpen: () => void } | null;
     settingsPressed: boolean;
+    rename: SidebarRename | null;
   }> = {},
 ) {
   const props = reactive({
@@ -109,6 +116,8 @@ function show(
     onOpen: vi.fn(),
     onToggle: vi.fn(),
     onChoose: vi.fn(),
+    onRename: vi.fn(),
+    rename: null as SidebarRename | null,
     expandLabel: "Expand",
     collapseLabel: "Collapse",
     unsavedLabel: "Unsaved changes",
@@ -237,6 +246,50 @@ describe("Sidebar", () => {
       .querySelector<HTMLButtonElement>(".no-folder-actions button")
       ?.click();
     expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts a rename on F2 and draws the input in the row", async () => {
+    const props = show();
+    const folderRow = document.querySelector<HTMLElement>(
+      "[data-id='lectures']",
+    );
+    key(folderRow!, "F2");
+    expect(props.onRename).toHaveBeenCalledWith("lectures");
+    // A row that is not renamable ignores F2.
+    key(document.querySelector<HTMLElement>("[data-id='top.typ']")!, "F2");
+    expect(props.onRename).toHaveBeenCalledTimes(1);
+
+    const rename: SidebarRename = {
+      id: "lectures",
+      value: "lectures",
+      error: "",
+      label: "Rename",
+      onInput: vi.fn(),
+      onCommit: vi.fn(),
+      onCancel: vi.fn(),
+    };
+    props.rename = rename;
+    await settle();
+    const input = document.querySelector<HTMLInputElement>(
+      "[data-id='lectures'] input.rename-input",
+    );
+    expect(input?.value).toBe("lectures");
+    expect(document.activeElement).toBe(input);
+    key(input!, "Enter");
+    expect(rename.onCommit).toHaveBeenCalled();
+    // Enter in the input does not open or toggle the row.
+    expect(props.onChoose).not.toHaveBeenCalled();
+    // Esc cancels through the rename layer.
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", cancelable: true }),
+    );
+    expect(rename.onCancel).toHaveBeenCalledTimes(1);
+
+    props.rename = { ...rename, error: "That name is already taken." };
+    await settle();
+    expect(
+      document.querySelector("[data-id='lectures'] .rename-error")?.textContent,
+    ).toContain("That name is already taken.");
   });
 
   it("presses the settings button while the modal is open and cycles the theme", async () => {

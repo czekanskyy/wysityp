@@ -9,11 +9,17 @@
 
 <script lang="ts">
   import { tick } from "svelte";
+  import { registerLayer } from "../layers";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import Menu from "./Menu.svelte";
   import type { IconId } from "./icons";
-  import type { SidebarItem, SidebarRoot, SidebarSearch } from "./types";
+  import type {
+    SidebarItem,
+    SidebarRename,
+    SidebarRoot,
+    SidebarSearch,
+  } from "./types";
 
   type Props = {
     navLabel: string;
@@ -36,6 +42,10 @@
     onOpen: (id: string) => void;
     onToggle: (id: string) => void;
     onChoose?: (id: string) => void;
+    /** F2 on a renamable row. */
+    onRename?: (id: string) => void;
+    /** The row being renamed in place, or null. */
+    rename?: SidebarRename | null;
     expandLabel: string;
     collapseLabel: string;
     unsavedLabel: string;
@@ -68,6 +78,8 @@
     onOpen,
     onToggle,
     onChoose,
+    onRename,
+    rename = null,
     expandLabel,
     collapseLabel,
     unsavedLabel,
@@ -82,6 +94,28 @@
   }: Props = $props();
 
   type Branch = { item: SidebarItem; kids: Branch[] };
+
+  // Esc cancels an inline rename, below a menu or a dialog (AC-41).
+  $effect(() => {
+    const cancel = rename?.onCancel;
+    if (!cancel) return;
+    return registerLayer("rename", cancel);
+  });
+
+  /** The rename input takes focus with its text selected. */
+  function focusRename(node: HTMLInputElement) {
+    node.focus();
+    node.select();
+  }
+
+  function onRenameKey(event: KeyboardEvent) {
+    // The row keys (arrows, Enter, Space, F2) must not reach the row.
+    event.stopPropagation();
+    if (event.key === "Enter") {
+      event.preventDefault();
+      rename?.onCommit();
+    }
+  }
 
   let activeByRoot = $state<Record<string, string>>({});
   let fadeTop = $state(false);
@@ -123,7 +157,10 @@
 
   function eventInsideMenu(event: Event): boolean {
     const target = event.target;
-    return target instanceof Element && target.closest(".tree-menu") !== null;
+    return (
+      target instanceof Element &&
+      target.closest(".tree-menu, .tree-rename") !== null
+    );
   }
 
   function choose(item: SidebarItem) {
@@ -193,6 +230,11 @@
         event.preventDefault();
         trigger.click();
       }
+      return;
+    }
+    if (event.key === "F2" && item.renamable && onRename) {
+      event.preventDefault();
+      onRename(item.id);
       return;
     }
     if (event.key === "Enter" || event.key === " ") {
@@ -280,7 +322,31 @@
         size="sm"
       />
     </span>
-    <span class="lbl">{item.label}</span>
+    {#if rename && rename.id === item.id}
+      <span class="tree-rename">
+        <input
+          class="rename-input"
+          type="text"
+          aria-label={rename.label}
+          aria-invalid={rename.error ? "true" : undefined}
+          aria-describedby={rename.error ? `${searchId}-rename` : undefined}
+          autocomplete="off"
+          spellcheck="false"
+          value={rename.value}
+          {@attach focusRename}
+          oninput={(event) => rename?.onInput(event.currentTarget.value)}
+          onkeydown={onRenameKey}
+          onblur={() => rename?.onCommit()}
+        />
+        {#if rename.error}
+          <span class="rename-error" id="{searchId}-rename" role="alert">
+            {rename.error}
+          </span>
+        {/if}
+      </span>
+    {:else}
+      <span class="lbl">{item.label}</span>
+    {/if}
     {#if item.unsaved}
       <span class="dirty" title={unsavedLabel}>
         <span class="visually-hidden">{unsavedLabel}</span>

@@ -401,5 +401,11 @@
   "sb_edge": "Hide or show the sidebar ({key})",
   "sb_resize": "Drag to change the width. Double click restores the default.",
   "menu_collapse_all": "Collapse all",
-  "menu_open_file": "Open file…"
+  "menu_open_file": "Open file…",
+  "sb_loose": "Loose files",
+  "sb_loose_title": "Files opened from outside the folder",
+  "sb_drafts": "Drafts",
+  "name_taken": "That name is already taken.",
+  "menu_close_folder": "Close folder",
+  "menu_rename": "Rename"
 }

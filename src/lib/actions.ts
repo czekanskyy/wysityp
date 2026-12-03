@@ -19,6 +19,7 @@ export type LabelKey =
   | "new_note"
   | "open_note"
   | "open_folder"
+  | "menu_close_folder"
   | "save_note"
   | "save_as"
   | "tab_close"
@@ -123,6 +124,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     group: "file",
     icon: "openFolder",
     key: "Ctrl+Shift+O",
+  },
+  {
+    id: "close-folder",
+    labelKey: "menu_close_folder",
+    group: "file",
+    icon: "folder",
+    keyless: true,
   },
   {
     id: "save",

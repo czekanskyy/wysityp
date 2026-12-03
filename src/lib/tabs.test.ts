@@ -7,6 +7,7 @@ import {
   draftIsDisposable,
   editorText,
   findTabByKey,
+  isAbsoluteKey,
   keyWasRemoved,
   moveItem,
   neighborIndex,
@@ -123,5 +124,16 @@ describe("tabs", () => {
     expect(pathsMatch("C:/Notes/week/a.typ", "week/a.typ")).toBe(true);
     expect(pathsMatch("week/a.typ", "C:/Other/a.typ")).toBe(false);
     expect(pathsMatch("a.typ", "a.typ")).toBe(true);
+  });
+});
+
+describe("isAbsoluteKey", () => {
+  it("tells a loose file path from a key inside the opened folder", () => {
+    expect(isAbsoluteKey("C:/Users/me/notes/a.typ")).toBe(true);
+    expect(isAbsoluteKey("c:\\notes\\a.typ")).toBe(true);
+    expect(isAbsoluteKey("\\\\server\\share\\a.typ")).toBe(true);
+    expect(isAbsoluteKey("/home/me/a.typ")).toBe(true);
+    expect(isAbsoluteKey("lectures/a.typ")).toBe(false);
+    expect(isAbsoluteKey("a.typ")).toBe(false);
   });
 });

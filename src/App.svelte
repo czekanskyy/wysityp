@@ -5,7 +5,7 @@
   import ConfirmDialog from "./lib/ui/ConfirmDialog.svelte";
   import Icon from "./lib/ui/Icon.svelte";
   import Sidebar from "./lib/ui/Sidebar.svelte";
-  import NavFollow from "./lib/shell/NavFollow.svelte";
+
   import NewNoteDialog from "./lib/shell/NewNoteDialog.svelte";
   import NoteStage from "./lib/shell/NoteStage.svelte";
   import ShortcutSheet from "./lib/shell/ShortcutSheet.svelte";
@@ -123,9 +123,11 @@
             openLabel: session.sidebarCopy.openFolder,
             onOpen: () => void session.openFolder(),
           }}
-      onOpen={(id) => void session.openNote(id)}
+      onOpen={(id) => void session.openSidebarRow(id)}
       onToggle={(id) => session.toggleFolder(id)}
       onChoose={(id) => session.chooseFolder(id)}
+      onRename={(id) => session.startRename(id)}
+      rename={session.sidebarRename}
       expandLabel={session.labels.expandFolder}
       collapseLabel={session.labels.collapseFolder}
       unsavedLabel={session.sidebarCopy.unsaved}
@@ -138,7 +140,6 @@
       themeIcon={session.themeIcon}
       onTheme={() => void session.cycleTheme()}
     />
-    <NavFollow {session} />
   </aside>
   <div
     class="sb-resize"

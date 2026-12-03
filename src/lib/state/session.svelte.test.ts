@@ -24,6 +24,15 @@ const hoisted = vi.hoisted(() => ({
     saveNote: vi.fn(),
     renderNote: vi.fn(),
     noteChangedOnDisk: vi.fn(),
+    listDrafts: vi.fn(),
+    openWorkspace: vi.fn(),
+    listTree: vi.fn(),
+    releaseWorkspacePaths: vi.fn(),
+    adoptOpenPaths: vi.fn(),
+    closeWorkspace: vi.fn(),
+    openNote: vi.fn(),
+    createFolder: vi.fn(),
+    renameEntry: vi.fn(),
   },
   close: {
     handler: null as null | ((event: { preventDefault(): void }) => unknown),
@@ -181,6 +190,7 @@ beforeEach(() => {
   api.restoreDrafts.mockResolvedValue({ files: [], active: "" });
   api.saveSession.mockResolvedValue(null);
   api.holdClose.mockResolvedValue(undefined);
+  api.listDrafts.mockResolvedValue([]);
   hoisted.close.handler = null;
   hoisted.close.destroy.mockReset();
   fakeSystemTheme(false);
@@ -1015,4 +1025,184 @@ describe("closing the active tab", () => {
       stage.unmount();
     },
   );
+});
+
+describe("the folder, Luźne pliki, and Szkice (spec 0011)", () => {
+  const ROOT = "C:\\Notes\\";
+  const file = (name: string, text: string) => ({
+    path: `${ROOT}${name}`,
+    text,
+    fingerprint: { size: text.length, modified: 1 },
+    draft: false,
+    template: false,
+  });
+  const folderNode = (path: string) => ({
+    name: path.split("/").pop() ?? path,
+    path,
+    kind: "folder" as const,
+    children: [],
+  });
+  const noteNode = (path: string) => ({
+    name: path.split("/").pop() ?? path,
+    path,
+    kind: "note" as const,
+    children: [],
+  });
+
+  /** Two notes of the folder C:\Notes, opened as a folder, stage mounted. */
+  async function inFolder(saved: Settings = settings({ autosave: false })) {
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+    api.restoreSession.mockResolvedValue({
+      files: [file("a.typ", "= A\n"), file("b.typ", "= B\n")],
+      active: `${ROOT}a.typ`,
+    });
+    api.saveNote.mockResolvedValue(null);
+    api.noteChangedOnDisk.mockResolvedValue(false);
+    // The page render is not under test here; a refused render is quiet.
+    api.renderNote.mockRejectedValue(new Error("no render in tests"));
+    api.releaseWorkspacePaths.mockImplementation(async (keys: string[]) =>
+      keys.map((key) => (key.includes(":") ? key : `${ROOT}${key}`)),
+    );
+    api.adoptOpenPaths.mockImplementation(async (keys: string[]) =>
+      keys.map((key) => (key.startsWith(ROOT) ? key.slice(ROOT.length) : key)),
+    );
+    api.openWorkspace.mockResolvedValue({ root_name: "Notes", notes: [] });
+    api.listTree.mockResolvedValue([
+      folderNode("Nowy folder"),
+      noteNode("a.typ"),
+      noteNode("b.typ"),
+    ]);
+    api.closeWorkspace.mockResolvedValue(undefined);
+    const session = await start(saved);
+    const stage = render(NoteStage, { session });
+    await settle();
+    await session.openFolder();
+    await settle();
+    return { session, stage };
+  }
+
+  // covers: AC-40
+  it("keeps an unsaved edit in its own tab after Zamknij folder and never writes it to another file", async () => {
+    const { session, stage } = await inFolder();
+    expect(session.tabs.map((tab) => tab.key)).toEqual(["a.typ", "b.typ"]);
+    session.editor?.insertText("unsaved ");
+    flushSync();
+    const typed = session.editor?.getText() ?? "";
+
+    await session.closeFolder();
+    await settle();
+
+    const release = api.releaseWorkspacePaths.mock.invocationCallOrder[1];
+    const close = api.closeWorkspace.mock.invocationCallOrder[0];
+    expect(release).toBeLessThan(close);
+    expect(session.rootName).toBe("");
+    expect(session.tree).toEqual([]);
+    expect(session.tabs.map((tab) => [tab.key, tab.text])).toEqual([
+      [`${ROOT}a.typ`, typed],
+      [`${ROOT}b.typ`, "= B\n"],
+    ]);
+    for (const [target, text] of api.saveNote.mock.calls) {
+      if (text === typed) expect(String(target)).toMatch(/a\.typ$/);
+      expect(String(target)).not.toMatch(/b\.typ$/);
+    }
+    // Both tabs now show under Luźne pliki, with no menu.
+    expect(session.sidebarRoots.map((root) => root.id)).toEqual(["loose"]);
+    const loose = session.sidebarItems.filter(
+      (item) => item.sectionId === "loose",
+    );
+    expect(loose.map((item) => item.label)).toEqual(["a.typ", "b.typ"]);
+    expect(loose.every((item) => !item.menu && !item.renamable)).toBe(true);
+    stage.unmount();
+  });
+
+  it("offers Zamknij folder in the palette only while a folder is open", async () => {
+    const { session, stage } = await inFolder();
+    const ids = () => session.commands.map((item) => item.id);
+    expect(ids()).toContain("close-folder");
+    await session.closeFolder();
+    await settle();
+    expect(ids()).not.toContain("close-folder");
+    stage.unmount();
+  });
+
+  // covers: AC-8
+  it("lists drafts under Szkice and opens a row once, as a draft tab", async () => {
+    const path = "C:/Data/drafts/Szkic 1.typ";
+    api.listDrafts.mockResolvedValue([{ name: "Szkic 1.typ", path }]);
+    api.openNote.mockResolvedValue({
+      path,
+      text: "= Szkic\n",
+      fingerprint: { size: 8, modified: 1 },
+      draft: true,
+      template: false,
+    });
+    const { session, stage } = await inFolder();
+    expect(session.sidebarRoots.map((root) => root.id)).toEqual([
+      "folder",
+      "drafts",
+    ]);
+    const row = session.sidebarItems.find(
+      (item) => item.sectionId === "drafts",
+    );
+    expect(row?.menu).toBeUndefined();
+    await session.openSidebarRow(row?.id ?? "");
+    await settle();
+    expect(session.active?.kind).toBe("draft");
+    expect(session.active?.key).toBe(path);
+    await session.openSidebarRow(row?.id ?? "");
+    await settle();
+    expect(api.openNote).toHaveBeenCalledTimes(1);
+    stage.unmount();
+  });
+
+  // covers: AC-13
+  it("names a new folder with the first free number and renames it in place", async () => {
+    const { session, stage } = await inFolder();
+    api.createFolder.mockResolvedValue("Nowy folder 2");
+    api.listTree.mockResolvedValue([
+      folderNode("Nowy folder"),
+      folderNode("Nowy folder 2"),
+      noteNode("a.typ"),
+      noteNode("b.typ"),
+    ]);
+    await session.newFolder();
+    await settle();
+    expect(api.createFolder).toHaveBeenCalledWith("", "Nowy folder 2");
+    expect(session.sidebarRename?.id).toBe("Nowy folder 2");
+    expect(session.sidebarRename?.value).toBe("Nowy folder 2");
+
+    // A taken name keeps the input open with the message under it.
+    api.renameEntry.mockRejectedValue(
+      new Error("a file or folder already has that name: Nowy folder"),
+    );
+    session.sidebarRename?.onInput("Nowy folder");
+    await session.applyRename();
+    await settle();
+    expect(session.sidebarRename?.id).toBe("Nowy folder 2");
+    expect(session.sidebarRename?.error).toBe("Ta nazwa jest już zajęta.");
+    expect(api.renameEntry).toHaveBeenCalledWith(
+      "Nowy folder 2",
+      "Nowy folder",
+    );
+
+    session.sidebarRename?.onCancel();
+    expect(session.sidebarRename).toBeNull();
+    stage.unmount();
+  });
+
+  it("renames a note by its name only and keeps .typ", async () => {
+    const { session, stage } = await inFolder();
+    api.renameEntry.mockResolvedValue("c.typ");
+    api.openNote.mockResolvedValue(file("c.typ", "= A\n"));
+    session.startRename("a.typ");
+    expect(session.sidebarRename?.value).toBe("a");
+    session.sidebarRename?.onInput("c");
+    await session.applyRename();
+    await settle();
+    expect(api.renameEntry).toHaveBeenCalledWith("a.typ", "c.typ");
+    expect(session.sidebarRename).toBeNull();
+    stage.unmount();
+  });
 });

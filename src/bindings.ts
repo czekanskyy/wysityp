@@ -6,6 +6,13 @@ import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 export const commands = {
 	openWorkspace: () => typedError<WorkspaceInfo | null, string>(__TAURI_INVOKE("open_workspace")),
 	listTree: () => typedError<TreeNode[], string>(__TAURI_INVOKE("list_tree")),
+	/**  Zamknij folder (spec 0011, AC-40). */
+	closeWorkspace: () => typedError<null, string>(__TAURI_INVOKE("close_workspace")),
+	/**
+	 *  The drafts Szkice lists: top level `.typ` files of the drafts folder the
+	 *  gate uses (spec 0011, AC-8). The page sends no folder.
+	 */
+	listDrafts: () => typedError<DraftEntry[], string>(__TAURI_INVOKE("list_drafts")),
 	createNote: (parent: string, name: string) => typedError<Note, string>(__TAURI_INVOKE("create_note", { parent, name })),
 	createBlankNote: (parent: string) => typedError<Note, string>(__TAURI_INVOKE("create_blank_note", { parent })),
 	createFolder: (parent: string, name: string) => typedError<string, string>(__TAURI_INVOKE("create_folder", { parent, name })),
@@ -106,6 +113,15 @@ export const commands = {
 /**  What a clear removed. */
 export type CacheCleared = {
 	freed_bytes: number | null,
+};
+
+/**
+ *  One draft the sidebar lists under Szkice (spec 0011, AC-8). `path` is
+ *  the canonical absolute key the gate resolves against the drafts folder.
+ */
+export type DraftEntry = {
+	name: string,
+	path: string,
 };
 
 /**  The saved settings after a drafts folder change, and the draft keys that moved. */

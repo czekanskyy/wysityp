@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { TreeNode } from "../bindings";
 import {
+  childrenOf,
   clampSidebarWidth,
   countNotes,
+  freeFolderName,
   nextTheme,
+  parentOf,
+  renameStem,
+  renameTarget,
   SIDEBAR_MAX,
   SIDEBAR_MIN,
   SIDEBAR_START,
@@ -61,5 +66,53 @@ describe("nextTheme", () => {
     expect(nextTheme("system")).toBe("light");
     expect(nextTheme("light")).toBe("dark");
     expect(nextTheme("dark")).toBe("system");
+  });
+});
+
+describe("freeFolderName", () => {
+  it("takes the base name, then the first free number, compared without case", () => {
+    expect(freeFolderName([], "Nowy folder")).toBe("Nowy folder");
+    expect(freeFolderName(["Nowy folder"], "Nowy folder")).toBe(
+      "Nowy folder 2",
+    );
+    expect(
+      freeFolderName(["nowy FOLDER", "Nowy folder 2"], "Nowy folder"),
+    ).toBe("Nowy folder 3");
+    expect(freeFolderName(["Nowy folder 2"], "Nowy folder")).toBe(
+      "Nowy folder",
+    );
+  });
+});
+
+describe("childrenOf", () => {
+  it("finds the siblings under a folder at any depth", () => {
+    const tree = [
+      note("a.typ"),
+      folder("lectures", [
+        folder("lectures/old", [note("lectures/old/two.typ")]),
+      ]),
+    ];
+    expect(childrenOf(tree, "").map((node) => node.name)).toEqual([
+      "a.typ",
+      "lectures",
+    ]);
+    expect(childrenOf(tree, "lectures/old").map((node) => node.name)).toEqual([
+      "two.typ",
+    ]);
+    expect(childrenOf(tree, "missing")).toEqual([]);
+  });
+});
+
+describe("inline rename names", () => {
+  it("edits the name only and keeps a note's .typ", () => {
+    expect(parentOf("lectures/one.typ")).toBe("lectures");
+    expect(parentOf("top.typ")).toBe("");
+    expect(renameStem("lectures/one.typ", "note")).toBe("one");
+    expect(renameStem("lectures/old", "folder")).toBe("old");
+    expect(renameTarget("lectures/one.typ", "note", " two ")).toBe(
+      "lectures/two.typ",
+    );
+    expect(renameTarget("top.typ", "note", "x.typ")).toBe("x.typ");
+    expect(renameTarget("lectures/old", "folder", "new")).toBe("lectures/new");
   });
 });

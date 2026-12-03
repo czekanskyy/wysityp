@@ -176,6 +176,13 @@ export function neighborIndex(length: number, index: number): number {
   return index >= length - 1 ? index - 1 : index;
 }
 
+/** A key that names a file by its full path, not inside the opened folder. */
+export function isAbsoluteKey(key: string): boolean {
+  return (
+    /^[a-z]:[\\/]/i.test(key) || key.startsWith("/") || key.startsWith("\\")
+  );
+}
+
 /** A workspace-relative key and the absolute path of the same note. */
 export function pathsMatch(a: string, b: string): boolean {
   const left = a.replaceAll("\\", "/").toLowerCase();
