@@ -432,6 +432,21 @@ describe("alignment (AC-25)", () => {
     expect(result.text).toBe("#align(center)[Tekst]\nabc");
   });
 
+  it("treats two wraps on one line as two, not one greedy wrap", () => {
+    const source = "#align(left)[a] #align(right)[b]";
+    expect(edited(source, 0, 0, "align-center").text).toBe(
+      `#align(center)[${source}]`,
+    );
+    expect(edited(source, 0, 0, "align-left").text).toBe(source);
+    // A single wrap with nested brackets still comes off whole.
+    expect(edited("#align(right)[#text[x]]", 0, 0, "align-left").text).toBe(
+      "#text[x]",
+    );
+    expect(edited("#align(right)[a]", 0, 0, "align-center").text).toBe(
+      "#align(center)[a]",
+    );
+  });
+
   // Indent, bullets, numbers, headings, and term list all skip a line the
   // selection only reaches the start of; alignment does the same.
   it("does not wrap the line a selection only reaches the start of", () => {

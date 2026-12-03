@@ -690,8 +690,15 @@ function alignLine(
   let lineTo = source.indexOf("\n", last);
   if (lineTo < 0) lineTo = source.length;
   let line = source.slice(lineFrom, lineTo);
-  const wrapped = /^#align\((left|center|right)\)\[(.*)\]$/s.exec(line);
-  if (wrapped) line = wrapped[2] ?? "";
+  // Only one wrap whose `[` closes at the very end of the line counts, so
+  // `#align(left)[a] #align(right)[b]` is two wraps, not one around "a] …b".
+  const opened = /^#align\((?:left|center|right)\)\[/.exec(line);
+  if (
+    opened &&
+    matching(line, opened[0].length - 1, "[", "]") === line.length - 1
+  ) {
+    line = line.slice(opened[0].length, -1);
+  }
   if (kind === "left") return placed(lineFrom, lineTo, line, 0, line.length);
   const body = line || sample;
   const before = `#align(${kind})[`;
