@@ -2266,6 +2266,20 @@ describe("data safety around closing, reopening, and leaving (spec 0011)", () =>
       stage.unmount();
     });
 
+    it("does not show the loose file notice on the tabs the folder released", async () => {
+      const { session, stage } = await inFolder();
+      expect(session.looseNotice).toBe(false);
+      await session.closeFolder();
+      await settle();
+      expect(session.active?.key).toBe(`${ROOT}a.typ`);
+      expect(session.looseNotice).toBe(false);
+      const b = session.tabs.find((tab) => tab.key === `${ROOT}b.typ`)!;
+      await session.focusTab(b.id);
+      await settle();
+      expect(session.looseNotice).toBe(false);
+      stage.unmount();
+    });
+
     it("writes to the absolute key after the folder is closed", async () => {
       const { session, stage } = await inFolder();
       await session.closeFolder();

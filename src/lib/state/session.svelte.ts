@@ -3258,12 +3258,24 @@ export class Session {
     });
   }
 
-  /** Turn the folder tabs' keys absolute so they outlive the folder. */
+  /**
+   * Turn the folder tabs' keys absolute so they outlive the folder. A tab
+   * of the folder is not a file the student picked in a system dialog, so
+   * the loose notice (AC-21) is marked seen for it.
+   */
   private async releaseFolderTabs(): Promise<void> {
     const released = await api.releaseWorkspacePaths(
       this.tabs.map((tab) => sessionToken(tab)),
     );
+    const moved: string[] = [];
+    this.tabs.forEach((tab, index) => {
+      const key = released[index] ?? "";
+      if (tab.kind === "note" && !isAbsoluteKey(tab.key) && isAbsoluteKey(key))
+        moved.push(key);
+    });
     this.applyKeys(released);
+    if (moved.length)
+      this.looseNoticeSeen = [...this.looseNoticeSeen, ...moved];
   }
 
   private async reloadActive(): Promise<void> {
