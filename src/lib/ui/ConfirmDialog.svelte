@@ -4,8 +4,9 @@
 
   // The confirm dialog (spec 0011, AC-32): 26 rem wide, a title, a text, an
   // optional alternative button on the left, Anuluj, and OK. The danger
-  // variant has a danger icon and a danger OK. It has no close button. It
-  // closes with Anuluj or Esc, and both call `oncancel`.
+  // variant has a danger icon and a danger OK, and opens with focus on
+  // Anuluj. It has no close button. It closes with Anuluj or Esc, and both
+  // call `oncancel`.
   let {
     open,
     title,
@@ -49,7 +50,14 @@
         <Button variant="ghost" label={altLabel} onclick={() => onalt?.()} />
       </span>
     {/if}
-    <Button variant="secondary" label={cancelLabel} onclick={oncancel} />
+    <!-- A danger confirm opens on Anuluj, so a held or repeated Enter from
+         the menu that opened it cannot confirm a delete nobody read. -->
+    <Button
+      variant="secondary"
+      label={cancelLabel}
+      autofocus={danger}
+      onclick={oncancel}
+    />
     <Button
       variant={danger ? "danger" : "primary"}
       label={okLabel}

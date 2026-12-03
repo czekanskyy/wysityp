@@ -49,6 +49,24 @@ describe("ConfirmDialog", () => {
     expect(props.onconfirm).not.toHaveBeenCalled();
   });
 
+  it("opens a danger confirm with focus on Anuluj, not on the danger button", async () => {
+    const props = open(true);
+    await settle();
+    const active = document.activeElement as HTMLElement | null;
+    expect(active?.textContent?.trim()).toBe("Cancel");
+    expect(active?.classList.contains("danger")).toBe(false);
+    // Enter on the focused button cancels; nothing is deleted.
+    active?.click();
+    expect(props.oncancel).toHaveBeenCalledTimes(1);
+    expect(props.onconfirm).not.toHaveBeenCalled();
+  });
+
+  it("opens a plain confirm with focus on OK", async () => {
+    open(false);
+    await settle();
+    expect(document.activeElement?.textContent?.trim()).toBe("Delete");
+  });
+
   it("confirms with OK and cancels with Anuluj", async () => {
     const props = open(false);
     await settle();

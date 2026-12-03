@@ -12,6 +12,8 @@
     shortcut?: readonly string[];
     disabled?: boolean;
     busy?: boolean;
+    /** The dialog that holds this button focuses it first when it opens. */
+    autofocus?: boolean;
     onclick?: () => void;
   };
 
@@ -23,6 +25,7 @@
     shortcut,
     disabled = false,
     busy = false,
+    autofocus = false,
     onclick,
   }: Props = $props();
 
@@ -43,6 +46,7 @@
   disabled={blocked}
   aria-busy={busy ? "true" : undefined}
   aria-disabled={blocked ? "true" : undefined}
+  data-autofocus={autofocus ? "" : undefined}
   title={label}
   onclick={onClick}
 >
