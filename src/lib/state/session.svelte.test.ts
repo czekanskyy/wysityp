@@ -2280,6 +2280,19 @@ describe("data safety around closing, reopening, and leaving (spec 0011)", () =>
       stage.unmount();
     });
 
+    it("gives the editor the absolute note path right after the folder closes", async () => {
+      const { session, stage } = await inFolder();
+      // What the editor's image and path completion read the note path from.
+      const shared = (
+        session as unknown as { editorShared: { notePath: string } }
+      ).editorShared;
+      expect(shared.notePath).toBe("a.typ");
+      await session.closeFolder();
+      await settle();
+      expect(shared.notePath).toBe(`${ROOT}a.typ`);
+      stage.unmount();
+    });
+
     it("writes to the absolute key after the folder is closed", async () => {
       const { session, stage } = await inFolder();
       await session.closeFolder();

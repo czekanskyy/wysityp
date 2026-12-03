@@ -3247,6 +3247,7 @@ export class Session {
   }
 
   private applyKeys(next: string[]): void {
+    const before = this.active ? this.renderPath(this.active) : "";
     this.tabs = this.tabs.map((tab, index) => {
       const key = next[index];
       if (!key || tab.kind === "template" || key === tab.key) return tab;
@@ -3256,6 +3257,13 @@ export class Session {
         title: tabTitle(tab.kind, key, this.labels.untitled),
       };
     });
+    // The editor resolves images and path completion against the note's
+    // path, so a key that moved between relative and absolute reaches it.
+    const notePath = this.active ? this.renderPath(this.active) : "";
+    if (notePath !== before) {
+      this.editorShared.notePath = notePath;
+      this.editor?.setNotePath(notePath);
+    }
   }
 
   /**
