@@ -1190,6 +1190,242 @@ mod tests {
         );
     }
 
+    /// A state with `root` open as the folder and `drafts` as the drafts folder.
+    fn open_state(root: &Path, drafts: &Path) -> (AppState, PathBuf) {
+        let canonical = crate::files::canonical_root(root).unwrap();
+        let state = AppState::new();
+        *state.workspace_root.lock().unwrap() = Some(canonical.clone());
+        {
+            let mut gate = state.access.lock().unwrap();
+            gate.set_drafts(drafts.to_path_buf());
+            gate.set_workspace(Some(canonical.clone()));
+        }
+        (state, canonical)
+    }
+
+    fn remember(state: &AppState, path: &str, text: &str) {
+        state
+            .note_baselines
+            .lock()
+            .unwrap()
+            .remember(path, crate::files::fingerprint_of(text.as_bytes()));
+    }
+
+    // covers: spec 0011 AC-40, an absolute path of the closed folder is
+    // allowed only when it was released or picked, never just by location
+    #[test]
+    fn close_workspace_refuses_a_folder_file_that_was_never_released() {
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "a.typ", "= A\n").unwrap();
+        crate::files::write_note(root.path(), "b.typ", "= B\n").unwrap();
+        let (state, canonical) = open_state(root.path(), drafts.path());
+        remember(&state, "a.typ", "= A\n");
+        remember(&state, "b.typ", "= B\n");
+
+        let released = map_open_paths(&state, vec!["a.typ".to_string()], true).unwrap();
+        close_workspace_in(&state).unwrap();
+
+        let gate = state.access.lock().unwrap();
+        assert!(gate.resolve(&released[0]).is_ok());
+        let unreleased = crate::files::canonical_key(&canonical.join("b.typ")).unwrap();
+        assert!(
+            gate.resolve(&unreleased).is_err(),
+            "b.typ was not released and is no longer inside a folder"
+        );
+        assert!(gate.resolve("b.typ").is_err());
+        assert!(gate.resolve("../b.typ").is_err());
+        drop(gate);
+        assert!(save_note_in(&state, &unreleased, "= B edited\n", true).is_err());
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("b.typ")).unwrap(),
+            "= B\n"
+        );
+    }
+
+    // covers: spec 0011 AC-40, closing twice or with no folder is harmless
+    #[test]
+    fn close_workspace_is_safe_with_no_folder_and_twice() {
+        let state = AppState::new();
+        close_workspace_in(&state).unwrap();
+        close_workspace_in(&state).unwrap();
+        assert!(state.workspace_root.lock().unwrap().is_none());
+        assert!(state.access.lock().unwrap().workspace().is_none());
+
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        let (state, _) = open_state(root.path(), drafts.path());
+        close_workspace_in(&state).unwrap();
+        close_workspace_in(&state).unwrap();
+        assert!(state.workspace_root.lock().unwrap().is_none());
+    }
+
+    // covers: spec 0011 AC-40, a CRLF note keeps its line breaks when its
+    // saved under the released key after the folder closed
+    #[test]
+    fn a_crlf_note_stays_crlf_when_saved_after_close_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        let original = "= Wykład\r\nPierwszy wiersz\r\nDrugi wiersz\r\n";
+        crate::files::write_note(root.path(), "a.typ", original).unwrap();
+        let (state, _) = open_state(root.path(), drafts.path());
+        remember(&state, "a.typ", original);
+
+        let released = map_open_paths(&state, vec!["a.typ".to_string()], true).unwrap();
+        close_workspace_in(&state).unwrap();
+
+        // The editor hands back LF only.
+        save_note_in(
+            &state,
+            &released[0],
+            "= Wykład\nPierwszy wiersz\nDrugi wiersz\nTrzeci\n",
+            false,
+        )
+        .unwrap();
+        let bytes = std::fs::read(root.path().join("a.typ")).unwrap();
+        assert_eq!(
+            String::from_utf8(bytes).unwrap(),
+            "= Wykład\r\nPierwszy wiersz\r\nDrugi wiersz\r\nTrzeci\r\n"
+        );
+    }
+
+    // covers: spec 0011 AC-40, a note changed by another program stays a
+    // conflict after close folder, and the other program's text is not lost
+    #[test]
+    fn a_disk_change_is_still_a_conflict_after_close_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "a.typ", "= A\n").unwrap();
+        let (state, _) = open_state(root.path(), drafts.path());
+        remember(&state, "a.typ", "= A\n");
+
+        let released = map_open_paths(&state, vec!["a.typ".to_string()], true).unwrap();
+        close_workspace_in(&state).unwrap();
+        std::fs::write(root.path().join("a.typ"), "= changed elsewhere\n").unwrap();
+
+        assert!(save_note_in(&state, &released[0], "= mine\n", false).is_err());
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("a.typ")).unwrap(),
+            "= changed elsewhere\n"
+        );
+    }
+
+    // covers: spec 0011 AC-40, close folder forgets the relative baselines it
+    // did not release, and keeps the loose and released ones
+    #[test]
+    fn close_workspace_forgets_unreleased_relative_baselines() {
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "a.typ", "= A\n").unwrap();
+        crate::files::write_note(root.path(), "b.typ", "= B\n").unwrap();
+        let (state, canonical) = open_state(root.path(), drafts.path());
+        remember(&state, "a.typ", "= A\n");
+        remember(&state, "b.typ", "= B\n");
+        let released = map_open_paths(&state, vec!["a.typ".to_string()], true).unwrap();
+        close_workspace_in(&state).unwrap();
+
+        // The same folder opens again. b.typ has no baseline any more, so a
+        // save that was not forced is refused instead of trusting old state.
+        {
+            let mut gate = state.access.lock().unwrap();
+            gate.set_workspace(Some(canonical));
+        }
+        assert!(save_note_in(&state, "b.typ", "= B edited\n", false).is_err());
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("b.typ")).unwrap(),
+            "= B\n"
+        );
+        // The released note kept its baseline under its absolute key, and the
+        // page adopts it back to a relative key when the folder is open again.
+        let adopted = map_open_paths(&state, released, false).unwrap();
+        assert_eq!(adopted, ["a.typ"]);
+        save_note_in(&state, &adopted[0], "= A edited\n", false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("a.typ")).unwrap(),
+            "= A edited\n"
+        );
+    }
+
+    // covers: spec 0011 AC-40, picked loose files stay allowed and drafts
+    // stay drafts after close folder
+    #[test]
+    fn close_workspace_keeps_loose_files_and_drafts() {
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        crate::files::write_note(elsewhere.path(), "loose.typ", "= L\n").unwrap();
+        std::fs::write(drafts.path().join("szkic.typ"), "= S\n").unwrap();
+        let (state, _) = open_state(root.path(), drafts.path());
+        let loose_key = state
+            .access
+            .lock()
+            .unwrap()
+            .allow_file(&elsewhere.path().join("loose.typ"))
+            .unwrap();
+
+        close_workspace_in(&state).unwrap();
+
+        let gate = state.access.lock().unwrap();
+        assert!(!gate.resolve(&loose_key).unwrap().in_workspace);
+        let listed = crate::access::list_drafts_in(gate.drafts_dir());
+        assert_eq!(listed.len(), 1);
+        assert!(gate.resolve(&listed[0].path).unwrap().draft);
+    }
+
+    // covers: spec 0011 AC-8, sorted without case, Polish letters, spaces
+    #[test]
+    fn drafts_are_sorted_without_case_and_keep_their_names() {
+        let drafts = tempfile::tempdir().unwrap();
+        for name in ["Zebra.typ", "apple.typ", "Łódź notatki.typ", "Beta 2.typ"] {
+            std::fs::write(drafts.path().join(name), "= x\n").unwrap();
+        }
+        let listed = crate::access::list_drafts_in(drafts.path());
+        let names: Vec<&str> = listed.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["apple.typ", "Beta 2.typ", "Zebra.typ", "Łódź notatki.typ"]
+        );
+        let gate = crate::access::AccessGate::new(drafts.path().to_path_buf());
+        for entry in &listed {
+            assert!(gate.resolve(&entry.path).unwrap().draft, "{}", entry.path);
+        }
+    }
+
+    // covers: spec 0011 AC-8, a path that is not a folder lists nothing, and the
+    // list follows the drafts folder the gate uses after a move
+    #[test]
+    fn the_draft_list_follows_the_gate_drafts_folder() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        std::fs::write(first.path().join("one.typ"), "= 1\n").unwrap();
+        std::fs::write(second.path().join("two.typ"), "= 2\n").unwrap();
+        let file = first.path().join("one.typ");
+        assert!(crate::access::list_drafts_in(&file).is_empty());
+
+        let mut gate = crate::access::AccessGate::new(first.path().to_path_buf());
+        assert_eq!(
+            crate::access::list_drafts_in(gate.drafts_dir())[0].name,
+            "one.typ"
+        );
+        gate.set_drafts(second.path().to_path_buf());
+        let after = crate::access::list_drafts_in(gate.drafts_dir());
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].name, "two.typ");
+    }
+
+    // covers: spec 0011 AC-8, a note in a draft subfolder is not a draft, so
+    // the gate refuses it unless it was picked
+    #[test]
+    fn a_note_in_a_drafts_subfolder_is_not_a_draft() {
+        let drafts = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(drafts.path().join("sub")).unwrap();
+        std::fs::write(drafts.path().join("sub").join("deep.typ"), "= d\n").unwrap();
+        let gate = crate::access::AccessGate::new(drafts.path().to_path_buf());
+        let key = crate::files::canonical_key(&drafts.path().join("sub").join("deep.typ")).unwrap();
+        assert!(gate.resolve(&key).is_err());
+        assert!(crate::access::list_drafts_in(drafts.path()).is_empty());
+    }
+
     // covers: features 9 and 10 together, a broken settings file cannot block a note
     #[test]
     fn recording_a_recent_note_is_best_effort() {
