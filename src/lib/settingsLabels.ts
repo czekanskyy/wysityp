@@ -25,6 +25,13 @@ export function settingsCopy() {
     tabsHeading: m.settings_tabs(),
     restoreTabs: m.settings_restore_tabs(),
     restoreTabsHint: m.settings_restore_tabs_hint(),
+    previewTabs: m.set_preview_tabs(),
+    previewTabsHint: m.set_preview_tabs_hint(),
+    layoutHeading: m.set_layout(),
+    toolbar: m.set_toolbar(),
+    toolbarCompact: m.set_toolbar_compact(),
+    toolbarFull: m.set_toolbar_full(),
+    toolbarHint: m.set_toolbar_hint(),
 
     appearance: m.settings_appearance(),
     appearanceLead: m.settings_appearance_lead(),

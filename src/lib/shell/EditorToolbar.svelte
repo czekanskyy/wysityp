@@ -63,7 +63,6 @@
       undo: m.undo(),
       redo: m.redo(),
       tablePicker: m.table_picker(),
-      exportPdf: m.export_pdf(),
       view: m.view_switch(),
       source: m.view_source(),
       split: m.view_split(),
@@ -73,9 +72,6 @@
 
   const imageReady = $derived(
     session.editor ? canInsertImage(session.editor) : false,
-  );
-  const exportDisabled = $derived(
-    !session.active || session.active.kind === "template" || session.exporting,
   );
 
   const viewOptions = $derived<SegmentOptions>([
@@ -296,17 +292,6 @@
     {@render soonButton("blocks", copy.blocks)}
   </div>
   <div class="editor-end">
-    <IconButton
-      icon="export"
-      label={copy.exportPdf}
-      size="sm"
-      shortcut={session.shortcutFor("export-pdf")}
-      disabled={exportDisabled}
-      onclick={() => {
-        void session.exportPdf();
-        focusEditor();
-      }}
-    />
     <SegmentedControl
       label={copy.view}
       options={viewOptions}

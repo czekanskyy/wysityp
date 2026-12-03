@@ -1206,3 +1206,232 @@ describe("the folder, Luźne pliki, and Szkice (spec 0011)", () => {
     stage.unmount();
   });
 });
+
+describe("tabs, preview tabs, and reopening (spec 0011 M5)", () => {
+  const note = (path: string, text: string) => ({
+    path,
+    text,
+    fingerprint: { size: text.length, modified: 1 },
+    draft: false,
+    template: false,
+  });
+  const noteNode = (path: string) => ({
+    name: path,
+    path,
+    kind: "note" as const,
+    children: [],
+  });
+  const REOPEN = { key: "W", code: "KeyW", ctrlKey: true, shiftKey: true };
+
+  /** A folder with notes a to d; a and b are open as normal tabs. */
+  async function folder(saved: Settings = settings({ autosave: false })) {
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+    api.restoreSession.mockResolvedValue({
+      files: [note("a.typ", "= A\n"), note("b.typ", "= B\n")],
+      active: "a.typ",
+    });
+    api.saveNote.mockResolvedValue(null);
+    api.noteChangedOnDisk.mockResolvedValue(false);
+    api.renderNote.mockRejectedValue(new Error("no render in tests"));
+    api.releaseWorkspacePaths.mockImplementation(
+      async (keys: string[]) => keys,
+    );
+    api.adoptOpenPaths.mockImplementation(async (keys: string[]) => keys);
+    api.openWorkspace.mockResolvedValue({ root_name: "Notes", notes: [] });
+    api.listTree.mockResolvedValue(
+      ["a.typ", "b.typ", "c.typ", "d.typ"].map(noteNode),
+    );
+    api.openNote.mockImplementation(async (path: string) =>
+      note(path, `= ${path}\n`),
+    );
+    const session = await start(saved);
+    const stage = render(NoteStage, { session });
+    await settle();
+    await session.openFolder();
+    await settle();
+    return { session, stage };
+  }
+
+  function writesTo(path: string): string[] {
+    return api.saveNote.mock.calls
+      .filter(([target]) => String(target).endsWith(path))
+      .map(([, text]) => text as string);
+  }
+
+  // covers: AC-19
+  it("replaces a clean preview tab with the next single click", async () => {
+    const { session, stage } = await folder();
+    await session.openSidebarRow("c.typ");
+    await settle();
+    expect(session.active?.key).toBe("c.typ");
+    expect(session.active?.preview).toBe(true);
+    expect(stage.host.querySelector(".tab.preview .lbl")?.textContent).toBe(
+      "c.typ",
+    );
+
+    await session.openSidebarRow("d.typ");
+    await settle();
+    expect(session.tabs.map((tab) => tab.key)).toEqual([
+      "a.typ",
+      "b.typ",
+      "d.typ",
+    ]);
+    expect(session.active?.key).toBe("d.typ");
+    expect(session.editor?.getText()).toBe("= d.typ\n");
+    // A replaced preview is not a closed tab, and nothing was written.
+    expect(session.closedTabs).toEqual([]);
+    expect(api.saveNote).not.toHaveBeenCalled();
+    stage.unmount();
+  });
+
+  // covers: AC-19
+  it.each([true, false])(
+    "keeps an edited preview tab and its text when the next click opens another (autosave %s)",
+    async (autosave) => {
+      const { session, stage } = await folder(settings({ autosave }));
+      await session.openSidebarRow("c.typ");
+      await settle();
+      session.editor?.insertText("typed ");
+      flushSync();
+      const typed = session.editor?.getText() ?? "";
+      expect(typed).toContain("typed");
+
+      await session.openSidebarRow("d.typ");
+      await settle();
+      expect(session.tabs.map((tab) => tab.key)).toEqual([
+        "a.typ",
+        "b.typ",
+        "c.typ",
+        "d.typ",
+      ]);
+      const kept = session.tabs.find((tab) => tab.key === "c.typ");
+      expect(kept?.preview).toBe(false);
+      expect(kept?.text).toBe(typed);
+      expect(session.active?.key).toBe("d.typ");
+      expect(session.active?.preview).toBe(true);
+      expect(session.editor?.getText()).toBe("= d.typ\n");
+      // The edit never lands in another file.
+      for (const [target, text] of api.saveNote.mock.calls) {
+        if (text === typed) expect(String(target)).toMatch(/c\.typ$/);
+      }
+      expect(writesTo("d.typ")).toEqual([]);
+      stage.unmount();
+    },
+  );
+
+  // covers: AC-19
+  it("keeps a preview tab after a double click and with preview_tabs off", async () => {
+    const { session, stage } = await folder();
+    await session.openSidebarRow("c.typ");
+    await session.pinSidebarRow("c.typ");
+    await settle();
+    expect(session.active?.preview).toBe(false);
+    await session.openSidebarRow("d.typ");
+    await settle();
+    expect(session.tabs.map((tab) => tab.key)).toContain("c.typ");
+
+    stop?.();
+    const off = await folder(
+      settings({ autosave: false, preview_tabs: false }),
+    );
+    await off.session.openSidebarRow("c.typ");
+    await settle();
+    expect(off.session.active?.preview).toBe(false);
+    stage.unmount();
+    off.stage.unmount();
+  });
+
+  // covers: AC-18
+  it("reopens closed notes newest first with Ctrl+Shift+W, then says there is none", async () => {
+    const { session, stage } = await folder();
+    await session.closeTab(session.activeId);
+    await settle();
+    await session.closeTab(session.activeId);
+    await settle();
+    expect(session.tabs).toEqual([]);
+    expect(session.closedTabs).toEqual(["a.typ", "b.typ"]);
+
+    const first = chord(REOPEN);
+    session.onWindowKey(first);
+    await settle();
+    expect(first.defaultPrevented).toBe(true);
+    expect(session.active?.key).toBe("b.typ");
+    session.onWindowKey(chord(REOPEN));
+    await settle();
+    expect(session.tabs.map((tab) => tab.key)).toEqual(["b.typ", "a.typ"]);
+
+    session.onWindowKey(chord(REOPEN));
+    await settle();
+    expect(session.tabs).toHaveLength(2);
+    expect(session.toasts.at(-1)?.text).toBe(
+      "Brak zamkniętych kart do przywrócenia.",
+    );
+    stage.unmount();
+  });
+
+  // covers: AC-17
+  it("closes a tab only after its pending save lands, then offers it for reopening", async () => {
+    const { session, stage } = await folder();
+    let finish: (value: null) => void = () => undefined;
+    api.saveNote.mockReturnValue(
+      new Promise<null>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    session.editor?.insertText("pending ");
+    flushSync();
+    const typed = session.editor?.getText() ?? "";
+
+    const closing = session.closeTab(session.activeId);
+    await settle();
+    expect(session.tabs.map((tab) => tab.key)).toEqual(["a.typ", "b.typ"]);
+    finish(null);
+    await closing;
+    await settle();
+
+    expect(session.tabs.map((tab) => tab.key)).toEqual(["b.typ"]);
+    expect(writesTo("a.typ")).toEqual([typed]);
+    expect(writesTo("b.typ")).toEqual([]);
+    expect(session.closedTabs).toEqual(["a.typ"]);
+    expect(session.editor?.getText()).toBe("= B\n");
+    stage.unmount();
+  });
+
+  // covers: AC-16, AC-17
+  it("keeps a tab whose save failed open with a banner and a toast that retries", async () => {
+    const { session, stage } = await folder();
+    api.saveNote.mockRejectedValue(new Error("disk full"));
+    session.editor?.insertText("lost? ");
+    flushSync();
+
+    await session.closeTab(session.activeId);
+    await settle();
+    expect(session.tabs.map((tab) => tab.key)).toEqual(["a.typ", "b.typ"]);
+    expect(session.active?.saveFailed).toBe(true);
+    expect(stage.host.querySelector(".banner.danger")).not.toBeNull();
+    const toast = session.toasts.at(-1);
+    expect(toast?.text).toBe("Nie udało się zapisać: a.typ");
+    expect(toast?.action?.label).toBe("Spróbuj ponownie");
+
+    api.saveNote.mockResolvedValue(null);
+    toast?.action?.run();
+    await settle();
+    expect(session.active?.saveFailed).toBe(false);
+    expect(stage.host.querySelector(".banner.danger")).toBeNull();
+    stage.unmount();
+  });
+
+  // covers: AC-17
+  it("Zamknij zapisane karty leaves a tab with unsaved work open", async () => {
+    const { session, stage } = await folder();
+    session.editor?.insertText("unsaved ");
+    flushSync();
+    await session.closeTabs("saved");
+    await settle();
+    expect(session.tabs.map((tab) => tab.key)).toEqual(["a.typ"]);
+    expect(api.saveNote).not.toHaveBeenCalled();
+    stage.unmount();
+  });
+});

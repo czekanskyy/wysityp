@@ -508,6 +508,18 @@
                 "st-restore-hint",
               )}
             </div>
+            <div class="r">
+              <div class="t">
+                <b>{copy.previewTabs}</b>
+                <small id="st-preview-hint">{copy.previewTabsHint}</small>
+              </div>
+              {@render switchButton(
+                view.previewTabs,
+                copy.previewTabs,
+                (next) => onSetting({ key: "preview_tabs", value: next }),
+                "st-preview-hint",
+              )}
+            </div>
           </div>
         </section>
       {:else if section === "appearance"}

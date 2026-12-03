@@ -1,5 +1,5 @@
 import type { EditorState } from "@codemirror/state";
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
@@ -37,6 +37,7 @@ import {
   asAccent,
   asPageColor,
   asTheme,
+  asToolbar,
   asUiSize,
   resolvedDark,
   shownPageColor,
@@ -45,6 +46,7 @@ import {
   type PreviewLook,
   type SettingsView,
   type StartupAppearance,
+  type ToolbarMode,
   type UiSize,
 } from "../appearance";
 import {
@@ -99,7 +101,9 @@ import {
   svgPagesEqual,
 } from "../render";
 import {
+  ancestorFolders,
   blankTitleSelection,
+  copyPathFor,
   createTab,
   draftIsDisposable,
   editorText,
@@ -111,9 +115,12 @@ import {
   moveItem,
   neighborIndex,
   pathsMatch,
+  previewReplaceable,
+  pushClosed,
   retargetKey,
   sessionToken,
   storedEditorMatches,
+  tabIsSettled,
   tabTitle,
   type TabKind,
   type TabModel,
@@ -226,6 +233,14 @@ export class Session {
   highlight = $state(0);
   tabs = $state<TabModel[]>([]);
   activeId = $state(0);
+  /** Closed note paths for Ctrl+Shift+W, newest last, at most 10 (AC-18). */
+  closedTabs = $state.raw<string[]>([]);
+  /** Loose tab keys whose notice was answered with Rozumiem (AC-21). */
+  looseNoticeSeen = $state.raw<string[]>([]);
+  /** Tabs whose last render had a Typst error (AC-15). */
+  errorTabs = $state.raw<number[]>([]);
+  /** The colour popover of the toolbar is open (AC-27). */
+  colorMenuOpen = $state(false);
 
   private pendingStartupError = "";
   private started = false;
@@ -336,7 +351,18 @@ export class Session {
       },
       draftsDir: this.settings?.drafts_dir_in_use ?? "",
       typstVersion: this.settings?.typst_version ?? "",
+      previewTabs: this.previewTabsOn,
+      toolbar: this.toolbarMode,
     };
+  }
+
+  /** `preview_tabs`, true when the setting is missing. */
+  get previewTabsOn(): boolean {
+    return this.settings?.preview_tabs ?? true;
+  }
+
+  get toolbarMode(): ToolbarMode {
+    return asToolbar(this.settings?.toolbar);
   }
 
   get previewLook(): PreviewLook {
@@ -885,11 +911,13 @@ export class Session {
   onEditorChange(text: string): void {
     const tab = this.active;
     if (!tab || !this.editor) return;
+    // Typing in a preview tab keeps it (AC-19).
     this.patch(tab.id, {
       text,
       revision: tab.revision + 1,
       dirty: true,
       savePhase: "unsaved",
+      preview: false,
     });
     this.editorStates.set(tab.id, readEditorState(this.editor));
     if (!tab.conflict) this.scheduleAutosave();
@@ -966,6 +994,201 @@ export class Session {
 
   closeTab(id: number): Promise<void> {
     return this.run(() => this.closeTabNow(id));
+  }
+
+  /**
+   * Closes several tabs with the close rules of one tab each (AC-17). A tab
+   * that a conflict, a failed save, or a pending save holds stays open.
+   */
+  closeTabs(mode: "others" | "right" | "all" | "saved", id = 0): Promise<void> {
+    return this.run(async () => {
+      const index = this.tabs.findIndex((tab) => tab.id === id);
+      const chosen = this.tabs.filter((tab, at) => {
+        if (mode === "others") return tab.id !== id;
+        if (mode === "right") return index >= 0 && at > index;
+        if (mode === "saved") return tabIsSettled(tab) && !this.liveEdited(tab);
+        return true;
+      });
+      // The active tab goes last, so the others close without loading it away.
+      const ordered = [
+        ...chosen.filter((tab) => tab.id !== this.activeId),
+        ...chosen.filter((tab) => tab.id === this.activeId),
+      ];
+      for (const tab of ordered) {
+        if (!this.tabById(tab.id)) continue;
+        await this.closeTabNow(tab.id);
+        const still = this.tabById(tab.id);
+        // A tab that refused to close shows its banner; stop there.
+        if (still && (still.conflict || still.saveFailed)) return;
+      }
+    });
+  }
+
+  /** Ctrl+Shift+W: the newest closed note opens again (AC-18). */
+  reopenTab(): Promise<void> {
+    return this.run(async () => {
+      const path = this.closedTabs.at(-1);
+      if (path === undefined) {
+        this.notify("info", m.tabs_reopen_none());
+        return;
+      }
+      this.closedTabs = this.closedTabs.slice(0, -1);
+      await this.openNoteNow(path);
+    });
+  }
+
+  /** The preview tab becomes a normal tab (AC-19). */
+  pinTab(id: number): void {
+    if (this.tabById(id)?.preview) this.patch(id, { preview: false });
+  }
+
+  /** A tab shows its name in italics only while `preview_tabs` is on. */
+  tabIsPreview(tab: TabModel): boolean {
+    return tab.preview && this.previewTabsOn;
+  }
+
+  /** The last render of this tab had a Typst error (AC-15). */
+  tabHasError(id: number): boolean {
+    return this.errorTabs.includes(id);
+  }
+
+  /** Kopiuj ścieżkę: the note's full path on the clipboard, on a click only. */
+  async copyPath(id: number): Promise<void> {
+    const tab = this.tabById(id);
+    if (!tab || tab.kind === "template") return;
+    const path = copyPathFor(tab.key, this.rootName, this.recentNotes);
+    try {
+      await navigator.clipboard.writeText(path);
+      this.notify("ok", m.st_copied({ path }));
+    } catch (error) {
+      this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
+    }
+  }
+
+  /** Pokaż w drzewie: the sidebar opens at the tab's row and focuses it. */
+  revealTab(id: number): void {
+    const tab = this.tabById(id);
+    if (!tab || tab.kind === "template") return;
+    let rowId = tab.key;
+    if (tab.kind === "draft") {
+      this.draftsExpanded = true;
+      rowId = `draft:${tab.key}`;
+    } else if (isAbsoluteKey(tab.key)) {
+      this.looseExpanded = true;
+      rowId = `loose:${tab.id}`;
+    } else {
+      this.notesExpanded = true;
+      this.openFolders = [
+        ...this.openFolders,
+        ...ancestorFolders(tab.key).filter(
+          (folder) => !this.openFolders.includes(folder),
+        ),
+      ];
+    }
+    this.focusRow(rowId);
+  }
+
+  /** A breadcrumb folder: the tree opens down to it and focuses its row (AC-20). */
+  revealFolder(path: string): void {
+    if (!this.rootName) return;
+    this.notesExpanded = true;
+    // The folder itself and every folder above it.
+    const wanted = path ? ancestorFolders(`${path}/x`) : [];
+    this.openFolders = [
+      ...this.openFolders,
+      ...wanted.filter((folder) => !this.openFolders.includes(folder)),
+    ];
+    if (path) this.focusRow(path);
+    else this.sidebarCollapsed = false;
+  }
+
+  private focusRow(id: string): void {
+    this.sidebarCollapsed = false;
+    this.searchQuery = "";
+    this.searchHits = [];
+    this.searchTouched = false;
+    // The row exists after the next render.
+    void tick().then(() => {
+      const row = document.querySelector<HTMLElement>(
+        `.sb [data-id="${CSS.escape(id)}"]`,
+      );
+      row?.scrollIntoView({ block: "nearest" });
+      row?.focus();
+    });
+  }
+
+  /** The loose file notice shows once per loose tab per session (AC-21). */
+  get looseNotice(): boolean {
+    const tab = this.active;
+    return Boolean(
+      tab &&
+      tab.kind === "note" &&
+      isAbsoluteKey(tab.key) &&
+      !this.looseNoticeSeen.some((key) => pathsMatch(key, tab.key)),
+    );
+  }
+
+  dismissLooseNotice(): void {
+    const tab = this.active;
+    if (!tab) return;
+    this.looseNoticeSeen = [...this.looseNoticeSeen, tab.key];
+  }
+
+  /** Strings of the tab strip, the top bar, and the banners (spec 0011, Copy). */
+  get tabsCopy() {
+    void this.locale;
+    return {
+      none: m.tabs_none(),
+      more: m.tabs_more(),
+      newNote: m.new_note(),
+      previewSuffix: m.tab_preview_suffix(),
+      reopen: m.tabs_reopen(),
+      closeAllTabs: m.tabs_close_all(),
+      closeSaved: m.tabs_close_saved(),
+      previewTabs: m.tabs_preview(),
+      close: m.tab_menu_close(),
+      closeOthers: m.tab_menu_close_others(),
+      closeRight: m.tab_menu_close_right(),
+      closeAll: m.tab_menu_close_all(),
+      pin: m.tab_menu_pin(),
+      copyPath: m.menu_copy_path(),
+      reveal: m.menu_reveal(),
+      crumbs: m.crumb_label(),
+      loose: m.crumb_loose(),
+      looseTitle: m.crumb_loose_title(),
+      drafts: m.sb_drafts(),
+      pdf: m.export_pdf(),
+      conflictTitle: m.banner_conflict_title(),
+      reload: m.banner_reload(),
+      overwrite: m.banner_overwrite(),
+      failedTitle: m.banner_failed_title(),
+      saveAs: m.banner_save_as(),
+      retry: m.banner_retry(),
+      looseNoticeTitle: m.banner_loose_title(),
+      looseOk: m.banner_loose_ok(),
+    };
+  }
+
+  /** Zamknij ({key}) on a tab's close button. */
+  get tabCloseTitle(): string {
+    void this.locale;
+    const key = this.shortcutFor("close-tab").join("+");
+    return key ? m.tab_close_title({ key }) : m.tab_close();
+  }
+
+  conflictText(file: string): string {
+    void this.locale;
+    return m.banner_conflict_text({ file });
+  }
+
+  looseText(path: string): string {
+    void this.locale;
+    return m.banner_loose_text({ path });
+  }
+
+  /** The editor holds text this tab has not taken in yet. */
+  private liveEdited(tab: TabModel): boolean {
+    return this.liveText(tab) !== tab.text;
   }
 
   cycleTabs(backward: boolean): Promise<void> {
@@ -1246,6 +1469,9 @@ export class Session {
       case "close-tab":
         if (this.active) void this.closeTab(this.active.id);
         return false;
+      case "reopen-tab":
+        void this.reopenTab();
+        return false;
       case "next-tab":
         void this.cycleTabs(false);
         return false;
@@ -1413,6 +1639,12 @@ export class Session {
     this.editor?.setPrefs(prefsFromSettings(saved));
     this.editor?.setKeys(bindingsFor(saved.keys));
     if (this.autosaveOff) this.autosave.cancel();
+    // With preview tabs off every tab is a normal tab (AC-19).
+    if (!saved.preview_tabs && this.tabs.some((tab) => tab.preview)) {
+      this.tabs = this.tabs.map((tab) =>
+        tab.preview ? { ...tab, preview: false } : tab,
+      );
+    }
   }
 
   private settingsFailed(error: unknown): void {
@@ -1482,7 +1714,20 @@ export class Session {
       const path = id.slice("draft:".length);
       return this.run(() => this.openDraftNow(path));
     }
-    return this.openNote(id);
+    // A tree note opens as a preview tab while `preview_tabs` is on (AC-19).
+    return this.run(() => this.openNoteNow(id, this.previewTabsOn));
+  }
+
+  /** Double click on a tree row keeps that note's preview tab (AC-19). */
+  pinSidebarRow(id: string): Promise<void> {
+    if (id.startsWith("loose:") || id.startsWith("draft:")) {
+      return Promise.resolve();
+    }
+    // After the single click's open, which runs first through the same gate.
+    return this.run(async () => {
+      const found = this.tabs[this.findNote(id)];
+      if (found) this.pinTab(found.id);
+    });
   }
 
   /** F2 or Zmień nazwę on a row of the opened folder (AC-13). */
@@ -1924,6 +2169,7 @@ export class Session {
             stillThatWrite && phaseBefore !== "unsaved" ? "saved" : "unsaved",
         });
         if (failed.id === this.activeId) this.autosave.cancel();
+        if (!failed.conflict) this.conflictToast(failed.id);
         return;
       }
       this.patch(failed.id, {
@@ -1931,10 +2177,38 @@ export class Session {
         saveFailed: true,
         dirty: true,
       });
-      if (failed.id === this.activeId) {
-        this.notify("err", `${this.labels.saveFailed}: ${messageOf(error)}`);
-      }
+      if (!failed.saveFailed) this.failedToast(failed.id);
     }
+  }
+
+  /** The first sign of a disk conflict on a tab: an err toast with Pokaż (AC-21). */
+  private conflictToast(id: number): void {
+    const tab = this.tabById(id);
+    if (!tab) return;
+    this.notify("err", m.toast_conflict({ file: tab.title }), {
+      label: m.toast_show(),
+      run: () => void this.focusTab(id),
+    });
+  }
+
+  /** The first failed save of a tab: an err toast with Spróbuj ponownie (AC-21). */
+  private failedToast(id: number): void {
+    const tab = this.tabById(id);
+    if (!tab) return;
+    this.notify("err", m.toast_failed({ file: tab.title }), {
+      label: m.banner_retry(),
+      run: () => void this.retrySave(id),
+    });
+  }
+
+  /** The banner's and the toast's Spróbuj ponownie: that tab, saved again. */
+  retrySave(id: number): Promise<void> {
+    return this.run(async () => {
+      if (!this.tabById(id)) return;
+      if (this.activeId !== id) await this.focusTabNow(id);
+      if (this.activeId !== id) return;
+      await this.saveActiveNow(true);
+    });
   }
 
   private openOf(tab: TabModel): OpenNote {
@@ -2128,6 +2402,7 @@ export class Session {
             dirty: true,
             savePhase: "unsaved" as const,
             revision: tab.revision + 1,
+            preview: false,
           }
         : {}),
     });
@@ -2156,7 +2431,17 @@ export class Session {
     this.diagnostics = cached?.diagnostics ?? [];
   }
 
+  /** Keeps the tab strip's error underline in step with a tab's diagnostics. */
+  private markErrors(id: number, diagnostics: RenderDiagnostic[]): void {
+    const has = diagnostics.some((item) => item.severity === "error");
+    if (has === this.errorTabs.includes(id)) return;
+    this.errorTabs = has
+      ? [...this.errorTabs, id]
+      : this.errorTabs.filter((item) => item !== id);
+  }
+
   private dropPages(id: number): void {
+    this.markErrors(id, []);
     const cached = this.pages.get(id);
     if (!cached) return;
     for (const url of cached.urls) URL.revokeObjectURL(url);
@@ -2223,6 +2508,11 @@ export class Session {
       }
     } else if (!(await this.flushActive(true))) {
       return;
+    }
+    const closed = this.tabById(id);
+    // Only notes go on the reopen stack; drafts and templates do not (AC-18).
+    if (closed?.kind === "note") {
+      this.closedTabs = pushClosed(this.closedTabs, closed.key);
     }
     this.removeTab(id);
   }
@@ -2296,7 +2586,7 @@ export class Session {
     }
   }
 
-  private async openNoteNow(path: string): Promise<void> {
+  private async openNoteNow(path: string, preview = false): Promise<void> {
     const existing = this.findNote(path);
     if (existing >= 0) {
       const found = this.tabs[existing];
@@ -2306,11 +2596,51 @@ export class Session {
     await this.flushActive(false);
     try {
       const note = await api.openNote(path);
-      await this.addTab("note", note.path, note.text);
+      if (preview) await this.addPreviewTab(note.path, note.text);
+      else await this.addTab("note", note.path, note.text);
       await this.refreshRecents();
     } catch (error) {
       this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
     }
+  }
+
+  /**
+   * A single click in the tree (AC-19). The new preview tab takes the place
+   * of the old one only when nothing in the old one waits for disk; else the
+   * old one is kept as a normal tab. The new tab is focused before the old
+   * one goes, so the editor never holds a tab that is being removed.
+   */
+  private async addPreviewTab(key: string, text: string): Promise<void> {
+    const existing = this.findNote(key);
+    if (existing >= 0) {
+      const found = this.tabs[existing];
+      if (found) await this.focusTabNow(found.id);
+      return;
+    }
+    this.nextId += 1;
+    const tab: TabModel = {
+      ...createTab(this.nextId, "note", key, text, this.labels.untitled),
+      preview: true,
+    };
+    const old = this.tabs.find((item) => item.preview);
+    if (old && previewReplaceable(old, this.liveText(old))) {
+      const at = this.tabs.findIndex((item) => item.id === old.id);
+      const next = [...this.tabs];
+      next.splice(at + 1, 0, tab);
+      this.tabs = next;
+      await this.focusTabNow(tab.id);
+      const stale = this.tabById(old.id);
+      if (stale && previewReplaceable(stale, this.liveText(stale))) {
+        this.removeTab(old.id);
+      } else if (stale) {
+        this.patch(old.id, { preview: false });
+      }
+    } else {
+      if (old) this.patch(old.id, { preview: false });
+      this.tabs = [...this.tabs, tab];
+      await this.focusTabNow(tab.id);
+    }
+    this.persist();
   }
 
   private async createBlankNote(): Promise<void> {
@@ -2815,6 +3145,7 @@ export class Session {
       if (changed) {
         this.patch(current.id, { conflict: true, reloadArmed: false });
         this.autosave.cancel();
+        this.conflictToast(current.id);
       }
     } catch (error) {
       const current = this.active;
@@ -2829,6 +3160,7 @@ export class Session {
         return;
       }
       if (isExternalChange(error)) {
+        if (!current.conflict) this.conflictToast(current.id);
         this.patch(current.id, { conflict: true, reloadArmed: false });
         this.autosave.cancel();
         return;
@@ -2905,6 +3237,7 @@ export class Session {
     diagnostics: RenderDiagnostic[],
     token: number,
   ): Promise<void> {
+    if (this.tabById(tabId)) this.markErrors(tabId, diagnostics);
     const previous = this.pages.get(tabId);
     if (previous && svgPagesEqual(previous.svgs, svgs)) {
       previous.diagnostics = diagnostics;

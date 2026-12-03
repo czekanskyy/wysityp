@@ -23,6 +23,7 @@ export type LabelKey =
   | "save_note"
   | "save_as"
   | "tab_close"
+  | "tabs_reopen"
   | "export_pdf"
   | "undo"
   | "redo"
@@ -152,6 +153,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     group: "file",
     icon: "close",
     key: "Ctrl+W",
+  },
+  {
+    id: "reopen-tab",
+    labelKey: "tabs_reopen",
+    group: "file",
+    icon: "note",
+    key: "Ctrl+Shift+W",
   },
   {
     id: "export-pdf",

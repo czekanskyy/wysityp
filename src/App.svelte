@@ -124,6 +124,7 @@
             onOpen: () => void session.openFolder(),
           }}
       onOpen={(id) => void session.openSidebarRow(id)}
+      onPin={(id) => void session.pinSidebarRow(id)}
       onToggle={(id) => session.toggleFolder(id)}
       onChoose={(id) => session.chooseFolder(id)}
       onRename={(id) => session.startRename(id)}

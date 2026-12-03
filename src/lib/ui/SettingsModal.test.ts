@@ -54,6 +54,8 @@ function baseView(): SettingsView {
     pdf: { paper: "A4", marginCm: 2.5, numbers: true, open: false },
     draftsDir: "C:\\Data\\drafts",
     typstVersion: "0.15.1",
+    previewTabs: true,
+    toolbar: "compact",
   };
 }
 
@@ -576,6 +578,18 @@ describe("Ogólne", () => {
     await settle();
     sw.click();
     expect(props.onRestoreTabs).toHaveBeenLastCalledWith(true);
+  });
+
+  // covers: spec 0011 AC-19
+  it("writes preview_tabs from the Karty podglądu switch", async () => {
+    const { props } = await openModal();
+    const sw = byName('[role="switch"]', copy.previewTabs);
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    sw.click();
+    expect(props.onSetting).toHaveBeenCalledWith({
+      key: "preview_tabs",
+      value: false,
+    });
   });
 });
 

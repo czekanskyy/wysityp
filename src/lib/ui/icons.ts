@@ -302,6 +302,64 @@ export const icons = {
   ],
   // O programie (settings section)
   info: [circle("12", "12", "8.5"), path("M12 11v5"), circle("12", "8", ".5")],
+  // Zwykły akapit
+  pilcrow: [
+    path("M13 4v16"),
+    path("M17 4v16"),
+    path("M19 4H9.5a4.5 4.5 0 0 0 0 9H13"),
+  ],
+  // Wyczyść formatowanie
+  eraser: [
+    path(
+      "m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 21",
+    ),
+    path("M22 21H7"),
+    path("m5 11 9 9"),
+  ],
+  alignCenter: [
+    path("M4 6h16"),
+    path("M7 10h10"),
+    path("M4 14h16"),
+    path("M7 18h10"),
+  ],
+  alignRight: [
+    path("M4 6h16"),
+    path("M10 10h10"),
+    path("M4 14h16"),
+    path("M10 18h10"),
+  ],
+  alignJustify: [
+    path("M4 6h16"),
+    path("M4 10h16"),
+    path("M4 14h16"),
+    path("M4 18h16"),
+  ],
+  // Podział strony
+  pagebreak: [
+    path("M6 3v5h12V3"),
+    path("M6 21v-5h12v5"),
+    path("M3 12h2M8 12h3M13 12h3M19 12h2"),
+  ],
+  // Data
+  clock: [circle("12", "12", "8.5"), path("M12 7.5V12l3 2")],
+  // Widok: strona
+  eye: [
+    path("M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"),
+    circle("12", "12", "3"),
+  ],
+  // Kopiuj ścieżkę
+  copy: [
+    rect("8", "8", "12", "12", "2"),
+    path("M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"),
+  ],
+  // Pokaż w drzewie
+  reveal: [
+    path(
+      "M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v6.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z",
+    ),
+    path("M12 11v5"),
+    path("m9.5 13.5 2.5-2.5 2.5 2.5"),
+  ],
 } as const satisfies Record<string, readonly IconPart[]>;
 
 export type IconId = keyof typeof icons;

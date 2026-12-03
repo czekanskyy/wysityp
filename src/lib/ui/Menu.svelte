@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { registerLayer } from "../layers";
   import Icon from "./Icon.svelte";
   import Kbd from "./Kbd.svelte";
@@ -14,6 +14,11 @@
     returnFocus = true,
     icon,
     tabindex = 0,
+    triggerClass,
+    trigger,
+    disabled = false,
+    tip,
+    at = null,
     onClose,
   }: {
     label: string;
@@ -24,6 +29,18 @@
     /** Draws the trigger as a small icon button with the label as its name. */
     icon?: IconId;
     tabindex?: number;
+    /** Replaces the trigger's class (the toolbar's `.dd` and icon buttons). */
+    triggerClass?: string;
+    /** Replaces the trigger's content. */
+    trigger?: Snippet;
+    disabled?: boolean;
+    /** The trigger's tooltip, when it differs from the label. */
+    tip?: string;
+    /**
+     * Point mode: no trigger, and the menu opens at this window point while
+     * it is set (a right click). The caller clears it in onClose.
+     */
+    at?: { x: number; y: number } | null;
     onClose?: () => void;
   } = $props();
 
@@ -61,20 +78,24 @@
     return typeof zoom === "number" && zoom > 0 ? zoom : 1;
   }
 
+  // Point mode opens while the caller holds a point.
+  $effect(() => {
+    if (at) open = true;
+  });
+
   function place() {
-    if (!triggerEl || !menuEl) return;
-    const trigger = triggerEl.getBoundingClientRect();
+    if (!menuEl || (!triggerEl && !at)) return;
+    const box = at
+      ? { left: at.x, right: at.x, top: at.y, bottom: at.y }
+      : triggerEl!.getBoundingClientRect();
     const menu = menuEl.getBoundingClientRect();
-    const rtl = getComputedStyle(triggerEl).direction === "rtl";
-    let left = rtl ? trigger.right - menu.width : trigger.left;
+    const rtl = getComputedStyle(triggerEl ?? menuEl).direction === "rtl";
+    let left = rtl ? box.right - menu.width : box.left;
     const pastEnd = rtl ? left < 8 : left + menu.width > window.innerWidth - 8;
-    if (pastEnd)
-      left = rtl ? trigger.left : Math.max(8, trigger.right - menu.width);
-    const spaceBelow = window.innerHeight - trigger.bottom;
-    const placeAbove = spaceBelow < menu.height && trigger.top > menu.height;
-    const top = placeAbove
-      ? Math.max(8, trigger.top - menu.height)
-      : trigger.bottom;
+    if (pastEnd) left = rtl ? box.left : Math.max(8, box.right - menu.width);
+    const spaceBelow = window.innerHeight - box.bottom;
+    const placeAbove = spaceBelow < menu.height && box.top > menu.height;
+    const top = placeAbove ? Math.max(8, box.top - menu.height) : box.bottom;
     // UI size zooms the chrome, and a fixed box inside a zoomed parent has
     // its top and left zoomed too, so convert back from screen pixels.
     const zoom = cssZoom(menuEl);
@@ -132,7 +153,7 @@
   }
 
   $effect(() => {
-    if (!open || !menuEl || !triggerEl) return;
+    if (!open || !menuEl || (!triggerEl && !at)) return;
     place();
     // placed flips visibility on the next flush. A hidden item cannot take focus.
     let alive = true;
@@ -164,28 +185,35 @@
 </script>
 
 <span class="menu-wrap">
-  <button
-    type="button"
-    class={icon ? "ibtn xs" : compact ? "menu-trigger" : "btn ghost"}
-    aria-haspopup="menu"
-    aria-expanded={open}
-    aria-label={icon ? label : undefined}
-    title={label}
-    {tabindex}
-    bind:this={triggerEl}
-    onclick={toggle}
-  >
-    {#if icon}
-      <Icon id={icon} size="sm" />
-    {:else}
-      <span class="one-line">{label}</span>
-      <Icon id="chevronDown" size="sm" />
-    {/if}
-  </button>
+  {#if !at}
+    <button
+      type="button"
+      class={triggerClass ??
+        (icon ? "ibtn xs" : compact ? "menu-trigger" : "btn ghost")}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      aria-label={icon || trigger ? label : undefined}
+      title={tip ?? label}
+      {disabled}
+      {tabindex}
+      bind:this={triggerEl}
+      onclick={toggle}
+    >
+      {#if trigger}
+        {@render trigger()}
+      {:else if icon}
+        <Icon id={icon} size="sm" />
+      {:else}
+        <span class="one-line">{label}</span>
+        <Icon id="chevronDown" size="sm" />
+      {/if}
+    </button>
+  {/if}
   {#if open}
     <div
       class={["menu", { wide }]}
       role="menu"
+      aria-label={label}
       tabindex="-1"
       style:top="{topPx}px"
       style:left="{leftPx}px"

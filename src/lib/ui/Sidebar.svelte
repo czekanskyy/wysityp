@@ -40,6 +40,8 @@
     /** The body with no folder open: a sentence and an open folder button. */
     noFolder?: { text: string; openLabel: string; onOpen: () => void } | null;
     onOpen: (id: string) => void;
+    /** Double click on a note row keeps its preview tab (AC-19). */
+    onPin?: (id: string) => void;
     onToggle: (id: string) => void;
     onChoose?: (id: string) => void;
     /** F2 on a renamable row. */
@@ -76,6 +78,7 @@
     items,
     noFolder = null,
     onOpen,
+    onPin,
     onToggle,
     onChoose,
     onRename,
@@ -288,6 +291,10 @@
       if (eventInsideMenu(event)) return;
       remember(root.id, item.id);
       choose(item);
+    }}
+    ondblclick={(event) => {
+      if (eventInsideMenu(event) || item.kind !== "note") return;
+      onPin?.(item.id);
     }}
     oncontextmenu={openRowMenu}
     onkeydown={(event) => {

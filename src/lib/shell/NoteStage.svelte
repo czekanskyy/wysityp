@@ -1,11 +1,15 @@
 <script lang="ts">
   import Button from "../ui/Button.svelte";
+  import Icon from "../ui/Icon.svelte";
+  import { fileName } from "../tabs";
   import EditorToolbar from "./EditorToolbar.svelte";
   import StatusBar from "./StatusBar.svelte";
   import TabStrip from "./TabStrip.svelte";
+  import TopBar from "./TopBar.svelte";
   import type { Session } from "../state/session.svelte";
 
   let { session }: { session: Session } = $props();
+  const copy = $derived(session.tabsCopy);
 
   let fading = $state(false);
   let seenTab: number | null = null;
@@ -28,16 +32,23 @@
 
 <div class={["stage-body", { "tab-switch": fading }]}>
   <TabStrip {session} />
+
+  {#if session.active}
+    <TopBar {session} tab={session.active} />
+  {/if}
   <EditorToolbar {session} />
 
   {#if session.active?.conflict}
-    <section class="conflict-banner" role="alert">
-      <h2>{session.labels.saveStateConflict}</h2>
-      <p>{session.labels.conflictBody}</p>
-      {#if session.active.reloadArmed}
-        <p>{session.labels.reloadWarning}</p>
-      {/if}
-      <div class="row-actions">
+    <section class="banner" role="alert">
+      <span class="ic"><Icon id="warning" /></span>
+      <div>
+        <b>{copy.conflictTitle}</b>
+        {session.conflictText(fileName(session.active.key))}
+        {#if session.active.reloadArmed}
+          {session.labels.reloadWarning}
+        {/if}
+      </div>
+      <div class="act">
         {#if session.active.reloadArmed}
           <Button
             variant="danger"
@@ -55,36 +66,59 @@
           <Button
             variant="secondary"
             size="sm"
-            label={session.labels.reloadDisk}
+            label={copy.reload}
             onclick={() => session.requestReload()}
           />
           <Button
             variant="primary"
             size="sm"
-            label={session.labels.overwriteDisk}
+            label={copy.overwrite}
             onclick={() => void session.overwriteFromEditor()}
           />
         {/if}
       </div>
     </section>
-  {/if}
-
-  {#if session.active?.saveFailed && !session.active.conflict}
-    <section class="conflict-banner" role="alert">
-      <h2>{session.labels.saveFailed}</h2>
-      <p>{session.labels.saveFailedBody}</p>
-      <div class="row-actions">
+  {:else if session.active?.saveFailed}
+    <section class="banner danger" role="alert">
+      <span class="ic"><Icon id="error" /></span>
+      <div>
+        <b>{copy.failedTitle}</b>
+        {session.labels.saveFailedBody}
+      </div>
+      <div class="act">
+        <Button
+          variant="secondary"
+          size="sm"
+          label={copy.saveAs}
+          onclick={() => void session.saveAs()}
+        />
         <Button
           variant="primary"
           size="sm"
-          label={session.labels.retrySave}
-          onclick={() => void session.saveActive()}
+          label={copy.retry}
+          onclick={() => void session.retrySave(session.active!.id)}
         />
         <Button
-          variant="danger"
+          variant="ghost"
           size="sm"
           label={session.labels.leaveWithoutSaving}
           onclick={() => session.leaveWithoutSaving()}
+        />
+      </div>
+    </section>
+  {:else if session.active && session.looseNotice}
+    <section class="banner quiet">
+      <span class="ic"><Icon id="info" /></span>
+      <div>
+        <b>{copy.looseNoticeTitle}</b>
+        {session.looseText(session.active.key)}
+      </div>
+      <div class="act">
+        <Button
+          variant="ghost"
+          size="sm"
+          label={copy.looseOk}
+          onclick={() => session.dismissLooseNotice()}
         />
       </div>
     </section>

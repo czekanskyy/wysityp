@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ancestorFolders,
   blankTitleSelection,
+  copyPathFor,
   createTab,
+  crumbParts,
   cycleIndex,
   draftIsDisposable,
   editorText,
@@ -12,9 +15,12 @@ import {
   moveItem,
   neighborIndex,
   pathsMatch,
+  previewReplaceable,
+  pushClosed,
   retargetKey,
   sessionToken,
   storedEditorMatches,
+  tabIsSettled,
   tabTitle,
 } from "./tabs";
 
@@ -135,5 +141,67 @@ describe("isAbsoluteKey", () => {
     expect(isAbsoluteKey("/home/me/a.typ")).toBe(true);
     expect(isAbsoluteKey("lectures/a.typ")).toBe(false);
     expect(isAbsoluteKey("a.typ")).toBe(false);
+  });
+});
+
+describe("tab strip helpers (spec 0011 M5)", () => {
+  // covers: AC-18
+  it("keeps the newest ten closed notes, newest last, without repeats", () => {
+    let stack: string[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      stack = pushClosed(stack, `n${index}.typ`);
+    }
+    expect(stack).toHaveLength(10);
+    expect(stack[0]).toBe("n2.typ");
+    expect(stack.at(-1)).toBe("n11.typ");
+    expect(pushClosed(["a.typ", "b.typ"], "A.TYP")).toEqual(["b.typ", "A.TYP"]);
+  });
+
+  // covers: AC-19
+  it("lets a preview tab go only while nothing in it waits for disk", () => {
+    const tab = {
+      ...createTab(1, "note", "a.typ", "= A\n", "U"),
+      preview: true,
+    };
+    expect(previewReplaceable(tab, "= A\n")).toBe(true);
+    expect(previewReplaceable(tab, "= A\nx")).toBe(false);
+    expect(previewReplaceable({ ...tab, preview: false }, "= A\n")).toBe(false);
+    expect(previewReplaceable({ ...tab, dirty: true }, "= A\n")).toBe(false);
+    expect(previewReplaceable({ ...tab, savePhase: "saving" }, "= A\n")).toBe(
+      false,
+    );
+    expect(previewReplaceable({ ...tab, conflict: true }, "= A\n")).toBe(false);
+    expect(previewReplaceable({ ...tab, saveFailed: true }, "= A\n")).toBe(
+      false,
+    );
+    expect(tabIsSettled(tab)).toBe(true);
+    expect(tabIsSettled({ ...tab, savePhase: "unsaved" })).toBe(false);
+  });
+
+  // covers: AC-20
+  it("builds the breadcrumb for folder notes, loose files, drafts, and templates", () => {
+    expect(crumbParts({ kind: "note", key: "a/b/c.typ" }, "Notes")).toEqual([
+      { kind: "root", label: "Notes" },
+      { kind: "folder", label: "a", path: "a" },
+      { kind: "folder", label: "b", path: "a/b" },
+    ]);
+    expect(crumbParts({ kind: "note", key: "C:\\Docs\\x.typ" }, "")).toEqual([
+      { kind: "loose" },
+      { kind: "dir", label: "Docs", path: "C:\\Docs" },
+    ]);
+    expect(crumbParts({ kind: "draft", key: "C:/d/Szkic.typ" }, "N")).toEqual([
+      { kind: "drafts" },
+    ]);
+    expect(crumbParts({ kind: "template", key: "t" }, "N")).toEqual([]);
+  });
+
+  it("copies the full path of a note", () => {
+    expect(copyPathFor("C:\\Docs\\x.typ", "N", [])).toBe("C:\\Docs\\x.typ");
+    expect(copyPathFor("a/b.typ", "Notes", ["C:\\Notes\\a\\b.typ"])).toBe(
+      "C:\\Notes\\a\\b.typ",
+    );
+    expect(copyPathFor("a/b.typ", "Notes", [])).toBe("Notes\\a\\b.typ");
+    expect(ancestorFolders("a/b/c.typ")).toEqual(["a", "a/b"]);
+    expect(ancestorFolders("c.typ")).toEqual([]);
   });
 });

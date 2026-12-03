@@ -23,6 +23,7 @@ export function actionCopy(): ActionCopy {
     save_note: m.save_note(),
     save_as: m.save_as(),
     tab_close: m.tab_close(),
+    tabs_reopen: m.tabs_reopen(),
     export_pdf: m.export_pdf(),
     undo: m.undo(),
     redo: m.redo(),

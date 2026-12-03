@@ -70,7 +70,18 @@ export type SettingsView = {
   draftsDir: string;
   /** The Typst engine version Rust was built with. */
   typstVersion: string;
+  /** `preview_tabs`: a single click in the tree opens a preview tab. */
+  previewTabs: boolean;
+  /** `toolbar`: compact hides the rarer tools under ⋯. */
+  toolbar: ToolbarMode;
 };
+
+export type ToolbarMode = "compact" | "full";
+
+/** A missing or unknown `toolbar` value reads as compact. */
+export function asToolbar(value: string | null | undefined): ToolbarMode {
+  return value === "full" ? "full" : "compact";
+}
 
 /** What the live preview draws with. Missing settings fall back to the defaults. */
 export type PreviewLook = {

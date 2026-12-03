@@ -22,6 +22,8 @@ export type TabModel = {
   conflict: boolean;
   reloadArmed: boolean;
   saveFailed: boolean;
+  /** A preview tab (spec 0011, AC-19): the next single click in the tree replaces it. */
+  preview: boolean;
 };
 
 const BLANK_DRAFTS = ["= Tytuł\n", "= Title\n"];
@@ -89,6 +91,7 @@ export function createTab(
     conflict: false,
     reloadArmed: false,
     saveFailed: false,
+    preview: false,
   };
 }
 
@@ -192,4 +195,114 @@ export function pathsMatch(a: string, b: string): boolean {
   const absolute = relative === left ? right : left;
   if (relative.includes(":") || relative.startsWith("/")) return false;
   return absolute.endsWith(`/${relative}`);
+}
+
+/** The closed note stack holds at most this many paths (AC-18). */
+export const CLOSED_TABS_MAX = 10;
+
+/** Push a closed note path, newest last. A repeat moves to the top. */
+export function pushClosed(
+  stack: readonly string[],
+  path: string,
+  max = CLOSED_TABS_MAX,
+): string[] {
+  const next = stack.filter((item) => !pathsMatch(item, path));
+  next.push(path);
+  return next.length > max ? next.slice(next.length - max) : next;
+}
+
+/**
+ * A preview tab may be replaced only while nothing in it waits for disk:
+ * no edit, no save on the way, no conflict, no failed save.
+ */
+export function previewReplaceable(
+  tab: Pick<
+    TabModel,
+    "preview" | "dirty" | "savePhase" | "conflict" | "saveFailed" | "text"
+  >,
+  liveText: string,
+): boolean {
+  return (
+    tab.preview &&
+    !tab.dirty &&
+    tab.savePhase === "saved" &&
+    !tab.conflict &&
+    !tab.saveFailed &&
+    liveText === tab.text
+  );
+}
+
+/** A tab that Zamknij zapisane karty may close: nothing waits for disk. */
+export function tabIsSettled(
+  tab: Pick<TabModel, "dirty" | "savePhase" | "conflict" | "saveFailed">,
+): boolean {
+  return (
+    !tab.dirty && tab.savePhase === "saved" && !tab.conflict && !tab.saveFailed
+  );
+}
+
+export type Crumb =
+  | { kind: "root"; label: string }
+  | { kind: "folder"; label: string; path: string }
+  | { kind: "loose" }
+  | { kind: "dir"; label: string; path: string }
+  | { kind: "drafts" };
+
+/**
+ * The breadcrumb parts before the note name (AC-20). A folder note gives the
+ * folder name and each parent folder; a loose note gives the loose mark and
+ * its parent folder; a draft gives the drafts mark; a template gives none.
+ */
+export function crumbParts(
+  tab: Pick<TabModel, "kind" | "key">,
+  rootName: string,
+): Crumb[] {
+  if (tab.kind === "draft") return [{ kind: "drafts" }];
+  if (tab.kind === "template") return [];
+  if (isAbsoluteKey(tab.key)) {
+    const cut = Math.max(tab.key.lastIndexOf("/"), tab.key.lastIndexOf("\\"));
+    const parent = cut > 0 ? tab.key.slice(0, cut) : "";
+    const label = parent ? fileName(parent) || parent : "";
+    const parts: Crumb[] = [{ kind: "loose" }];
+    if (label) parts.push({ kind: "dir", label, path: parent });
+    return parts;
+  }
+  const parts: Crumb[] = [];
+  if (rootName) parts.push({ kind: "root", label: rootName });
+  const segments = tab.key.split("/").filter(Boolean);
+  segments.pop();
+  segments.forEach((label, index) => {
+    parts.push({
+      kind: "folder",
+      label,
+      path: segments.slice(0, index + 1).join("/"),
+    });
+  });
+  return parts;
+}
+
+/**
+ * The full path Kopiuj ścieżkę puts on the clipboard. An absolute key is the
+ * path. A folder key takes the matching global recent, which Rust stored as
+ * an absolute path when the note opened; else the folder name and the key.
+ */
+export function copyPathFor(
+  key: string,
+  rootName: string,
+  recents: readonly string[],
+): string {
+  if (isAbsoluteKey(key)) return key;
+  const known = recents.find(
+    (path) => isAbsoluteKey(path) && pathsMatch(path, key),
+  );
+  if (known) return known;
+  const windows = key.replaceAll("/", "\\");
+  return rootName ? `${rootName}\\${windows}` : windows;
+}
+
+/** The folder paths that hold a key, outermost first: `a/b/c.typ` gives `a`, `a/b`. */
+export function ancestorFolders(key: string): string[] {
+  const segments = key.split("/").filter(Boolean);
+  segments.pop();
+  return segments.map((_, index) => segments.slice(0, index + 1).join("/"));
 }

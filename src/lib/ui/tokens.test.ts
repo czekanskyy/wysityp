@@ -89,6 +89,16 @@ const iconIds = [
   "codeBlock",
   "check",
   "error",
+  "pilcrow",
+  "eraser",
+  "alignCenter",
+  "alignRight",
+  "alignJustify",
+  "pagebreak",
+  "clock",
+  "eye",
+  "copy",
+  "reveal",
 ];
 
 describe("papier tokens", () => {
