@@ -681,8 +681,13 @@ function alignLine(
   kind: "left" | "center" | "right",
   sample = "",
 ): RangeEdit {
-  const lineFrom = source.lastIndexOf("\n", start - 1) + 1;
-  let lineTo = source.indexOf("\n", end);
+  // `lastIndexOf` with -1 still looks at index 0, so the first line needs
+  // its own case or a note that opens with a break gets from > to.
+  const lineFrom = start === 0 ? 0 : source.lastIndexOf("\n", start - 1) + 1;
+  // A selection that ends right after a break only reaches the next line's
+  // start, so that line is not part of it (as indent and lists read it).
+  const last = end > start && source[end - 1] === "\n" ? end - 1 : end;
+  let lineTo = source.indexOf("\n", last);
   if (lineTo < 0) lineTo = source.length;
   let line = source.slice(lineFrom, lineTo);
   const wrapped = /^#align\((left|center|right)\)\[(.*)\]$/s.exec(line);

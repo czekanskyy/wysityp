@@ -422,40 +422,39 @@ describe("alignment (AC-25)", () => {
     );
   });
 
-  // BUG: `lastIndexOf("\n", start - 1)` with start 0 searches index 0, so a
-  // note whose first character is a break gets lineFrom 1 and an edit with
-  // from > to. CodeMirror refuses such a change (RangeError). Fix by guarding
-  // start === 0 in alignLine (toolbarActions.ts, alignLine, first line).
-  it.fails(
-    "aligns the first line of a note that starts with a blank line",
-    () => {
-      const source = "\nabc";
-      const result = edited(source, 0, 0, "align-center", { sample: "Tekst" });
-      expect(valid(source, result.edit)).toBe(true);
-      expect(result.text).toBe("#align(center)[Tekst]\nabc");
-    },
-  );
+  // `lastIndexOf("\n", -1)` still searches index 0, so a note whose first
+  // character is a break once gave an edit with from > to, which CodeMirror
+  // refuses (RangeError).
+  it("aligns the first line of a note that starts with a blank line", () => {
+    const source = "\nabc";
+    const result = edited(source, 0, 0, "align-center", { sample: "Tekst" });
+    expect(valid(source, result.edit)).toBe(true);
+    expect(result.text).toBe("#align(center)[Tekst]\nabc");
+  });
 
-  // BUG: alignLine finds the line end from `end`, so a selection that stops
-  // exactly at the start of the next line pulls that line in. Indent, bullets,
-  // numbers, headings, and term list all skip such a line.
-  it.fails(
-    "does not wrap the line a selection only reaches the start of",
-    () => {
-      expect(edited("a\nb", 0, 2, "align-center").text).toBe(
-        "#align(center)[a]\nb",
-      );
-    },
-  );
+  // Indent, bullets, numbers, headings, and term list all skip a line the
+  // selection only reaches the start of; alignment does the same.
+  it("does not wrap the line a selection only reaches the start of", () => {
+    expect(edited("a\nb", 0, 2, "align-center").text).toBe(
+      "#align(center)[a]\nb",
+    );
+    expect(edited("a\nb\nc", 0, 4, "align-right").text).toBe(
+      "#align(right)[a\nb]\nc",
+    );
+    // A caret at a line start is still on that line.
+    expect(edited("a\nb", 2, 2, "align-center").text).toBe(
+      "a\n#align(center)[b]",
+    );
+  });
 
-  it("gives a valid edit for every caret position after the first line", () => {
+  it("gives a valid edit for every caret position", () => {
     const source = "\n= Tytuł\n\n#align(center)[x]\nkoniec\n";
     for (const action of [
       "align-left",
       "align-center",
       "align-right",
     ] as FormatAction[]) {
-      for (let at = 1; at <= source.length; at += 1) {
+      for (let at = 0; at <= source.length; at += 1) {
         const edit = formatEdit(source, at, at, action, { sample: "Tekst" });
         expect(valid(source, edit), `${action} at ${at}`).toBe(true);
       }
