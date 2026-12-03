@@ -13,6 +13,7 @@ export const commands = {
 	 *  gate uses (spec 0011, AC-8). The page sends no folder.
 	 */
 	listDrafts: () => typedError<DraftEntry[], string>(__TAURI_INVOKE("list_drafts")),
+	noteFullPath: (path: string) => typedError<string, string>(__TAURI_INVOKE("note_full_path", { path })),
 	createNote: (parent: string, name: string) => typedError<Note, string>(__TAURI_INVOKE("create_note", { parent, name })),
 	createBlankNote: (parent: string) => typedError<Note, string>(__TAURI_INVOKE("create_blank_note", { parent })),
 	createFolder: (parent: string, name: string) => typedError<string, string>(__TAURI_INVOKE("create_folder", { parent, name })),

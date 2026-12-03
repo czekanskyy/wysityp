@@ -166,6 +166,21 @@ pub fn close_workspace(state: State<'_, AppState>) -> Result<(), String> {
     close_workspace_in(&state)
 }
 
+/// The real absolute path of a note key, for Kopiuj ścieżkę (spec 0011,
+/// Assumption 23). The key goes through the gate like any other, so the page
+/// gets a path only for a note it may open, and only one that exists.
+fn note_full_path_in(state: &AppState, path: &str) -> Result<String, String> {
+    let resolved = resolve_note(state, path)?;
+    let full = files::canonical_root(&resolved.file).map_err(String::from)?;
+    Ok(full.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn note_full_path(state: State<'_, AppState>, path: String) -> Result<String, String> {
+    note_full_path_in(&state, &path)
+}
+
 /// The drafts Szkice lists: top level `.typ` files of the drafts folder the
 /// gate uses (spec 0011, AC-8). The page sends no folder.
 #[tauri::command]
@@ -1095,9 +1110,40 @@ pub fn greeting_name(state: State<'_, AppState>) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        close_workspace_in, export_open_note, map_open_paths, remember_opened, save_note_in,
+        close_workspace_in, export_open_note, map_open_paths, note_full_path_in, remember_opened,
+        save_note_in,
     };
     use crate::AppState;
+
+    // covers: spec 0011 Assumption 23, Kopiuj ścieżkę copies the real path
+    // of a folder note, only inside the open folder and only when it exists
+    #[test]
+    fn note_full_path_gives_the_real_path_inside_the_open_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "notatki/a.typ", "= A\n").unwrap();
+        crate::files::write_note(other.path(), "notatki/a.typ", "= B\n").unwrap();
+        let (state, canonical) = open_state(root.path(), drafts.path());
+
+        let full = note_full_path_in(&state, "notatki/a.typ").unwrap();
+        assert_eq!(
+            PathBuf::from(&full),
+            canonical.join("notatki").join("a.typ")
+        );
+        assert!(Path::new(&full).is_absolute());
+        assert!(!full.starts_with(r"\\?\"));
+
+        // Nothing that does not exist, climbs out, or sits in another folder.
+        assert!(note_full_path_in(&state, "notatki/brak.typ").is_err());
+        assert!(note_full_path_in(&state, "../x.typ").is_err());
+        let foreign = other.path().join("notatki").join("a.typ");
+        assert!(note_full_path_in(&state, &foreign.to_string_lossy()).is_err());
+
+        // After close folder the relative key names nothing.
+        close_workspace_in(&state).unwrap();
+        assert!(note_full_path_in(&state, "notatki/a.typ").is_err());
+    }
 
     // covers: spec 0011 AC-40, close folder refuses relative paths and keeps
     // released tabs and drafts open

@@ -31,6 +31,9 @@ export const api = {
   async listDrafts() {
     return unwrap(await commands.listDrafts());
   },
+  async noteFullPath(path: string) {
+    return unwrap(await commands.noteFullPath(path));
+  },
   async createNote(parent: string, name: string) {
     return unwrap(await commands.createNote(parent, name));
   },

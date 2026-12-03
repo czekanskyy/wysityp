@@ -106,7 +106,6 @@ import {
 import {
   ancestorFolders,
   blankTitleSelection,
-  copyPathFor,
   createTab,
   draftIsDisposable,
   editorText,
@@ -117,6 +116,7 @@ import {
   keyWasRemoved,
   moveItem,
   neighborIndex,
+  notePlace,
   pathsMatch,
   previewReplaceable,
   pushClosed,
@@ -685,7 +685,7 @@ export class Session {
     return this.folderRecents.slice(0, START_RECENT_LIMIT).map((path) => ({
       path,
       name: fileName(path),
-      where: copyPathFor(path, this.rootName, this.recentNotes),
+      where: notePlace(path, this.rootName),
     }));
   }
 
@@ -1330,20 +1330,18 @@ export class Session {
   async copyPath(id: number): Promise<void> {
     const tab = this.tabById(id);
     if (!tab || tab.kind === "template") return;
-    await this.copyToClipboard(
-      copyPathFor(tab.key, this.rootName, this.recentNotes),
-    );
+    await this.copyToClipboard(tab.key);
   }
 
   /** Kopiuj ścieżkę on a start page card: the note's full path, on a click. */
   async copyNotePath(path: string): Promise<void> {
-    await this.copyToClipboard(
-      copyPathFor(path, this.rootName, this.recentNotes),
-    );
+    await this.copyToClipboard(path);
   }
 
-  private async copyToClipboard(path: string): Promise<void> {
+  /** Rust turns the key into the real path through the gate (Assumption 23). */
+  private async copyToClipboard(key: string): Promise<void> {
     try {
+      const path = await api.noteFullPath(key);
       await navigator.clipboard.writeText(path);
       this.notify("ok", m.st_copied({ path }));
     } catch (error) {

@@ -60,6 +60,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::list_tree,
         commands::close_workspace,
         commands::list_drafts,
+        commands::note_full_path,
         commands::create_note,
         commands::create_blank_note,
         commands::create_folder,

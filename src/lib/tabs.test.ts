@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   ancestorFolders,
   blankTitleSelection,
-  copyPathFor,
   createTab,
   crumbParts,
   cycleIndex,
@@ -14,6 +13,7 @@ import {
   keyWasRemoved,
   moveItem,
   neighborIndex,
+  notePlace,
   pathsMatch,
   previewReplaceable,
   pushClosed,
@@ -195,12 +195,10 @@ describe("tab strip helpers (spec 0011 M5)", () => {
     expect(crumbParts({ kind: "template", key: "t" }, "N")).toEqual([]);
   });
 
-  it("copies the full path of a note", () => {
-    expect(copyPathFor("C:\\Docs\\x.typ", "N", [])).toBe("C:\\Docs\\x.typ");
-    expect(copyPathFor("a/b.typ", "Notes", ["C:\\Notes\\a\\b.typ"])).toBe(
-      "C:\\Notes\\a\\b.typ",
-    );
-    expect(copyPathFor("a/b.typ", "Notes", [])).toBe("Notes\\a\\b.typ");
+  it("labels where a note sits and lists its folders", () => {
+    expect(notePlace("C:\\Docs\\x.typ", "N")).toBe("C:\\Docs\\x.typ");
+    expect(notePlace("a/b.typ", "Notes")).toBe("Notes\\a\\b.typ");
+    expect(notePlace("a/b.typ", "")).toBe("a\\b.typ");
     expect(ancestorFolders("a/b/c.typ")).toEqual(["a", "a/b"]);
     expect(ancestorFolders("c.typ")).toEqual([]);
   });

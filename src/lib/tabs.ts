@@ -282,20 +282,12 @@ export function crumbParts(
 }
 
 /**
- * The full path Kopiuj ścieżkę puts on the clipboard. An absolute key is the
- * path. A folder key takes the matching global recent, which Rust stored as
- * an absolute path when the note opened; else the folder name and the key.
+ * Where a note sits, as a start page card shows it: an absolute key as it
+ * is, a folder key under the folder name. A label only; Kopiuj ścieżkę asks
+ * Rust for the real path.
  */
-export function copyPathFor(
-  key: string,
-  rootName: string,
-  recents: readonly string[],
-): string {
+export function notePlace(key: string, rootName: string): string {
   if (isAbsoluteKey(key)) return key;
-  const known = recents.find(
-    (path) => isAbsoluteKey(path) && pathsMatch(path, key),
-  );
-  if (known) return known;
   const windows = key.replaceAll("/", "\\");
   return rootName ? `${rootName}\\${windows}` : windows;
 }

@@ -32,6 +32,7 @@ const hoisted = vi.hoisted(() => ({
     releaseWorkspacePaths: vi.fn(),
     adoptOpenPaths: vi.fn(),
     closeWorkspace: vi.fn(),
+    noteFullPath: vi.fn(),
     openNote: vi.fn(),
     createFolder: vi.fn(),
     renameEntry: vi.fn(),
@@ -1525,15 +1526,34 @@ describe("the status bar (spec 0011 M7)", () => {
       value: { writeText },
       configurable: true,
     });
+    api.noteFullPath.mockResolvedValue("C:\\Studia\\Notes\\a.typ");
     const path = root()?.querySelector<HTMLButtonElement>("button.path");
     expect(path?.textContent?.trim()).toBe("a.typ");
     expect(path?.title).toBe("Kopiuj ścieżkę");
     path?.click();
     await settle();
-    expect(writeText).toHaveBeenCalledWith("Notes\\a.typ");
+    // The real path comes from Rust, never from the folder name.
+    expect(api.noteFullPath).toHaveBeenCalledWith("a.typ");
+    expect(writeText).toHaveBeenCalledWith("C:\\Studia\\Notes\\a.typ");
     expect(session.toasts.at(-1)?.text).toBe(
-      "Skopiowano ścieżkę: Notes\\a.typ",
+      "Skopiowano ścieżkę: C:\\Studia\\Notes\\a.typ",
     );
+    stage.unmount();
+  });
+
+  // covers: AC-29, spec 0011 Assumption 23
+  it("copies nothing when Rust cannot give the real path", async () => {
+    const { session, stage, root } = await bar();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    api.noteFullPath.mockRejectedValue(new Error("not-found: a.typ"));
+    root()?.querySelector<HTMLButtonElement>("button.path")?.click();
+    await settle();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(session.toasts.at(-1)?.type).toBe("err");
     stage.unmount();
   });
 
@@ -1850,9 +1870,11 @@ describe("the start page and the welcome page (spec 0011 M8)", () => {
       value: { writeText },
       configurable: true,
     });
+    api.noteFullPath.mockResolvedValue("C:\\Studia\\Notes\\a.typ");
     run("Kopiuj ścieżkę");
     await settle();
-    expect(writeText).toHaveBeenCalledWith("Notes\\a.typ");
+    expect(api.noteFullPath).toHaveBeenCalledWith("a.typ");
+    expect(writeText).toHaveBeenCalledWith("C:\\Studia\\Notes\\a.typ");
 
     run("Usuń");
     expect(session.pendingDelete).toBe("a.typ");
