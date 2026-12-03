@@ -1405,6 +1405,11 @@ nav.sidebar .tree-row:focus-visible,
   justify-content: flex-end;
 }
 
+/* The view switch is the prototype's 22 px segment: 28 px in all with its padding and border, so the toolbar stays 41 px high. */
+.wt-toolbar .tb-r button.seg-option {
+  height: 22px;
+}
+
 .wt-toolbar .tb-mid {
   display: flex;
   justify-content: center;

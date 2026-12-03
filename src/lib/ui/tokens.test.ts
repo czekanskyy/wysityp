@@ -18,6 +18,10 @@ const ui = readFileSync(
   new URL("../../styles/ui.css", import.meta.url),
   "utf8",
 );
+const shell = readFileSync(
+  new URL("../../styles/shell.css", import.meta.url),
+  "utf8",
+);
 const exportTokens = readFileSync(
   new URL("../../../design/claude-design/papier/tokens.css", import.meta.url),
   "utf8",
@@ -151,6 +155,17 @@ describe("menu box", () => {
     expect(rule).toContain("width: auto");
     expect(rule).toContain("height: auto");
     expect(rule).toContain("color: var(--color-text)");
+  });
+});
+
+describe("view switch", () => {
+  // The prototype segment is 22 px high, so with padding and border it is
+  // 28 px and the toolbar stays 41 px. The shared option is 28 px high.
+  it("makes the toolbar view switch options 22 px high", () => {
+    const rule =
+      /\.wt-toolbar \.tb-r button\.seg-option \{([^}]*)\}/.exec(shell)?.[1] ??
+      "";
+    expect(rule).toContain("height: 22px");
   });
 });
 
