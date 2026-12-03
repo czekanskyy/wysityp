@@ -32,6 +32,7 @@ export function settingsCopy() {
     toolbarCompact: m.set_toolbar_compact(),
     toolbarFull: m.set_toolbar_full(),
     toolbarHint: m.set_toolbar_hint(),
+    statusBar: m.set_status_bar(),
 
     appearance: m.settings_appearance(),
     appearanceLead: m.settings_appearance_lead(),

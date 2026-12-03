@@ -74,6 +74,8 @@ export type SettingsView = {
   previewTabs: boolean;
   /** `toolbar`: compact hides the rarer tools under ⋯. */
   toolbar: ToolbarMode;
+  /** `status_bar`: draw the bar at the foot of the note. */
+  statusBar: boolean;
 };
 
 export type ToolbarMode = "compact" | "full";

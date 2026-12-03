@@ -662,6 +662,14 @@
             </div>
             {@render hint(copy.toolbarHint, "st-toolbar-hint")}
           </div>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.statusBar}</span>
+            <div class="row2">
+              {@render switchButton(view.statusBar, copy.statusBar, (next) =>
+                onSetting({ key: "status_bar", value: next }),
+              )}
+            </div>
+          </div>
         </section>
       {:else if section === "keys"}
         <SettingsShortcuts

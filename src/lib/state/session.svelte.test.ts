@@ -1435,3 +1435,200 @@ describe("tabs, preview tabs, and reopening (spec 0011 M5)", () => {
     stage.unmount();
   });
 });
+
+describe("the status bar (spec 0011 M7)", () => {
+  const note = (path: string, text: string) => ({
+    path,
+    text,
+    fingerprint: { size: text.length, modified: 1 },
+    draft: false,
+    template: false,
+  });
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+  /** The folder Notes with a.typ open, the stage mounted. */
+  async function bar(saved: Settings = settings({ autosave: false })) {
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+    api.restoreSession.mockResolvedValue({
+      files: [note("a.typ", "= A\nbb\n")],
+      active: "a.typ",
+    });
+    api.saveNote.mockResolvedValue(null);
+    api.noteChangedOnDisk.mockResolvedValue(false);
+    api.renderNote.mockRejectedValue(new Error("no render in tests"));
+    api.releaseWorkspacePaths.mockImplementation(
+      async (keys: string[]) => keys,
+    );
+    api.adoptOpenPaths.mockImplementation(async (keys: string[]) => keys);
+    api.openWorkspace.mockResolvedValue({ root_name: "Notes", notes: [] });
+    api.listTree.mockResolvedValue([
+      { name: "a.typ", path: "a.typ", kind: "note", children: [] },
+    ]);
+    const session = await start(saved);
+    const stage = render(NoteStage, { session });
+    await settle();
+    await session.openFolder();
+    await settle();
+    const root = () => stage.host.querySelector<HTMLElement>(".status");
+    return { session, stage, root };
+  }
+
+  // covers: AC-29
+  it("shows the save state, and a click on it saves", async () => {
+    const { session, stage, root } = await bar();
+    expect(root()?.dataset.save).toBe("saved");
+    expect(root()?.querySelector(".save")?.textContent).toContain("Zapisano");
+
+    session.editor?.insertText("x");
+    flushSync();
+    expect(root()?.dataset.save).toBe("unsaved");
+    expect(root()?.querySelector(".save")?.textContent).toContain(
+      "Nie zapisano",
+    );
+    expect(root()?.querySelector(".save-dot")).not.toBeNull();
+
+    root()?.querySelector<HTMLButtonElement>("button.save")?.click();
+    await settle();
+    expect(api.saveNote).toHaveBeenCalledTimes(1);
+    expect(root()?.dataset.save).toBe("saved");
+    stage.unmount();
+  });
+
+  // covers: AC-29
+  it("shows a failed save and a conflict in their own words", async () => {
+    const { session, stage, root } = await bar();
+    api.saveNote.mockRejectedValue(new Error("disk full"));
+    session.editor?.insertText("x");
+    flushSync();
+    await session.saveActive();
+    await settle();
+    expect(root()?.dataset.save).toBe("failed");
+    expect(root()?.querySelector(".save")?.textContent).toContain(
+      "Błąd zapisu",
+    );
+    stage.unmount();
+  });
+
+  // covers: AC-29
+  it("copies the note path on a click and says so in a toast", async () => {
+    const { session, stage, root } = await bar();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const path = root()?.querySelector<HTMLButtonElement>("button.path");
+    expect(path?.textContent?.trim()).toBe("a.typ");
+    expect(path?.title).toBe("Kopiuj ścieżkę");
+    path?.click();
+    await settle();
+    expect(writeText).toHaveBeenCalledWith("Notes\\a.typ");
+    expect(session.toasts.at(-1)?.text).toBe(
+      "Skopiowano ścieżkę: Notes\\a.typ",
+    );
+    stage.unmount();
+  });
+
+  // covers: AC-29
+  it("shows the caret line and column, the words, and the Typst version", async () => {
+    const { session, stage, root } = await bar();
+    const items = () =>
+      [...(root()?.querySelectorAll(".si") ?? [])].map((el) =>
+        el.textContent?.trim(),
+      );
+    session.editor?.setSelection(6);
+    flushSync();
+    await wait(400);
+    flushSync();
+    expect(items()).toContain("Wr 2, kol 3");
+    expect(items()).toContain("2 słowa");
+    expect(items()).toContain("Typst 0.15.1");
+
+    session.editor?.insertText(" jeden dwa trzy ");
+    flushSync();
+    await wait(400);
+    flushSync();
+    expect(items()).toContain("5 słów");
+    stage.unmount();
+  });
+
+  // covers: AC-29
+  it("counts the errors and warnings of the render, or says there are none", async () => {
+    const { session, stage, root } = await bar();
+    expect(root()?.querySelector(".ok-cnt")?.textContent).toContain(
+      "Bez błędów",
+    );
+    const item = (severity: string) => ({
+      severity,
+      file: "a.typ",
+      start: 0,
+      end: 1,
+      message: "m",
+      hints: [],
+    });
+    session.diagnostics = [item("error"), item("error"), item("warning")];
+    flushSync();
+    expect(root()?.querySelector(".err-cnt")?.textContent).toContain(
+      "Błędy: 2",
+    );
+    expect(root()?.querySelector(".warn-cnt")?.textContent).toContain(
+      "Ostrzeżenia: 1",
+    );
+    expect(root()?.querySelector(".ok-cnt")).toBeNull();
+    stage.unmount();
+  });
+
+  // covers: AC-30
+  it("is not drawn when status_bar is off and returns when it is on", async () => {
+    const { session, stage, root } = await bar();
+    expect(root()).not.toBeNull();
+    api.setSetting.mockResolvedValue(settings({ status_bar: false }));
+    await session.setSetting({ key: "status_bar", value: false });
+    await settle();
+    expect(api.setSetting).toHaveBeenCalledWith({
+      key: "status_bar",
+      value: false,
+    });
+    expect(session.settingsView.statusBar).toBe(false);
+    expect(root()).toBeNull();
+    api.setSetting.mockResolvedValue(settings({ status_bar: true }));
+    await session.setSetting({ key: "status_bar", value: true });
+    await settle();
+    expect(root()).not.toBeNull();
+    stage.unmount();
+  });
+
+  // covers: AC-29
+  it("starts with the bar drawn when the setting is missing", async () => {
+    const saved = settings();
+    const without = { ...saved } as Partial<Settings>;
+    delete without.status_bar;
+    const session = await start(without as Settings);
+    expect(session.statusBarOn).toBe(true);
+  });
+
+  // covers: AC-29
+  it("picks the Polish and English word forms", async () => {
+    const pl = await start(settings());
+    const forms = [0, 1, 2, 5, 12, 22, 25].map((n) => pl.statusCopy.words(n));
+    expect(forms).toEqual([
+      "0 słów",
+      "1 słowo",
+      "2 słowa",
+      "5 słów",
+      "12 słów",
+      "22 słowa",
+      "25 słów",
+    ]);
+    stop?.();
+    const en = await start(settings({ locale: "en" }));
+    expect([0, 1, 2].map((n) => en.statusCopy.words(n))).toEqual([
+      "0 words",
+      "1 word",
+      "2 words",
+    ]);
+    expect(en.statusCopy.caret(2, 3)).toBe("Ln 2, Col 3");
+  });
+});

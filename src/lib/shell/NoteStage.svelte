@@ -179,5 +179,7 @@
       </div>
     </section>
   </div>
-  <StatusBar {session} />
+  {#if session.statusBarOn}
+    <StatusBar {session} />
+  {/if}
 </div>

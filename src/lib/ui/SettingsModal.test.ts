@@ -56,6 +56,7 @@ function baseView(): SettingsView {
     typstVersion: "0.15.1",
     previewTabs: true,
     toolbar: "compact",
+    statusBar: true,
   };
 }
 
@@ -605,6 +606,19 @@ describe("Wygląd", () => {
     expect(props.onSetting).toHaveBeenLastCalledWith({
       key: "toolbar",
       value: "full",
+    });
+  });
+
+  // covers: spec 0011 AC-30, AC-37
+  it("writes status_bar from the Pasek stanu switch in Układ", async () => {
+    const { props } = await openModal();
+    await goTo("Wygląd");
+    const sw = byName('[role="switch"]', copy.statusBar);
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    sw.click();
+    expect(props.onSetting).toHaveBeenLastCalledWith({
+      key: "status_bar",
+      value: false,
     });
   });
 

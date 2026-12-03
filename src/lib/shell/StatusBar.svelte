@@ -1,28 +1,74 @@
 <script lang="ts">
-  import { showsSource } from "../noteSafety";
+  import Icon from "../ui/Icon.svelte";
+  import { countWords } from "../statusbar";
   import type { Session } from "../state/session.svelte";
 
   let { session }: { session: Session } = $props();
 
-  const phase = $derived(
-    session.active?.conflict
-      ? "conflict"
-      : (session.active?.savePhase ?? "saved"),
-  );
-  const pathLabel = $derived(
-    session.active ? session.tabLabel(session.active) : "",
-  );
+  /** A pause in typing before the words are counted again. */
+  const WORDS_IDLE_MS = 300;
+
+  const copy = $derived(session.statusCopy);
+  const save = $derived(session.statusSave);
+  const tab = $derived(session.active);
+  const counts = $derived(session.diagnosticCounts);
+  const saveWord = $derived(copy[save]);
+
+  let words = $state(0);
+  let countedTab = -1;
+
+  // The count follows the note text on a short idle delay. A switch to
+  // another tab counts at once, so the number never shows the last note's.
+  $effect(() => {
+    const id = session.activeId;
+    const text = tab?.text ?? "";
+    const locale = session.locale;
+    const wait = id === countedTab ? WORDS_IDLE_MS : 0;
+    const timer = setTimeout(() => {
+      countedTab = id;
+      words = countWords(text, locale);
+    }, wait);
+    return () => clearTimeout(timer);
+  });
 </script>
 
-<footer class="status-bar">
-  <p class="save-slot" data-phase={phase} role="status">
-    <span class="save-dot"></span>
-    <span class="save-word">{session.saveStateLabel}</span>
-  </p>
-  <p class="status-path" title={session.active?.key ?? ""}>{pathLabel}</p>
-  <span class="sr-only">
-    {#if showsSource(session.viewMode)}
-      {session.labels.editor}
-    {/if}
-  </span>
+<footer class="status" data-save={save}>
+  <button
+    type="button"
+    class="save"
+    title={copy.saveNow}
+    onclick={() => void session.saveActive()}
+  >
+    <span class="save-dot" aria-hidden="true"></span>
+    <span role="status">{saveWord}</span>
+  </button>
+  {#if tab && tab.kind === "template"}
+    <span class="path si">{session.statusPath}</span>
+  {:else if tab}
+    <button
+      type="button"
+      class="path"
+      title={copy.copyPath}
+      onclick={() => void session.copyPath(tab.id)}
+    >
+      {session.statusPath}
+    </button>
+  {/if}
+  <span class="gap"></span>
+  <span class="si">{copy.caret(session.caret.line, session.caret.column)}</span>
+  <span class="si">{copy.words(words)}</span>
+  <span class="si">{copy.typst(session.settings?.typst_version ?? "")}</span>
+  {#if counts.errors > 0}
+    <span class="si err-cnt">
+      <Icon id="error" size="sm" />{copy.errors(counts.errors)}
+    </span>
+  {/if}
+  {#if counts.warnings > 0}
+    <span class="si warn-cnt">
+      <Icon id="warning" size="sm" />{copy.warnings(counts.warnings)}
+    </span>
+  {/if}
+  {#if counts.errors === 0 && counts.warnings === 0}
+    <span class="si ok-cnt"><Icon id="check" size="sm" />{copy.clean}</span>
+  {/if}
 </footer>

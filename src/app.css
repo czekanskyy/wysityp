@@ -441,63 +441,6 @@ button.table-cell.on {
   text-align: end;
 }
 
-.save-dot {
-  width: 0.45rem;
-  height: 0.45rem;
-  border-radius: 50%;
-  background: var(--color-text-muted);
-  flex: none;
-}
-
-.status-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex: none;
-  height: 1.85rem;
-  padding: 0 var(--space-3);
-  border-top: 1px solid var(--color-border);
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
-}
-
-.status-path {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.save-slot {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin: 0;
-  min-width: 8.5rem;
-}
-
-.save-word {
-  opacity: 0;
-  transition: opacity var(--motion-mid) var(--ease-standard);
-}
-
-.save-slot[data-phase="unsaved"] .save-word,
-.save-slot[data-phase="saving"] .save-word,
-.save-slot[data-phase="conflict"] .save-word {
-  opacity: 1;
-}
-
-.save-slot[data-phase="unsaved"] .save-dot,
-.save-slot[data-phase="conflict"] .save-dot {
-  background: var(--color-danger);
-}
-
-.save-slot[data-phase="saving"] .save-dot {
-  background: var(--color-accent);
-}
-
 .welcome {
   height: 100%;
   overflow: auto;

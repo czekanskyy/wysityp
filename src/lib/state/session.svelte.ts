@@ -82,6 +82,7 @@ import {
   type SaveTicket,
 } from "../noteSafety";
 import { welcomeRecents } from "../recents";
+import { saveShown, wordForm, type SaveShown } from "../statusbar";
 import {
   childrenOf,
   clampSidebarWidth,
@@ -396,6 +397,7 @@ export class Session {
       typstVersion: this.settings?.typst_version ?? "",
       previewTabs: this.previewTabsOn,
       toolbar: this.toolbarMode,
+      statusBar: this.statusBarOn,
     };
   }
 
@@ -477,10 +479,6 @@ export class Session {
       viewSource: m.view_source(),
       viewRendered: m.view_rendered(),
       viewSplit: m.view_split(),
-      saveStateSaved: m.save_state_saved(),
-      saveStateSaving: m.save_state_saving(),
-      saveStateUnsaved: m.save_state_unsaved(),
-      saveStateConflict: m.save_state_conflict(),
       conflictBody: m.conflict_body(),
       reloadDisk: m.reload_disk(),
       reloadWarning: m.reload_warning(),
@@ -587,13 +585,58 @@ export class Session {
     return Array.from(source)[0] ?? "";
   }
 
-  get saveStateLabel(): string {
+  /** What the status bar shows for save: a conflict or failed save wins (AC-29). */
+  get statusSave(): SaveShown {
+    return saveShown(this.active);
+  }
+
+  /** The status bar's strings, in the current language (AC-29). */
+  get statusCopy() {
+    void this.locale;
+    const locale = this.locale;
+    return {
+      saved: m.st_saved(),
+      unsaved: m.st_unsaved(),
+      saving: m.st_saving(),
+      conflict: m.st_conflict(),
+      failed: m.st_failed(),
+      saveNow: m.st_save_now(),
+      copyPath: m.st_copy_path(),
+      clean: m.st_clean(),
+      caret: (line: number, column: number) => m.st_caret({ line, column }),
+      words: (count: number) => {
+        const form = wordForm(count, locale);
+        if (form === "one") return m.st_words_one({ count });
+        if (form === "few") return m.st_words_few({ count });
+        return m.st_words_many({ count });
+      },
+      typst: (version: string) => m.st_typst({ version }),
+      errors: (count: number) => m.st_errors({ count }),
+      warnings: (count: number) => m.st_warnings({ count }),
+    };
+  }
+
+  /** The path the status bar shows for the open note, or "" for a template. */
+  get statusPath(): string {
     const tab = this.active;
-    if (!tab) return this.labels.saveStateSaved;
-    if (tab.conflict) return this.labels.saveStateConflict;
-    if (tab.savePhase === "saving") return this.labels.saveStateSaving;
-    if (tab.savePhase === "unsaved") return this.labels.saveStateUnsaved;
-    return this.labels.saveStateSaved;
+    if (!tab) return "";
+    return tab.kind === "template" ? this.tabLabel(tab) : tab.key;
+  }
+
+  /** Errors and warnings of the render on screen (AC-29). */
+  get diagnosticCounts(): { errors: number; warnings: number } {
+    let errors = 0;
+    let warnings = 0;
+    for (const item of this.diagnostics) {
+      if (item.severity === "error") errors += 1;
+      else warnings += 1;
+    }
+    return { errors, warnings };
+  }
+
+  /** `status_bar`, true when the setting is missing (AC-30). */
+  get statusBarOn(): boolean {
+    return this.settings?.status_bar ?? true;
   }
 
   get savePhase(): SavePhase {
