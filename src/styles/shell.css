@@ -1368,3 +1368,142 @@ nav.sidebar .tree-row:focus-visible,
   margin-left: auto;
   flex: none;
 }
+
+/* ---------- Formatting toolbar ---------- */
+/* Three columns (AC-22): undo and redo, the sections centred, the view
+   switch. Whole sections leave for the ⋯ menu when the middle runs out of
+   room (EditorToolbar.svelte measures; toolbarLayout.ts decides). */
+.wt-toolbar {
+  flex: none;
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) 112px;
+  align-items: center;
+  gap: 8px;
+  min-height: 41px;
+  padding: 6px 10px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.wt-toolbar .tb-l,
+.wt-toolbar .tb-r {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.wt-toolbar .tb-r {
+  justify-content: flex-end;
+}
+
+.wt-toolbar .tb-mid {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.wt-toolbar .mid-in {
+  display: flex;
+  align-items: center;
+  width: max-content;
+}
+
+.wt-toolbar .tb-sec {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.wt-toolbar .tb-sec[hidden] {
+  display: none;
+}
+
+.wt-toolbar .tb-rule {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 6px;
+  background: var(--color-border);
+}
+
+.wt-toolbar .tb-anchor,
+.wt-toolbar .tb-more {
+  display: inline-flex;
+  flex: none;
+}
+
+.wt-toolbar button.ibtn {
+  flex: none;
+}
+
+/* The paragraph menu and Bloki: a bordered drop down. */
+.wt-toolbar button.dd {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 7.5rem;
+  height: 28px;
+  padding: 0 6px 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wt-toolbar button.dd:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+}
+
+.wt-toolbar button.dd.sm {
+  min-width: 0;
+}
+
+.wt-toolbar button.dd:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.wt-toolbar .dd-l {
+  min-width: 0;
+  text-align: start;
+}
+
+.menu.more-menu {
+  min-width: 15rem;
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+}
+
+/* Colour menu swatches (AC-27). */
+.cmenu button.cmenu-sw {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cmenu button.cmenu-sw:hover,
+.cmenu button.cmenu-sw:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+@media (max-width: 760px) {
+  .wt-toolbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+}

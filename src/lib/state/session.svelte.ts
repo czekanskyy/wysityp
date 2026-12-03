@@ -51,6 +51,7 @@ import {
 } from "../appearance";
 import {
   createEditor,
+  type EditorCaret,
   type EditorHandle,
   type EditorOptions,
   type EditorShared,
@@ -125,7 +126,16 @@ import {
   type TabKind,
   type TabModel,
 } from "../tabs";
-import { canInsertImage, runFormat, runImage } from "../toolbarActions";
+import { formatTodayText } from "../greeting";
+import {
+  canInsertImage,
+  colorEdit,
+  runFormat,
+  runImage,
+  type FormatAction,
+  type FormatOptions,
+  type SwatchColor,
+} from "../toolbarActions";
 import {
   pushToast,
   removeToast,
@@ -161,6 +171,21 @@ type PageCache = {
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/**
+ * Format actions the page finishes itself: the colour menu, the clear
+ * toast, and the edits that need copy in the app language or today's date.
+ */
+const PAGE_FORMATS: ReadonlySet<FormatAction> = new Set<FormatAction>([
+  "color",
+  "clear",
+  "term",
+  "footnote",
+  "align-center",
+  "align-right",
+  "date",
+  "table",
+]);
 
 /** Rust's `AlreadyExists` answer: a file or folder already has that name. */
 function isNameTaken(error: unknown): boolean {
@@ -241,6 +266,8 @@ export class Session {
   errorTabs = $state.raw<number[]>([]);
   /** The colour popover of the toolbar is open (AC-27). */
   colorMenuOpen = $state(false);
+  /** The live editor's caret, for the paragraph menu label (AC-22). */
+  caret = $state.raw<EditorCaret>({ line: 1, column: 1, lineText: "" });
 
   private pendingStartupError = "";
   private started = false;
@@ -272,6 +299,22 @@ export class Session {
     services: createAppEditorServices(),
     onNotice: (message) => {
       this.notify("err", message);
+    },
+    onFormat: (action) => {
+      if (!PAGE_FORMATS.has(action)) return false;
+      this.runEditorFormat(action);
+      return true;
+    },
+    onCaret: (caret) => {
+      const now = this.caret;
+      if (
+        now.line === caret.line &&
+        now.column === caret.column &&
+        now.lineText === caret.lineText
+      ) {
+        return;
+      }
+      this.caret = caret;
     },
   };
   private readonly scheduleRender: () => void;
@@ -1411,6 +1454,78 @@ export class Session {
   }
 
   /**
+   * One format action on the live editor, from the toolbar, the palette, or
+   * an editor chord. The colour action opens the colour menu; clear with no
+   * selection only tells the student (AC-26).
+   */
+  runEditorFormat(action: FormatAction): void {
+    const editor = this.editor;
+    if (!editor) return;
+    if (action === "color") {
+      this.colorMenuOpen = true;
+      return;
+    }
+    if (action === "clear") {
+      const place = editor.getPlace();
+      if (place.anchor === place.head) {
+        this.notify("info", m.fmt_clear_none());
+        editor.focus();
+        return;
+      }
+    }
+    runFormat(editor, action, this.formatOptions(action));
+    editor.focus();
+  }
+
+  private formatOptions(action: FormatAction): FormatOptions | undefined {
+    switch (action) {
+      case "table":
+        return { rows: 2, cols: 3 };
+      case "term":
+        return { sample: m.fmt_term_sample() };
+      case "footnote":
+        return { sample: m.fmt_footnote_sample() };
+      case "align-center":
+      case "align-right":
+        return { sample: m.fmt_align_sample() };
+      case "date":
+        return { date: formatTodayText(Date.now(), this.locale) };
+      default:
+        return undefined;
+    }
+  }
+
+  /**
+   * A swatch of the colour menu (AC-27). `null` is Domyślny, which runs
+   * clear formatting.
+   */
+  applySwatch(kind: "text" | "highlight", color: SwatchColor | null): void {
+    this.colorMenuOpen = false;
+    const editor = this.editor;
+    if (!editor) return;
+    if (color === null) {
+      this.runEditorFormat("clear");
+      return;
+    }
+    const place = editor.getPlace();
+    const edit = colorEdit(
+      editor.getText(),
+      place.anchor,
+      place.head,
+      kind,
+      color,
+    );
+    editor.replaceRange(
+      edit.from,
+      edit.to,
+      edit.insert,
+      edit.anchor,
+      edit.head,
+    );
+    editor.focus();
+  }
+
+  /**
    * Run a palette action. Returns true when another overlay should stay up,
    * so the palette does not also steal focus on the way out.
    */
@@ -1438,13 +1553,8 @@ export class Session {
     }
     const format = formatOf(id);
     if (format && this.editor) {
-      runFormat(
-        this.editor,
-        format,
-        format === "table" ? { rows: 2, cols: 3 } : undefined,
-      );
-      this.editor.focus();
-      return false;
+      this.runEditorFormat(format);
+      return this.colorMenuOpen;
     }
     switch (id) {
       case "new-note":

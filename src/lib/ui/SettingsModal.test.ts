@@ -594,6 +594,20 @@ describe("Ogólne", () => {
 });
 
 describe("Wygląd", () => {
+  // covers: spec 0011 AC-24
+  it("writes toolbar from the Pasek narzędzi control in Układ", async () => {
+    const { props } = await openModal();
+    await goTo("Wygląd");
+    const options = radios(copy.toolbar);
+    expect(options).toHaveLength(2);
+    expect(options[0]?.getAttribute("aria-checked")).toBe("true");
+    options[1]?.click();
+    expect(props.onSetting).toHaveBeenLastCalledWith({
+      key: "toolbar",
+      value: "full",
+    });
+  });
+
   // covers: AC-11
   it("offers system, light, and dark and sends the one clicked", async () => {
     const { props } = await openModal();

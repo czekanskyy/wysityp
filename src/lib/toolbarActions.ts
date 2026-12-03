@@ -26,7 +26,59 @@ export type FormatAction =
   | "math-block"
   | "code-block"
   | "link"
-  | "table";
+  | "table"
+  | "super"
+  | "sub"
+  | "highlight"
+  | "color"
+  | "clear"
+  | "term"
+  | "indent"
+  | "outdent"
+  | "align-left"
+  | "align-center"
+  | "align-right"
+  | "justify"
+  | "footnote"
+  | "pagebreak"
+  | "outline"
+  | "date";
+
+/**
+ * Extra input some actions need. `sample` is the localized placeholder for
+ * an empty selection (term list, footnote, alignment); `date` is the text
+ * the Data tool types.
+ */
+export type FormatOptions = {
+  rows?: number;
+  cols?: number;
+  sample?: string;
+  date?: string;
+};
+
+/** The swatch colours of the colour menu (AC-27), as Typst named colours. */
+export const COLOR_SWATCHES = [
+  "red",
+  "orange",
+  "green",
+  "teal",
+  "blue",
+  "purple",
+] as const;
+
+export type SwatchColor = (typeof COLOR_SWATCHES)[number];
+
+/** The wraps clear formatting removes (AC-26). */
+const CLEARED_WRAPS = [
+  "highlight",
+  "underline",
+  "strike",
+  "super",
+  "sub",
+  "text",
+  "emph",
+  "strong",
+];
 
 export type FormatEditor = {
   getText(): string;
@@ -111,11 +163,44 @@ export function formatEdit(
   from: number,
   to: number,
   action: FormatAction,
-  options?: { rows?: number; cols?: number },
+  options?: FormatOptions,
 ): RangeEdit {
   const start = Math.min(from, to);
   const end = Math.max(from, to);
   const selected = source.slice(start, end);
+  const sample = options?.sample ?? "";
+  if (action === "super") return toggleWrap(source, start, end, "#super[", "]");
+  if (action === "sub") return toggleWrap(source, start, end, "#sub[", "]");
+  if (action === "highlight")
+    return toggleWrap(source, start, end, "#highlight[", "]");
+  if (action === "footnote")
+    return toggleWrap(source, start, end, "#footnote[", "]", sample);
+  if (action === "clear") return clearEdit(start, end, selected);
+  if (action === "color")
+    return placed(start, end, selected, 0, selected.length);
+  if (action === "indent")
+    return rewriteLines(source, from, to, (text) => `  ${text}`);
+  if (action === "outdent")
+    return rewriteLines(source, from, to, (text) =>
+      text.replace(/^ {1,2}/, ""),
+    );
+  if (action === "term") {
+    if (selected) return linePrefix(source, start, end, "/ ");
+    return blockInsert(source, start, `/ ${sample}`, 2, 2 + sample.length);
+  }
+  if (action === "align-left") return alignLine(source, start, end, "left");
+  if (action === "align-center")
+    return alignLine(source, start, end, "center", sample);
+  if (action === "align-right")
+    return alignLine(source, start, end, "right", sample);
+  if (action === "justify")
+    return blockInsert(source, start, "#set par(justify: true)");
+  if (action === "pagebreak") return blockInsert(source, start, "#pagebreak()");
+  if (action === "outline") return blockInsert(source, start, "#outline()");
+  if (action === "date") {
+    const text = options?.date ?? "";
+    return placed(start, end, text, text.length, text.length);
+  }
   if (action === "bold") return wrap(source, start, end, "*", "*");
   if (action === "italic") return wrap(source, start, end, "_", "_");
   if (action === "underline")
@@ -156,7 +241,7 @@ export function formatEdit(
 export function runFormat(
   editor: FormatEditor,
   action: FormatAction,
-  options?: { rows?: number; cols?: number },
+  options?: FormatOptions,
 ): void {
   if (action === "math-inline" && editor.insertMath) {
     editor.insertMath(false);
@@ -218,7 +303,212 @@ export const formatShortcut: Partial<Record<FormatAction, string>> = {
   "math-block": "Ctrl+Shift+M",
   "code-block": "Ctrl+Shift+K",
   link: "Ctrl+K",
+  super: "Ctrl+.",
+  sub: "Ctrl+=",
+  highlight: "Ctrl+Shift+H",
+  color: "Ctrl+Shift+C",
+  clear: "Ctrl+\\",
+  footnote: "Ctrl+Alt+F",
 };
+
+/**
+ * A colour swatch (AC-27): text colour wraps in `#text(fill: …)`, highlight
+ * in `#highlight(fill: ….lighten(60%))`. The same swatch again unwraps.
+ */
+export function colorEdit(
+  source: string,
+  from: number,
+  to: number,
+  kind: "text" | "highlight",
+  color: SwatchColor,
+): RangeEdit {
+  const start = Math.min(from, to);
+  const end = Math.max(from, to);
+  const before =
+    kind === "text"
+      ? `#text(fill: ${color})[`
+      : `#highlight(fill: ${color}.lighten(60%))[`;
+  return toggleWrap(source, start, end, before, "]");
+}
+
+/** Text with the AC-26 wraps and the `*`, `_`, backtick marks taken out. */
+export function clearFormatting(text: string): string {
+  let out = text;
+  for (let round = 0; round < 8; round += 1) {
+    const next = unwrapCalls(out);
+    if (next === out) break;
+    out = next;
+  }
+  return out
+    .replace(/(^|[^\\])[*_`]+/g, "$1")
+    .replace(/(^|[^\\])[*_`]+/g, "$1");
+}
+
+function unwrapCalls(text: string): string {
+  const names = CLEARED_WRAPS.join("|");
+  const head = new RegExp(`#(?:${names})\\b`, "g");
+  let out = "";
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = head.exec(text))) {
+    let at = match.index + match[0].length;
+    if (text[at] === "(") {
+      const close = matching(text, at, "(", ")");
+      if (close < 0) continue;
+      at = close + 1;
+    }
+    if (text[at] !== "[") continue;
+    const close = matching(text, at, "[", "]");
+    if (close < 0) continue;
+    out += text.slice(last, match.index) + text.slice(at + 1, close);
+    last = close + 1;
+    head.lastIndex = close + 1;
+  }
+  return out + text.slice(last);
+}
+
+/** The index of the bracket that closes the one at `open`, or -1. */
+function matching(
+  text: string,
+  open: number,
+  left: string,
+  right: string,
+): number {
+  let depth = 0;
+  for (let index = open; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === "\\") {
+      index += 1;
+      continue;
+    }
+    if (char === left) depth += 1;
+    else if (char === right) {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+function clearEdit(start: number, end: number, selected: string): RangeEdit {
+  if (!selected) return placed(start, end, "", 0, 0);
+  const text = clearFormatting(selected);
+  return placed(start, end, text, 0, text.length);
+}
+
+/**
+ * Wrap the selection, or take the same wrap off when the selection already
+ * has it, inside or just around it.
+ */
+function toggleWrap(
+  source: string,
+  start: number,
+  end: number,
+  before: string,
+  after: string,
+  sample = "",
+): RangeEdit {
+  const selected = source.slice(start, end);
+  if (
+    selected &&
+    source.slice(start - before.length, start) === before &&
+    source.slice(end, end + after.length) === after
+  ) {
+    const from = start - before.length;
+    return {
+      from,
+      to: end + after.length,
+      insert: selected,
+      anchor: from,
+      head: from + selected.length,
+    };
+  }
+  if (
+    selected.length >= before.length + after.length &&
+    selected.startsWith(before) &&
+    selected.endsWith(after)
+  ) {
+    const inner = selected.slice(before.length, selected.length - after.length);
+    return placed(start, end, inner, 0, inner.length);
+  }
+  const body = selected || sample;
+  return placed(
+    start,
+    end,
+    before + body + after,
+    before.length,
+    before.length + body.length,
+  );
+}
+
+/**
+ * Put a block on its own paragraph at the caret: after the caret's line
+ * when that line has text, else on the blank line itself.
+ */
+function blockInsert(
+  source: string,
+  at: number,
+  text: string,
+  caretFrom = text.length,
+  caretTo = caretFrom,
+): RangeEdit {
+  const lineFrom = source.lastIndexOf("\n", at - 1) + 1;
+  let lineTo = source.indexOf("\n", at);
+  if (lineTo < 0) lineTo = source.length;
+  const line = source.slice(lineFrom, lineTo);
+  let where = at;
+  let pre = "";
+  if (line.trim()) {
+    where = lineTo;
+    pre = "\n\n";
+  } else if (
+    lineFrom > 0 &&
+    source[lineFrom - 2] !== "\n" &&
+    source.slice(0, lineFrom).trim()
+  ) {
+    pre = "\n";
+  }
+  const rest = source.slice(where);
+  let post = "\n\n";
+  if (!rest.trim() || rest.startsWith("\n\n")) post = "";
+  else if (rest.startsWith("\n")) post = "\n";
+  return {
+    from: where,
+    to: where,
+    insert: pre + text + post,
+    anchor: where + pre.length + caretFrom,
+    head: where + pre.length + caretTo,
+  };
+}
+
+/**
+ * Alignment on the caret's whole line or lines (AC-25): centre and right
+ * wrap in `#align(…)[…]`, replacing an existing wrap; left takes it off.
+ */
+function alignLine(
+  source: string,
+  start: number,
+  end: number,
+  kind: "left" | "center" | "right",
+  sample = "",
+): RangeEdit {
+  const lineFrom = source.lastIndexOf("\n", start - 1) + 1;
+  let lineTo = source.indexOf("\n", end);
+  if (lineTo < 0) lineTo = source.length;
+  let line = source.slice(lineFrom, lineTo);
+  const wrapped = /^#align\((left|center|right)\)\[(.*)\]$/s.exec(line);
+  if (wrapped) line = wrapped[2] ?? "";
+  if (kind === "left") return placed(lineFrom, lineTo, line, 0, line.length);
+  const body = line || sample;
+  const before = `#align(${kind})[`;
+  return placed(
+    lineFrom,
+    lineTo,
+    `${before}${body}]`,
+    before.length,
+    before.length + body.length,
+  );
+}
 
 function clampCount(value: number): number {
   if (!Number.isFinite(value)) return 1;

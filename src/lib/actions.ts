@@ -55,6 +55,22 @@ export type LabelKey =
   | "heading_1"
   | "heading_2"
   | "heading_3"
+  | "fmt_super"
+  | "fmt_sub"
+  | "fmt_highlight"
+  | "fmt_color"
+  | "fmt_clear"
+  | "fmt_term"
+  | "fmt_indent"
+  | "fmt_outdent"
+  | "fmt_align_left"
+  | "fmt_align_center"
+  | "fmt_align_right"
+  | "fmt_align_justify"
+  | "fmt_footnote"
+  | "fmt_pagebreak"
+  | "fmt_outline"
+  | "fmt_date"
   | "settings_label"
   | "theme_system"
   | "theme_light"
@@ -273,6 +289,32 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
   formatSpec("code-block", "code_block", "codeBlock", "```"),
   formatSpec("link", "insert_link", "link", "#link(…)"),
   formatSpec("table", "insert_table", "table", "#table"),
+  formatSpec("super", "fmt_super", "superscript", "#super[…]"),
+  formatSpec("sub", "fmt_sub", "subscript", "#sub[…]"),
+  formatSpec("highlight", "fmt_highlight", "highlight", "#highlight[…]"),
+  formatSpec("color", "fmt_color", "textColor", "#text(fill: …)"),
+  formatSpec("clear", "fmt_clear", "eraser", ""),
+  formatSpec("term", "fmt_term", "termList", "/ "),
+  formatSpec("indent", "fmt_indent", "indent", ""),
+  formatSpec("outdent", "fmt_outdent", "outdent", ""),
+  formatSpec("align-left", "fmt_align_left", "align", ""),
+  formatSpec(
+    "align-center",
+    "fmt_align_center",
+    "alignCenter",
+    "#align(center)",
+  ),
+  formatSpec("align-right", "fmt_align_right", "alignRight", "#align(right)"),
+  formatSpec(
+    "justify",
+    "fmt_align_justify",
+    "alignJustify",
+    "#set par(justify: true)",
+  ),
+  formatSpec("footnote", "fmt_footnote", "footnote", "#footnote[…]"),
+  formatSpec("pagebreak", "fmt_pagebreak", "pagebreak", "#pagebreak()"),
+  formatSpec("outline", "fmt_outline", "bulletList", "#outline()"),
+  formatSpec("date", "fmt_date", "clock", ""),
   {
     id: "insert-image",
     labelKey: "insert_image",

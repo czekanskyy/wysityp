@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatNoteDate, greetingIndex } from "./greeting";
+import { formatNoteDate, formatTodayText, greetingIndex } from "./greeting";
 
 describe("greeting day index", () => {
   it("gives 1 January index 0", () => {
@@ -26,5 +26,13 @@ describe("greeting day index", () => {
     expect(formatNoteDate(date, "en")).toMatch(/January/);
     expect(formatNoteDate(date, "en")).toMatch(/Monday/);
     expect(formatNoteDate(date, "pl")).toMatch(/stycznia|styczeń/i);
+  });
+
+  // covers: spec 0011 AC-25 (Data inserts plain text, not a Typst call)
+  it("gives today as plain day, month, and year text", () => {
+    const date = new Date(2026, 11, 3, 12);
+    expect(formatTodayText(date, "pl")).toBe("3 grudnia 2026");
+    expect(formatTodayText(date, "en")).toMatch(/December 3, 2026/);
+    expect(formatTodayText(date, "pl")).not.toMatch(/[#(]/);
   });
 });

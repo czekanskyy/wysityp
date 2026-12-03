@@ -19,6 +19,7 @@
     disabled = false,
     tip,
     at = null,
+    menuClass,
     onClose,
   }: {
     label: string;
@@ -41,6 +42,8 @@
      * it is set (a right click). The caller clears it in onClose.
      */
     at?: { x: number; y: number } | null;
+    /** An extra class on the menu box (the toolbar's ⋯ menu scrolls). */
+    menuClass?: string;
     onClose?: () => void;
   } = $props();
 
@@ -211,7 +214,7 @@
   {/if}
   {#if open}
     <div
-      class={["menu", { wide }]}
+      class={["menu", menuClass, { wide }]}
       role="menu"
       aria-label={label}
       tabindex="-1"

@@ -154,7 +154,27 @@ export type EditorShared = {
   pageColor: NotePageColor;
   services?: EditorServices;
   onNotice?: (message: string) => void;
+  /**
+   * Asked first when an editor owned format chord runs. True means the
+   * owner handled it (a menu, a toast, or an edit that needs page copy).
+   */
+  onFormat?: (action: FormatAction) => boolean;
+  /** The caret moved or the text changed. */
+  onCaret?: (caret: EditorCaret) => void;
 };
+
+/** Where the main caret is: 1 based line and column, and that line's text. */
+export type EditorCaret = { line: number; column: number; lineText: string };
+
+export function caretOf(state: EditorState): EditorCaret {
+  const head = state.selection.main.head;
+  const line = state.doc.lineAt(head);
+  return {
+    line: line.number,
+    column: head - line.from + 1,
+    lineText: line.text,
+  };
+}
 
 export type EditorOptions = {
   /** Decorations on. Source view passes false and keeps the same buffer. */
@@ -216,7 +236,7 @@ const keysCompartment = new Compartment();
  * The editor owned shortcuts. Matching reads `KeyboardEvent.code`, as the
  * window matcher does, so it does not depend on the keyboard layout.
  */
-function keysExtension(bindings: Bindings): Extension {
+function keysExtension(bindings: Bindings, live?: LiveEditor): Extension {
   const table = editorKeyTable(bindings);
   const swallow = HISTORY_DEFAULTS.filter((combo) => !table.has(combo));
   return Prec.high(
@@ -226,11 +246,18 @@ function keysExtension(bindings: Bindings): Extension {
           const combo = comboFromEvent(event);
           if (!combo) return false;
           const command = table.get(combo);
+          if (!command && !swallow.includes(combo)) return false;
+          // WebView2 has its own meaning for some of these (Ctrl+= zooms,
+          // Ctrl+Shift+C inspects in a dev build), so the default goes.
+          event.preventDefault();
           if (command === "undo") return undoCommand(view) || true;
           if (command === "redo") return redoCommand(view) || true;
-          if (command) return runFormat(command)(view);
+          if (command) {
+            if (live?.onFormat?.(command)) return true;
+            return runFormat(command)(view);
+          }
           // A history chord that undo or redo gave up does nothing now.
-          return swallow.includes(combo);
+          return true;
         },
       },
     ]),
@@ -1077,7 +1104,7 @@ function editorExtensions(
         { key: "Shift-Tab", run: runStructure("Tab", true) },
       ]),
     ),
-    keysCompartment.of(keysExtension(options?.keys ?? DEFAULT_BINDINGS)),
+    keysCompartment.of(keysExtension(options?.keys ?? DEFAULT_BINDINGS, live)),
     EditorView.inputHandler.of((view, from, to, text) => {
       if (text !== "$" || view.composing) return false;
       if (!view.state.facet(prefsFacet).autopair) return false;
@@ -1364,6 +1391,14 @@ export function createEditor(
       ) {
         onChange(editorView.state.doc.toString());
       }
+      if (
+        live.onCaret &&
+        transactions.some(
+          (transaction) => transaction.docChanged || transaction.selection,
+        )
+      ) {
+        live.onCaret(caretOf(editorView.state));
+      }
       if (!applyingPaint) collectMath(editorView.state);
     },
   });
@@ -1446,6 +1481,7 @@ export function createEditor(
       withoutNotice(() => {
         view.setState(next);
       });
+      live.onCaret?.(caretOf(view.state));
       collectMath(view.state);
     },
     setRendered: (rendered) => {
@@ -1461,7 +1497,7 @@ export function createEditor(
     },
     setKeys: (bindings) => {
       view.dispatch({
-        effects: keysCompartment.reconfigure(keysExtension(bindings)),
+        effects: keysCompartment.reconfigure(keysExtension(bindings, live)),
       });
     },
     setDiagnostics: (diagnostics, sentSource, notePath, accept) => {

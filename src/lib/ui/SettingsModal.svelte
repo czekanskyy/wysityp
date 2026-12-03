@@ -194,6 +194,11 @@
     { value: "l", label: copy.uiSizes.l },
   ] as SegmentOptions);
 
+  const toolbarOptions = $derived([
+    { value: "compact", label: copy.toolbarCompact },
+    { value: "full", label: copy.toolbarFull },
+  ] as SegmentOptions);
+
   const viewOptions = $derived([
     { value: "source", label: copy.views.source },
     { value: "split", label: copy.views.split },
@@ -637,6 +642,26 @@
                   >{part.text}</code
                 >{:else}{part.text}{/if}{/each}
           </p>
+        </section>
+        <section class="st-sec" aria-labelledby="st-layout">
+          <h3 id="st-layout">{copy.layoutHeading}</h3>
+          <div class="st-set">
+            <span class="lab" aria-hidden="true">{copy.toolbar}</span>
+            <div class="row2">
+              <SegmentedControl
+                label={copy.toolbar}
+                options={toolbarOptions}
+                value={view.toolbar}
+                describedBy="st-toolbar-hint"
+                onchange={(next) => {
+                  if (next === "compact" || next === "full")
+                    onSetting({ key: "toolbar", value: next });
+                  return false;
+                }}
+              />
+            </div>
+            {@render hint(copy.toolbarHint, "st-toolbar-hint")}
+          </div>
         </section>
       {:else if section === "keys"}
         <SettingsShortcuts

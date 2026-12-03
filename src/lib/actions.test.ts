@@ -95,6 +95,45 @@ describe("action registry", () => {
     }
   });
 
+  // covers: spec 0011 AC-25, AC-27, AC-42
+  it("gives the new format actions editor owned defaults off reserved chords", () => {
+    const table = editorKeyTable(bindingsFor({}));
+    expect(table.get("Ctrl+.")).toBe("super");
+    expect(table.get("Ctrl+=")).toBe("sub");
+    expect(table.get("Ctrl+Shift+H")).toBe("highlight");
+    expect(table.get("Ctrl+Shift+C")).toBe("color");
+    expect(table.get("Ctrl+\\")).toBe("clear");
+    expect(table.get("Ctrl+Alt+F")).toBe("footnote");
+    expect(DEFAULT_BINDINGS.settings).toBe("Ctrl+,");
+    for (const combo of [
+      "Ctrl+.",
+      "Ctrl+=",
+      "Ctrl+Shift+H",
+      "Ctrl+Shift+C",
+      "Ctrl+\\",
+      "Ctrl+Alt+F",
+    ]) {
+      expect(
+        windowActionId(
+          key({
+            ctrlKey: true,
+            shiftKey: combo.includes("Shift"),
+            altKey: combo.includes("Alt"),
+            code:
+              {
+                ".": "Period",
+                "=": "Equal",
+                "\\": "Backslash",
+                H: "KeyH",
+                C: "KeyC",
+                F: "KeyF",
+              }[combo.slice(-1)] ?? "",
+          }),
+        ),
+      ).toBe(null);
+    }
+  });
+
   // covers: AC-25 (spec 0010)
   it("matches window keys against the effective bindings", () => {
     const bindings = bindingsFor({

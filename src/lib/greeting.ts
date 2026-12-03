@@ -18,6 +18,18 @@ export function formatNoteDate(date: Date, locale: AppLocale): string {
   }).format(date);
 }
 
+/** Today's date as plain text for the Data tool (AC-25), not a Typst call. */
+export function formatTodayText(
+  date: Date | number,
+  locale: AppLocale,
+): string {
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(date);
+}
+
 export function localDateStamp(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
