@@ -67,7 +67,8 @@
 
 <div
   class={["toast", toast.type, { out: leaving }]}
-  role={toast.type === "err" ? "alert" : "status"}
+  role="group"
+  aria-label={toast.text}
   onmouseenter={() => (hovered = true)}
   onmouseleave={() => (hovered = false)}
   onfocusin={() => (focused = true)}

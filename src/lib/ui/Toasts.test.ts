@@ -45,18 +45,28 @@ function advance(ms: number) {
 
 // covers: AC-31
 describe("Toasts roles and content", () => {
-  it("gives an error role alert and every other type role status", () => {
+  const region = (role: string) =>
+    document.querySelector<HTMLElement>(`[role="${role}"]`)!;
+  const lines = (role: string) =>
+    [...region(role).querySelectorAll("p")].map((line) => line.textContent);
+
+  it("announces an error in the alert region and every other type in the status region", () => {
     show([
       { id: 1, type: "err", text: "boom" },
       { id: 2, type: "ok", text: "fine" },
       { id: 3, type: "warn", text: "careful" },
       { id: 4, type: "info", text: "fyi" },
     ]);
+    expect(lines("alert")).toEqual(["boom"]);
+    expect(lines("status")).toEqual(["fine", "careful", "fyi"]);
+    expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[role="status"]')).toHaveLength(1);
+    // The visible toasts are not live regions of their own.
     expect(items().map((item) => item.getAttribute("role"))).toEqual([
-      "alert",
-      "status",
-      "status",
-      "status",
+      "group",
+      "group",
+      "group",
+      "group",
     ]);
     expect(items().map((item) => item.className)).toEqual([
       "toast err",
@@ -93,6 +103,27 @@ describe("Toasts roles and content", () => {
     show([]);
     expect(items()).toHaveLength(0);
     expect(document.querySelector(".toasts")).not.toBeNull();
+  });
+
+  it("keeps both live regions mounted before, during, and after a toast", () => {
+    const props = show([]);
+    const alert = region("alert");
+    const status = region("status");
+    expect(alert.textContent?.trim()).toBe("");
+    expect(status.textContent?.trim()).toBe("");
+
+    props.toasts = [{ id: 1, type: "err", text: "Nie zapisano" }];
+    flushSync();
+    // The same nodes, so the change happens inside an existing region.
+    expect(region("alert")).toBe(alert);
+    expect(lines("alert")).toEqual(["Nie zapisano"]);
+
+    props.toasts = [{ id: 2, type: "ok", text: "Zapisano" }];
+    flushSync();
+    expect(region("alert")).toBe(alert);
+    expect(region("status")).toBe(status);
+    expect(lines("alert")).toEqual([]);
+    expect(lines("status")).toEqual(["Zapisano"]);
   });
 });
 
