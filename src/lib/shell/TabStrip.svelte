@@ -207,14 +207,19 @@
   <div class="tab-act">
     <button
       type="button"
-      class="ibtn xs"
+      class="ibtn sm"
       aria-label={copy.newNote}
       title={copy.newNote}
       onclick={() => void session.requestNewNote()}
     >
       <Icon id="plus" size="sm" />
     </button>
-    <Menu label={copy.more} icon="more" entries={moreEntries} />
+    <Menu
+      label={copy.more}
+      icon="more"
+      triggerClass="ibtn sm"
+      entries={moreEntries}
+    />
   </div>
   <Menu
     label={copy.more}

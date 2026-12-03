@@ -294,6 +294,18 @@ describe("the strip's own buttons", () => {
       document.querySelector('.tab-act [aria-haspopup="menu"]'),
     ).not.toBeNull();
   });
+
+  it("draws both buttons at the 28 px size, not the 20 px sidebar size", () => {
+    setup([tab(1)]);
+    const buttons =
+      document.querySelectorAll<HTMLButtonElement>(".tab-act button");
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
+      expect(button.classList.contains("ibtn")).toBe(true);
+      expect(button.classList.contains("sm")).toBe(true);
+      expect(button.classList.contains("xs")).toBe(false);
+    }
+  });
 });
 
 // covers: AC-17
