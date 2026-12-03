@@ -6,7 +6,9 @@
 // then a dialog (the confirm dialog included), then the command palette, then
 // the settings modal, then an inline rename, then the overlay sidebar at 760
 // px or less, then the start page. Within one rank the layer that opened last
-// closes first. With no layer open, Esc does nothing here.
+// closes first. With no layer open, Esc does nothing here. When the top layer
+// is the sidebar or the start page, a field that has focus gets the key first
+// (see fieldTakesEscape).
 //
 // The registry owns one window keydown listener in the capture phase. It
 // calls preventDefault and stopPropagation (not stopImmediatePropagation), so
@@ -57,11 +59,45 @@ export function closeTopLayer(): boolean {
   return true;
 }
 
+/** The page layers under everything else; a field's own Esc comes first. */
+const PAGE_RANKS: readonly LayerRank[] = ["sidebar", "start"];
+
+/**
+ * Give a field its own Esc before a page layer closes: the editor keeps Esc
+ * while its autocomplete or a panel field is open, and a text box is cleared,
+ * or left when already empty. Returns true when the key was used up here.
+ */
+function fieldTakesEscape(event: KeyboardEvent): boolean {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return false;
+  const field =
+    target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+      ? target
+      : null;
+  const editor = target.closest(".cm-editor");
+  if (editor) {
+    // Leave the key to CodeMirror, which closes the tooltip or panel.
+    return field !== null || editor.querySelector(".cm-tooltip") !== null;
+  }
+  if (!field || field.readOnly || field.disabled) return false;
+  if (field.value) {
+    field.value = "";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  } else {
+    field.blur();
+  }
+  event.preventDefault();
+  return true;
+}
+
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) {
     return;
   }
-  if (!closeTopLayer()) return;
+  const layer = top();
+  if (!layer) return;
+  if (PAGE_RANKS.includes(layer.rank) && fieldTakesEscape(event)) return;
+  layer.close();
   event.preventDefault();
   event.stopPropagation();
 }

@@ -141,3 +141,99 @@ describe("Esc layers on the window", () => {
     expect(first).not.toHaveBeenCalled();
   });
 });
+
+describe("Esc from a field under the sidebar and start layers", () => {
+  const nodes: HTMLElement[] = [];
+  function mount<T extends HTMLElement>(node: T): T {
+    document.body.append(node);
+    nodes.push(node);
+    return node;
+  }
+  function pressOn(target: HTMLElement): KeyboardEvent {
+    const event = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(event);
+    return event;
+  }
+  afterEach(() => {
+    while (nodes.length) nodes.pop()?.remove();
+  });
+
+  it.each(["sidebar", "start"] as const)(
+    "clears a filled search box first, then leaves it, then closes the %s",
+    (rank) => {
+      const close = vi.fn();
+      open(rank, close);
+      const search = mount(document.createElement("input"));
+      search.type = "search";
+      search.value = "wykład";
+      const typed = vi.fn();
+      search.addEventListener("input", typed);
+      search.focus();
+
+      const first = pressOn(search);
+      expect(search.value).toBe("");
+      expect(typed).toHaveBeenCalledTimes(1);
+      expect(first.defaultPrevented).toBe(true);
+      expect(close).not.toHaveBeenCalled();
+
+      pressOn(search);
+      expect(document.activeElement).not.toBe(search);
+      expect(close).not.toHaveBeenCalled();
+
+      pressOn(document.body);
+      expect(close).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("leaves Esc to the editor while its autocomplete is open", () => {
+    const close = vi.fn();
+    open("sidebar", close);
+    const editor = mount(document.createElement("div"));
+    editor.className = "cm-editor";
+    const content = document.createElement("div");
+    content.className = "cm-content";
+    editor.append(content);
+    const tooltip = document.createElement("div");
+    tooltip.className = "cm-tooltip cm-tooltip-autocomplete";
+    editor.append(tooltip);
+
+    const event = pressOn(content);
+    expect(close).not.toHaveBeenCalled();
+    // Not swallowed: CodeMirror's own handler closes the list.
+    expect(event.defaultPrevented).toBe(false);
+
+    tooltip.remove();
+    pressOn(content);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves Esc to a field inside the editor, such as its search panel", () => {
+    const close = vi.fn();
+    open("start", close);
+    const editor = mount(document.createElement("div"));
+    editor.className = "cm-editor";
+    const find = document.createElement("input");
+    find.value = "x";
+    editor.append(find);
+    const event = pressOn(find);
+    expect(close).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+    expect(find.value).toBe("x");
+  });
+
+  it("still closes a higher layer from a focused field at once", () => {
+    const close = vi.fn();
+    open("sidebar", vi.fn());
+    open("palette", close);
+    const input = mount(document.createElement("input"));
+    input.value = "szukaj";
+    const event = pressOn(input);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+    expect(input.value).toBe("szukaj");
+  });
+});
