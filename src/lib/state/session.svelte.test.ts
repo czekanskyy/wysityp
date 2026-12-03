@@ -2245,6 +2245,24 @@ describe("data safety around closing, reopening, and leaving (spec 0011)", () =>
       expect(session.rootName).toBe("Notes");
       expect(session.toasts.at(-1)?.type).toBe("err");
       expect(session.tabs).toHaveLength(2);
+      // The folder is still open, so its tabs take their relative keys back.
+      expect(session.tabs.map((tab) => tab.key)).toEqual(["a.typ", "b.typ"]);
+      stage.unmount();
+    });
+
+    it("keeps the absolute keys when Rust refuses both the close and the way back", async () => {
+      const { session, stage } = await inFolder();
+      api.closeWorkspace.mockRejectedValue(new Error("lock poisoned"));
+      api.adoptOpenPaths.mockRejectedValue(new Error("lock poisoned"));
+      await session.closeFolder();
+      await settle();
+      expect(session.rootName).toBe("Notes");
+      expect(session.toasts.at(-1)?.type).toBe("err");
+      // Still paths the gate allows, so the notes stay reachable.
+      expect(session.tabs.map((tab) => tab.key)).toEqual([
+        `${ROOT}a.typ`,
+        `${ROOT}b.typ`,
+      ]);
       stage.unmount();
     });
 

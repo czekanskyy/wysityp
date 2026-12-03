@@ -3191,10 +3191,7 @@ export class Session {
       await this.flushAll();
     }
     try {
-      const released = await api.releaseWorkspacePaths(
-        this.tabs.map((tab) => sessionToken(tab)),
-      );
-      this.applyKeys(released);
+      await this.releaseFolderTabs();
     } catch (error) {
       this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
       return;
@@ -3259,6 +3256,14 @@ export class Session {
         title: tabTitle(tab.kind, key, this.labels.untitled),
       };
     });
+  }
+
+  /** Turn the folder tabs' keys absolute so they outlive the folder. */
+  private async releaseFolderTabs(): Promise<void> {
+    const released = await api.releaseWorkspacePaths(
+      this.tabs.map((tab) => sessionToken(tab)),
+    );
+    this.applyKeys(released);
   }
 
   private async reloadActive(): Promise<void> {
@@ -3379,12 +3384,21 @@ export class Session {
     }
     try {
       // Tabs of the folder keep their files: their keys become absolute.
-      const released = await api.releaseWorkspacePaths(
-        this.tabs.map((tab) => sessionToken(tab)),
-      );
-      this.applyKeys(released);
+      await this.releaseFolderTabs();
+    } catch (error) {
+      this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
+      return;
+    }
+    try {
       await api.closeWorkspace();
     } catch (error) {
+      // The folder stays open, so its tabs take their relative keys back;
+      // otherwise the tree and the tabs would disagree about each note.
+      try {
+        await this.adoptBack();
+      } catch {
+        // The keys stay absolute, which is still a path the gate allows.
+      }
       this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
       return;
     }
