@@ -2339,17 +2339,26 @@ describe("data safety around closing, reopening, and leaving (spec 0011)", () =>
     });
 
     // A note that has not changed is never written (AGENTS.md, invariants).
-    it.fails(
-      "does not write a note that did not change when Zapisano is clicked",
-      async () => {
-        const { stage } = await inFolder();
-        expect(root(stage)?.dataset.save).toBe("saved");
-        root(stage)?.querySelector<HTMLButtonElement>("button.save")?.click();
-        await settle();
-        expect(api.saveNote).not.toHaveBeenCalled();
-        stage.unmount();
-      },
-    );
+    it("does not write a note that did not change when Zapisano is clicked", async () => {
+      const { session, stage } = await inFolder();
+      expect(root(stage)?.dataset.save).toBe("saved");
+      root(stage)?.querySelector<HTMLButtonElement>("button.save")?.click();
+      await settle();
+      expect(api.saveNote).not.toHaveBeenCalled();
+
+      // After a real edit is saved, the note is clean again: a second
+      // click writes nothing more.
+      session.editor?.insertText("x");
+      flushSync();
+      root(stage)?.querySelector<HTMLButtonElement>("button.save")?.click();
+      await settle();
+      expect(api.saveNote).toHaveBeenCalledTimes(1);
+      expect(root(stage)?.dataset.save).toBe("saved");
+      root(stage)?.querySelector<HTMLButtonElement>("button.save")?.click();
+      await settle();
+      expect(api.saveNote).toHaveBeenCalledTimes(1);
+      stage.unmount();
+    });
 
     it("counts the caret on editor text, so a CRLF note shows one line per break", async () => {
       const crlf: [string, string] = ["= A\r\nbb\r\n", "= B\r\n"];

@@ -37,7 +37,7 @@
     type="button"
     class="save"
     title={copy.saveNow}
-    onclick={() => void session.saveActive()}
+    onclick={() => void session.saveFromStatus()}
   >
     <span class="save-dot" aria-hidden="true"></span>
     <span role="status">{saveWord}</span>

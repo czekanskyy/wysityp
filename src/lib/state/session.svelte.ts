@@ -1523,6 +1523,25 @@ export class Session {
     return this.run(() => this.saveActiveNow(true));
   }
 
+  /**
+   * The status bar's save state, clicked (AC-29). A note that has not
+   * changed is never written (AGENTS.md), so a click on Zapisano leaves it
+   * alone. Unsaved, failed, and conflict states save as Ctrl+S does, and a
+   * draft still goes to Save As.
+   */
+  saveFromStatus(): Promise<void> {
+    const tab = this.active;
+    if (
+      tab &&
+      tab.kind !== "draft" &&
+      tabIsSettled(tab) &&
+      this.liveText(tab) === tab.text
+    ) {
+      return Promise.resolve();
+    }
+    return this.saveActive();
+  }
+
   setView(next: NoteView): void {
     if (next === this.viewMode) return;
     this.viewMode = next;

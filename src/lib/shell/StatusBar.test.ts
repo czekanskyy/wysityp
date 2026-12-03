@@ -62,7 +62,7 @@ function fake(over: Record<string, unknown> = {}) {
       errors: (count: number) => `${count} błędów`,
       warnings: (count: number) => `${count} ostrzeżeń`,
     },
-    saveActive: vi.fn(async () => {}),
+    saveFromStatus: vi.fn(async () => {}),
     copyPath: vi.fn(async () => {}),
     ...over,
   });
@@ -109,7 +109,7 @@ describe("save state", () => {
     expect(save.title).toBe("Zapisz teraz");
     expect(save.type).toBe("button");
     save.click();
-    expect(session.saveActive).toHaveBeenCalledTimes(1);
+    expect(session.saveFromStatus).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the save dot out of the accessibility tree", () => {
