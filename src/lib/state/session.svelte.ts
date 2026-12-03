@@ -600,9 +600,9 @@ export class Session {
     ];
   }
 
-  get workspaceMark(): string {
-    const source = this.rootName || this.labels.appName;
-    return Array.from(source)[0] ?? "";
+  /** The brand mark: the first letter of the app name, whatever folder is open (AC-5). */
+  get brandMark(): string {
+    return Array.from(this.labels.appName)[0] ?? "";
   }
 
   /** What the status bar shows for save: a conflict or failed save wins (AC-29). */

@@ -125,7 +125,7 @@
     <Sidebar
       navLabel={session.labels.appName}
       brandName={session.labels.appName}
-      mark={session.workspaceMark}
+      mark={session.brandMark}
       startLabel={session.sidebarCopy.start}
       startPressed={session.startVisible}
       onStart={() => session.toggleStart()}

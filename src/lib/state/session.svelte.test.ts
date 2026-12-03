@@ -1942,6 +1942,19 @@ describe("the start page and the welcome page (spec 0011 M8)", () => {
     expect(session.rootName).toBe("");
   });
 
+  // covers: AC-5
+  it("keeps the brand mark on W whether or not a folder is open", async () => {
+    api.restoreSession.mockResolvedValue({ files: [], active: "" });
+    api.openWorkspace.mockResolvedValue({ root_name: "notes", notes: [] });
+    api.listTree.mockResolvedValue([]);
+    const session = await start(settings());
+    expect(session.brandMark).toBe("W");
+    await session.openFolder();
+    await settle();
+    expect(session.rootName).toBe("notes");
+    expect(session.brandMark).toBe("W");
+  });
+
   // covers: AC-36
   it("builds the welcome footer from the live shortcuts", async () => {
     const session = await start(settings());
