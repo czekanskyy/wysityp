@@ -87,6 +87,23 @@
     if (at) open = true;
   });
 
+  /**
+   * A row menu sits under the sidebar body, which fades with a mask, and a
+   * fixed box under a mask is cut at that box's edge (spec 0011, AC-13,
+   * AC-33). The top layer is outside every ancestor's mask, clip and
+   * transform, so the menu is always drawn whole.
+   */
+  function showInTopLayer(element: HTMLElement) {
+    // A DOM without the Popover API (a test DOM) keeps the plain fixed box.
+    // The attribute is set only where showPopover exists, because a popover
+    // that is not open is display: none.
+    if (typeof element.showPopover !== "function") return;
+    if (!element.hasAttribute("popover")) {
+      element.setAttribute("popover", "manual");
+    }
+    if (!element.matches(":popover-open")) element.showPopover();
+  }
+
   function place() {
     if (!menuEl || (!triggerEl && !at)) return;
     const box = at
@@ -158,6 +175,7 @@
 
   $effect(() => {
     if (!open || !menuEl || (!triggerEl && !at)) return;
+    showInTopLayer(menuEl);
     place();
     // placed flips visibility on the next flush. A hidden item cannot take focus.
     let alive = true;

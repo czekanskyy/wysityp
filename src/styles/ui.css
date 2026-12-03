@@ -261,11 +261,16 @@ button.seg-option[aria-checked="true"] {
   min-width: 0;
 }
 
+/* The menu is a manual popover (top layer). The UA popover rules centre it
+   with inset 0 and set its own colours, so reset those. */
 .menu {
   position: fixed;
+  inset: auto;
   z-index: var(--z-menu);
   display: grid;
   width: auto;
+  height: auto;
+  color: var(--color-text);
   min-width: min(13rem, calc(100vw - var(--space-4)));
   max-width: calc(100vw - var(--space-4));
   max-height: calc(100vh - 24px);

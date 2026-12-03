@@ -14,6 +14,10 @@ const base = readFileSync(
   new URL("../../styles/base.css", import.meta.url),
   "utf8",
 );
+const ui = readFileSync(
+  new URL("../../styles/ui.css", import.meta.url),
+  "utf8",
+);
 const exportTokens = readFileSync(
   new URL("../../../design/claude-design/papier/tokens.css", import.meta.url),
   "utf8",
@@ -134,6 +138,19 @@ describe("papier tokens", () => {
     expect(base).toContain("prefers-color-scheme: dark");
     expect(base).toContain("prefers-contrast: more");
     expect(base).toContain("--color-bg: #1a1b1e");
+  });
+});
+
+describe("menu box", () => {
+  // A menu is a manual popover (top layer). The UA popover rules centre it
+  // with inset 0 and give it their own colours, so the rule must reset them.
+  it("resets the popover defaults that would stretch and recolour the box", () => {
+    const rule = /^\.menu \{([^}]*)\}/m.exec(ui)?.[1] ?? "";
+    expect(rule).toContain("position: fixed");
+    expect(rule).toContain("inset: auto");
+    expect(rule).toContain("width: auto");
+    expect(rule).toContain("height: auto");
+    expect(rule).toContain("color: var(--color-text)");
   });
 });
 
