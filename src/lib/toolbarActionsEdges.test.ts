@@ -160,10 +160,55 @@ describe("clear formatting (AC-26)", () => {
     );
   });
 
-  it("removes doubled marks and a mark at the very start", () => {
+  it("removes doubled marks and a pair at the very start", () => {
     expect(clearFormatting("**mocne** __kursywa__")).toBe("mocne kursywa");
-    expect(clearFormatting("*a")).toBe("a");
+    expect(clearFormatting("*a* b")).toBe("a b");
     expect(clearFormatting("`a`")).toBe("a");
+  });
+
+  // Clearing changes marks only, never content: "Typst source is the truth".
+  it("keeps an unpaired mark, whose partner may sit outside the selection", () => {
+    expect(clearFormatting("*a")).toBe("*a");
+    expect(clearFormatting("b_")).toBe("b_");
+    expect(clearFormatting("`a")).toBe("`a");
+  });
+
+  it("keeps * and _ inside words", () => {
+    expect(clearFormatting("snake_case i my_var_2")).toBe(
+      "snake_case i my_var_2",
+    );
+    expect(clearFormatting("2*3 = 6, a 2 * 3 też")).toBe(
+      "2*3 = 6, a 2 * 3 też",
+    );
+    expect(clearFormatting("*pole_x* i _a*b_")).toBe("pole_x i a*b");
+  });
+
+  it("leaves math, raw blocks, and comments as they are", () => {
+    expect(clearFormatting("$a_1 + b_2$ i *x*")).toBe("$a_1 + b_2$ i x");
+    expect(clearFormatting("$ x_(1) * y $")).toBe("$ x_(1) * y $");
+    expect(clearFormatting("```py\nx_1 = *2*\n```")).toBe(
+      "```py\nx_1 = *2*\n```",
+    );
+    expect(clearFormatting("`snake_case` i `*a*`")).toBe("snake_case i *a*");
+    expect(clearFormatting("a // *uwaga*\n/* _b_ */ *c*")).toBe(
+      "a // *uwaga*\n/* _b_ */ c",
+    );
+  });
+
+  it("leaves URLs, link arguments, labels, and references as they are", () => {
+    expect(clearFormatting('#link("https://x.pl/_a_b_")[*tu*]')).toBe(
+      '#link("https://x.pl/_a_b_")[tu]',
+    );
+    expect(clearFormatting("https://x.pl/_a_ i *b*")).toBe(
+      "https://x.pl/_a_ i b",
+    );
+    expect(clearFormatting("= Tytuł <_moja_etykieta_>\n@_moja_etykieta_")).toBe(
+      "= Tytuł <_moja_etykieta_>\n@_moja_etykieta_",
+    );
+    expect(clearFormatting('#set text(font: "_x_")\n*a*')).toBe(
+      '#set text(font: "_x_")\na',
+    );
+    expect(clearFormatting("\\*a\\* i \\_b\\_")).toBe("\\*a\\* i \\_b\\_");
   });
 
   it("removes nested wraps in any order", () => {

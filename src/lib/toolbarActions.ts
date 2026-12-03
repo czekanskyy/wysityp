@@ -331,7 +331,13 @@ export function colorEdit(
   return toggleWrap(source, start, end, before, "]");
 }
 
-/** Text with the AC-26 wraps and the `*`, `_`, backtick marks taken out. */
+/**
+ * Text with the AC-26 wraps and the strong, emphasis, and inline raw marks
+ * taken out. Only marks are removed, never content: a `*` or `_` inside a
+ * word (`snake_case`, `2*3`), an unpaired one, and anything in math, raw
+ * blocks, comments, labels, references, URLs, escapes, and code arguments
+ * (`#link("…")`) stay exactly as they were.
+ */
 export function clearFormatting(text: string): string {
   let out = text;
   for (let round = 0; round < 8; round += 1) {
@@ -339,9 +345,192 @@ export function clearFormatting(text: string): string {
     if (next === out) break;
     out = next;
   }
-  return out
-    .replace(/(^|[^\\])[*_`]+/g, "$1")
-    .replace(/(^|[^\\])[*_`]+/g, "$1");
+  return clearMarks(out);
+}
+
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+const SPACE_CHAR = /\s/u;
+const URL_AT = /https?:\/\/[^\s\])>"]*/y;
+const LABEL_AT = /<[\p{L}\p{N}_:.-]+>/uy;
+const REF_AT = /@[\p{L}\p{N}_:.-]+/uy;
+const IDENT_AT = /[\p{L}_][\p{L}\p{N}_-]*/uy;
+/** Code keywords whose whole line is code, kept as it is. */
+const CODE_LINE = new Set(["let", "set", "show", "import", "include"]);
+
+type Mark = { at: number; run: string; open: boolean; close: boolean };
+
+function stickyMatch(pattern: RegExp, text: string, at: number): string {
+  pattern.lastIndex = at;
+  return pattern.exec(text)?.[0] ?? "";
+}
+
+/** The index after the bracket that closes the one at `open`, strings skipped. */
+function closeAfter(text: string, open: number): number {
+  const left = text[open];
+  const right = left === "(" ? ")" : left === "{" ? "}" : "]";
+  let depth = 0;
+  for (let index = open; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === "\\") {
+      index += 1;
+    } else if (char === '"') {
+      index += 1;
+      while (index < text.length && text[index] !== '"') {
+        if (text[index] === "\\") index += 1;
+        index += 1;
+      }
+    } else if (char === left) {
+      depth += 1;
+    } else if (char === right) {
+      depth -= 1;
+      if (depth === 0) return index + 1;
+    }
+  }
+  return text.length;
+}
+
+/**
+ * Where a span that clear formatting must not touch ends, or -1 when no
+ * such span starts at `at`.
+ */
+function keptSpanEnd(text: string, at: number): number {
+  const char = text[at];
+  const next = text[at + 1];
+  if (char === "\\") return Math.min(at + 2, text.length);
+  const url = stickyMatch(URL_AT, text, at);
+  if (url) return at + url.length;
+  if (char === "/" && next === "/") {
+    const end = text.indexOf("\n", at);
+    return end < 0 ? text.length : end;
+  }
+  if (char === "/" && next === "*") {
+    const end = text.indexOf("*/", at + 2);
+    return end < 0 ? text.length : end + 2;
+  }
+  if (char === "$") {
+    let index = at + 1;
+    while (index < text.length && text[index] !== "$") {
+      index += text[index] === "\\" ? 2 : 1;
+    }
+    return Math.min(index + 1, text.length);
+  }
+  if (char === "`" && next === "`") {
+    let run = 0;
+    while (text[at + run] === "`") run += 1;
+    if (run === 2) return at + 2;
+    const fence = "`".repeat(run);
+    const end = text.indexOf(fence, at + run);
+    return end < 0 ? text.length : end + run;
+  }
+  if (char === "<") {
+    const label = stickyMatch(LABEL_AT, text, at);
+    if (label) return at + label.length;
+  }
+  if (char === "@") {
+    const ref = stickyMatch(REF_AT, text, at);
+    if (ref) return at + ref.length;
+  }
+  if (char === "#") {
+    if (next === "(" || next === "{" || next === "[") {
+      return closeAfter(text, at + 1);
+    }
+    const name = stickyMatch(IDENT_AT, text, at + 1);
+    if (!name) return -1;
+    let end = at + 1 + name.length;
+    if (CODE_LINE.has(name)) {
+      const line = text.indexOf("\n", end);
+      return line < 0 ? text.length : line;
+    }
+    // A call's arguments and a field or method chain are code. A content
+    // block after them is markup again and is cleared like the rest.
+    for (;;) {
+      if (text[end] === "(") {
+        end = closeAfter(text, end);
+      } else if (text[end] === "." && stickyMatch(IDENT_AT, text, end + 1)) {
+        end += 1 + stickyMatch(IDENT_AT, text, end + 1).length;
+      } else {
+        return end;
+      }
+    }
+  }
+  return -1;
+}
+
+/**
+ * Take out paired `*` and `_` marks and inline raw backticks. A mark opens
+ * where no word is before it and text follows, and closes where text is
+ * before it and no word follows, as Typst reads them.
+ */
+function clearMarks(text: string): string {
+  let out = "";
+  const marks: Mark[] = [];
+  let at = 0;
+  while (at < text.length) {
+    const char = text[at] ?? "";
+    const kept = keptSpanEnd(text, at);
+    if (kept > at) {
+      out += text.slice(at, kept);
+      at = kept;
+      continue;
+    }
+    if (char === "`") {
+      const close = text.indexOf("`", at + 1);
+      if (close < 0) {
+        out += char;
+        at += 1;
+      } else {
+        out += text.slice(at + 1, close);
+        at = close + 1;
+      }
+      continue;
+    }
+    if (char === "*" || char === "_") {
+      let end = at;
+      while (text[end] === char) end += 1;
+      const run = text.slice(at, end);
+      const before = text[at - 1];
+      const after = text[end];
+      const wordBefore = before !== undefined && WORD_CHAR.test(before);
+      const wordAfter = after !== undefined && WORD_CHAR.test(after);
+      if (!(wordBefore && wordAfter)) {
+        marks.push({
+          at: out.length,
+          run,
+          open: !wordBefore && after !== undefined && !SPACE_CHAR.test(after),
+          close: !wordAfter && before !== undefined && !SPACE_CHAR.test(before),
+        });
+      }
+      out += run;
+      at = end;
+      continue;
+    }
+    out += char;
+    at += 1;
+  }
+  return dropPairs(out, marks);
+}
+
+function dropPairs(text: string, marks: Mark[]): string {
+  const open = new Map<string, Mark>();
+  const drop: Mark[] = [];
+  for (const mark of marks) {
+    const char = mark.run[0] ?? "";
+    const opened = open.get(char);
+    if (opened && mark.close) {
+      drop.push(opened, mark);
+      open.delete(char);
+    } else if (!opened && mark.open) {
+      open.set(char, mark);
+    }
+  }
+  drop.sort((left, right) => left.at - right.at);
+  let out = "";
+  let last = 0;
+  for (const mark of drop) {
+    out += text.slice(last, mark.at);
+    last = mark.at + mark.run.length;
+  }
+  return out + text.slice(last);
 }
 
 function unwrapCalls(text: string): string {
