@@ -248,7 +248,7 @@ Restyle the shell you already have to the fixed style of the approved design (`d
   - [x] Status bar with the `status_bar` switch (milestone 7: AC-29, AC-30, the status bar part of AC-37)
   - [x] Start page and welcome page (milestone 8: AC-5, AC-34 to AC-36, AC-38, AC-39, AC-41)
 - [ ] Verify it: `/check verify fixed style shell`
-- [ ] Test it: `/test fixed style shell`
+- [x] Test it: `/test fixed style shell`
 
 ## Release 2: Faster typing
 

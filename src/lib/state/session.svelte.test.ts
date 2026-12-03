@@ -58,6 +58,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 
 import App from "../../App.svelte";
 import { closeTopLayer, openLayerCount } from "../layers";
+import { isAbsoluteKey } from "../tabs";
 import NoteStage from "../shell/NoteStage.svelte";
 import { installBrowserGaps, render } from "../ui/testSupport.svelte";
 import { Session } from "./session.svelte";
@@ -1890,5 +1891,471 @@ describe("the start page and the welcome page (spec 0011 M8)", () => {
     expect(parts.some((part) => "text" in part && part.text.length > 0)).toBe(
       true,
     );
+  });
+});
+
+describe("data safety around closing, reopening, and leaving (spec 0011)", () => {
+  const ROOT = "C:\\Notes\\";
+  const REOPEN = { key: "W", code: "KeyW", ctrlKey: true, shiftKey: true };
+  const note = (path: string, text: string, draft = false) => ({
+    path,
+    text,
+    fingerprint: { size: text.length, modified: 1 },
+    draft,
+    template: false,
+  });
+  const noteNode = (path: string) => ({
+    name: path,
+    path,
+    kind: "note" as const,
+    children: [],
+  });
+
+  /**
+   * The folder C:\Notes with a.typ and b.typ open as its tabs (keys a.typ and
+   * b.typ), the real stage mounted. Release and adopt behave as Rust does:
+   * a key of the folder turns absolute on release and relative on adopt.
+   */
+  async function inFolder(
+    saved: Settings = settings({ autosave: false }),
+    texts: [string, string] = ["= A\n", "= B\n"],
+  ) {
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+    api.restoreSession.mockResolvedValue({
+      files: [note(`${ROOT}a.typ`, texts[0]), note(`${ROOT}b.typ`, texts[1])],
+      active: `${ROOT}a.typ`,
+    });
+    api.saveNote.mockResolvedValue(null);
+    api.noteChangedOnDisk.mockResolvedValue(false);
+    api.renderNote.mockRejectedValue(new Error("no render in tests"));
+    api.releaseWorkspacePaths.mockImplementation(async (keys: string[]) =>
+      keys.map((key) => (key.includes(":") ? key : `${ROOT}${key}`)),
+    );
+    api.adoptOpenPaths.mockImplementation(async (keys: string[]) =>
+      keys.map((key) => (key.startsWith(ROOT) ? key.slice(ROOT.length) : key)),
+    );
+    api.openWorkspace.mockResolvedValue({ root_name: "Notes", notes: [] });
+    api.listTree.mockResolvedValue(["a.typ", "b.typ", "c.typ"].map(noteNode));
+    api.closeWorkspace.mockResolvedValue(undefined);
+    api.openNote.mockImplementation(async (path: string) =>
+      note(path, `= ${path}\n`),
+    );
+    const session = await start(saved);
+    const stage = render(NoteStage, { session });
+    await settle();
+    await session.openFolder();
+    await settle();
+    return { session, stage };
+  }
+
+  function writes(): [string, string, boolean][] {
+    return api.saveNote.mock.calls.map(([path, text, force]) => [
+      String(path),
+      String(text),
+      Boolean(force),
+    ]);
+  }
+
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const gone = "external-change: the file changed on disk";
+
+  describe("reopening a closed tab (AC-18)", () => {
+    it("loads the saved text from disk and never writes on the way back", async () => {
+      const { session, stage } = await inFolder();
+      expect(session.tabs.map((tab) => tab.key)).toEqual(["a.typ", "b.typ"]);
+      session.editor?.insertText("typed ");
+      flushSync();
+      const typed = session.editor?.getText() ?? "";
+      await session.closeTab(session.activeId);
+      await settle();
+      expect(writes()).toEqual([["a.typ", typed, false]]);
+
+      api.openNote.mockImplementation(async (path: string) =>
+        note(path, typed),
+      );
+      session.onWindowKey(chord(REOPEN));
+      await settle();
+      expect(api.openNote).toHaveBeenLastCalledWith("a.typ");
+      expect(session.active?.key).toBe("a.typ");
+      expect(session.active?.preview).toBe(false);
+      expect(session.active?.dirty).toBe(false);
+      expect(session.editor?.getText()).toBe(typed);
+      expect(api.saveNote).toHaveBeenCalledTimes(1);
+      stage.unmount();
+    });
+
+    it("drops a path that no longer opens with an error toast and keeps the rest", async () => {
+      const { session, stage } = await inFolder();
+      await session.closeTab(session.activeId);
+      await settle();
+      await session.closeTab(session.activeId);
+      await settle();
+      expect(session.closedTabs).toEqual(["a.typ", "b.typ"]);
+
+      api.openNote.mockRejectedValueOnce(new Error("not-found: b.typ"));
+      session.onWindowKey(chord(REOPEN));
+      await settle();
+      const toast = session.toasts.at(-1);
+      expect(toast?.type).toBe("err");
+      expect(toast?.text.startsWith("Otwarcie się nie powiódł")).toBe(true);
+      expect(session.tabs).toEqual([]);
+      expect(session.closedTabs).toEqual(["a.typ"]);
+
+      session.onWindowKey(chord(REOPEN));
+      await settle();
+      expect(session.tabs.map((tab) => tab.key)).toEqual(["a.typ"]);
+      expect(session.closedTabs).toEqual([]);
+      stage.unmount();
+    });
+
+    it("does not stack a draft, and a draft with text is kept by its close", async () => {
+      const path = "C:\\Data\\drafts\\d.typ";
+      const range = Range.prototype as Partial<Range>;
+      range.getClientRects ??= () => [] as unknown as DOMRectList;
+      range.getBoundingClientRect ??= () => new DOMRect();
+      api.restoreSession.mockResolvedValue({
+        files: [note(path, "= Wykład 3\nTreść", true)],
+        active: path,
+      });
+      api.saveNote.mockResolvedValue(null);
+      api.noteChangedOnDisk.mockResolvedValue(false);
+      api.renderNote.mockRejectedValue(new Error("no render in tests"));
+      const session = await start(settings());
+      const stage = render(NoteStage, { session });
+      await settle();
+      expect(session.active?.kind).toBe("draft");
+      await session.closeTab(session.activeId);
+      await settle();
+      expect(session.tabs).toEqual([]);
+      expect(session.closedTabs).toEqual([]);
+      expect(api.saveNote).not.toHaveBeenCalled();
+      session.onWindowKey(chord(REOPEN));
+      await settle();
+      expect(session.tabs).toEqual([]);
+      stage.unmount();
+    });
+
+    it("focuses a note that is open again instead of opening a second tab", async () => {
+      const { session, stage } = await inFolder();
+      await session.closeTab(session.activeId);
+      await settle();
+      await session.openNote("a.typ");
+      await settle();
+      expect(session.tabs.map((tab) => tab.key)).toEqual(["b.typ", "a.typ"]);
+      await session.focusTab(session.tabs[0]!.id);
+      await settle();
+
+      session.onWindowKey(chord(REOPEN));
+      await settle();
+      expect(session.tabs.map((tab) => tab.key)).toEqual(["b.typ", "a.typ"]);
+      expect(session.active?.key).toBe("a.typ");
+      expect(session.closedTabs).toEqual([]);
+      stage.unmount();
+    });
+
+    // A relative key means nothing once the folder is closed: Rust refuses it
+    // (spec 0011 AC-40), so the reopen can only fail with an error toast.
+    it.fails(
+      "does not offer a folder note for reopening after Zamknij folder",
+      async () => {
+        const { session, stage } = await inFolder();
+        await session.closeTab(session.activeId);
+        await settle();
+        expect(session.closedTabs).toEqual(["a.typ"]);
+        await session.closeFolder();
+        await settle();
+        expect(session.rootName).toBe("");
+        api.openNote.mockClear();
+
+        session.onWindowKey(chord(REOPEN));
+        await settle();
+        const asked = api.openNote.mock.calls.map(([path]) => String(path));
+        expect(asked.filter((path) => !isAbsoluteKey(path))).toEqual([]);
+        stage.unmount();
+      },
+    );
+
+    // The stack holds names relative to the folder that was open. Another
+    // folder would answer to the same name with a different file.
+    it.fails(
+      "forgets the closed tabs of the old folder when another folder opens",
+      async () => {
+        const { session, stage } = await inFolder();
+        await session.closeTab(session.activeId);
+        await settle();
+        expect(session.closedTabs).toEqual(["a.typ"]);
+
+        api.openWorkspace.mockResolvedValue({ root_name: "Other", notes: [] });
+        await session.openFolder();
+        await settle();
+        expect(session.rootName).toBe("Other");
+        expect(session.closedTabs).toEqual([]);
+        stage.unmount();
+      },
+    );
+  });
+
+  describe("Zamknij folder and the leave rules (AC-40)", () => {
+    it("is a no-op with no folder open", async () => {
+      const session = await start(settings());
+      await session.closeFolder();
+      await settle();
+      expect(api.closeWorkspace).not.toHaveBeenCalled();
+      expect(api.releaseWorkspacePaths).not.toHaveBeenCalled();
+    });
+
+    it("stops on a conflict in the active note and writes nothing", async () => {
+      const { session, stage } = await inFolder();
+      session.editor?.insertText("mine ");
+      flushSync();
+      api.saveNote.mockRejectedValue(new Error(gone));
+      await session.saveActive();
+      await settle();
+      expect(session.active?.conflict).toBe(true);
+      const before = api.saveNote.mock.calls.length;
+      const releases = api.releaseWorkspacePaths.mock.calls.length;
+
+      await session.closeFolder();
+      await settle();
+      expect(session.rootName).toBe("Notes");
+      expect(api.closeWorkspace).not.toHaveBeenCalled();
+      expect(api.releaseWorkspacePaths).toHaveBeenCalledTimes(releases);
+      expect(api.saveNote.mock.calls.length).toBe(before);
+      expect(session.tabs.map((tab) => tab.key)).toEqual(["a.typ", "b.typ"]);
+      stage.unmount();
+    });
+
+    it("stops on a conflict in another note and brings that note forward", async () => {
+      const { session, stage } = await inFolder();
+      const b = session.tabs.find((tab) => tab.key === "b.typ")!;
+      await session.focusTab(b.id);
+      await settle();
+      session.editor?.insertText("mine ");
+      flushSync();
+      api.saveNote.mockRejectedValue(new Error(gone));
+      await session.saveActive();
+      await settle();
+      expect(session.tabs.find((tab) => tab.id === b.id)?.conflict).toBe(true);
+      const a = session.tabs.find((tab) => tab.key === "a.typ")!;
+      await session.focusTab(a.id);
+      await settle();
+      expect(session.activeId).toBe(a.id);
+
+      await session.closeFolder();
+      await settle();
+      expect(session.rootName).toBe("Notes");
+      expect(api.closeWorkspace).not.toHaveBeenCalled();
+      expect(session.activeId).toBe(b.id);
+      expect(session.tabs.find((tab) => tab.id === b.id)?.conflict).toBe(true);
+      stage.unmount();
+    });
+
+    it("stops on a failed save, and goes through once the save works", async () => {
+      const { session, stage } = await inFolder();
+      session.editor?.insertText("keep me ");
+      flushSync();
+      const typed = session.editor?.getText() ?? "";
+      api.saveNote.mockRejectedValue(new Error("disk full"));
+
+      await session.closeFolder();
+      await settle();
+      expect(session.rootName).toBe("Notes");
+      expect(api.closeWorkspace).not.toHaveBeenCalled();
+      expect(session.active?.saveFailed).toBe(true);
+      expect(session.active?.text).toBe(typed);
+
+      api.saveNote.mockResolvedValue(null);
+      await session.closeFolder();
+      await settle();
+      expect(session.rootName).toBe("");
+      expect(api.closeWorkspace).toHaveBeenCalledTimes(1);
+      const last = writes().at(-1);
+      expect(last).toEqual(["a.typ", typed, false]);
+      expect(session.tabs.map((tab) => [tab.key, tab.dirty])).toEqual([
+        [`${ROOT}a.typ`, false],
+        [`${ROOT}b.typ`, false],
+      ]);
+      stage.unmount();
+    });
+
+    it("writes an edit of a background tab once, when you leave it, and not again", async () => {
+      const { session, stage } = await inFolder();
+      const b = session.tabs.find((tab) => tab.key === "b.typ")!;
+      await session.focusTab(b.id);
+      await settle();
+      session.editor?.insertText("later ");
+      flushSync();
+      const typed = session.editor?.getText() ?? "";
+      const a = session.tabs.find((tab) => tab.key === "a.typ")!;
+      await session.focusTab(a.id);
+      await settle();
+      // Leaving b saved it. Zamknij folder must not write it a second time.
+      expect(writes()).toEqual([["b.typ", typed, false]]);
+
+      await session.closeFolder();
+      await settle();
+      expect(writes()).toEqual([["b.typ", typed, false]]);
+      expect(session.rootName).toBe("");
+      expect(session.tabs.map((tab) => tab.dirty)).toEqual([false, false]);
+      stage.unmount();
+    });
+
+    it("keeps the folder shown when Rust refuses to close it", async () => {
+      const { session, stage } = await inFolder();
+      api.closeWorkspace.mockRejectedValue(new Error("lock poisoned"));
+      await session.closeFolder();
+      await settle();
+      expect(session.rootName).toBe("Notes");
+      expect(session.toasts.at(-1)?.type).toBe("err");
+      expect(session.tabs).toHaveLength(2);
+      stage.unmount();
+    });
+
+    it("writes to the absolute key after the folder is closed", async () => {
+      const { session, stage } = await inFolder();
+      await session.closeFolder();
+      await settle();
+      expect(session.active?.key).toBe(`${ROOT}a.typ`);
+      session.editor?.insertText("after ");
+      flushSync();
+      const typed = session.editor?.getText() ?? "";
+      api.saveNote.mockClear();
+      await session.saveActive();
+      await settle();
+      expect(writes()).toEqual([[`${ROOT}a.typ`, typed, false]]);
+      stage.unmount();
+    });
+
+    it.each([true, false])(
+      "never writes a CRLF note that did not change through close folder, tab close, and reopen (autosave %s)",
+      async (autosave) => {
+        const crlf: [string, string] = [
+          "= A\r\nline\r\nlast\r\n",
+          "= B\r\nother\r\n",
+        ];
+        const { session, stage } = await inFolder(settings({ autosave }), crlf);
+        await session.closeFolder();
+        await settle();
+        await session.closeTab(session.activeId);
+        await settle();
+        await session.closeTab(session.activeId);
+        await settle();
+        expect(session.tabs).toEqual([]);
+        expect(api.saveNote).not.toHaveBeenCalled();
+        stage.unmount();
+      },
+    );
+
+    it("keeps the second line break of a CRLF note when the first edit is saved", async () => {
+      const crlf: [string, string] = ["= A\r\nline\r\n", "= B\r\n"];
+      const { session, stage } = await inFolder(settings(), crlf);
+      expect(session.editor?.getText()).toBe("= A\nline\n");
+      session.editor?.insertText("x");
+      flushSync();
+      await session.saveActive();
+      await settle();
+      const [, text] = writes().at(-1)!;
+      // The page hands Rust the editor text; Rust puts the CRLF back.
+      expect(text.includes("\r")).toBe(false);
+      expect(text).toContain("x");
+      stage.unmount();
+    });
+  });
+
+  describe("the status bar save state (AC-29)", () => {
+    const root = (stage: { host: HTMLElement }) =>
+      stage.host.querySelector<HTMLElement>(".status");
+
+    it("retries from the failed state with a click", async () => {
+      const { session, stage } = await inFolder();
+      api.saveNote.mockRejectedValue(new Error("disk full"));
+      session.editor?.insertText("x");
+      flushSync();
+      await session.saveActive();
+      await settle();
+      expect(root(stage)?.dataset.save).toBe("failed");
+
+      api.saveNote.mockResolvedValue(null);
+      root(stage)?.querySelector<HTMLButtonElement>("button.save")?.click();
+      await settle();
+      expect(root(stage)?.dataset.save).toBe("saved");
+      stage.unmount();
+    });
+
+    it("never overwrites the disk from the conflict state", async () => {
+      const { session, stage } = await inFolder();
+      api.saveNote.mockRejectedValue(new Error(gone));
+      session.editor?.insertText("x");
+      flushSync();
+      await session.saveActive();
+      await settle();
+      expect(root(stage)?.dataset.save).toBe("conflict");
+      expect(root(stage)?.querySelector(".save")?.textContent).toContain(
+        "Konflikt z dyskiem",
+      );
+      root(stage)?.querySelector<HTMLButtonElement>("button.save")?.click();
+      await settle();
+      expect(root(stage)?.dataset.save).toBe("conflict");
+      expect(writes().length).toBeGreaterThan(0);
+      expect(writes().every(([, , force]) => force === false)).toBe(true);
+      stage.unmount();
+    });
+
+    // A note that has not changed is never written (AGENTS.md, invariants).
+    it.fails(
+      "does not write a note that did not change when Zapisano is clicked",
+      async () => {
+        const { stage } = await inFolder();
+        expect(root(stage)?.dataset.save).toBe("saved");
+        root(stage)?.querySelector<HTMLButtonElement>("button.save")?.click();
+        await settle();
+        expect(api.saveNote).not.toHaveBeenCalled();
+        stage.unmount();
+      },
+    );
+
+    it("counts the caret on editor text, so a CRLF note shows one line per break", async () => {
+      const crlf: [string, string] = ["= A\r\nbb\r\n", "= B\r\n"];
+      const { session, stage } = await inFolder(settings(), crlf);
+      const caret = () =>
+        [...(root(stage)?.querySelectorAll(".si") ?? [])]
+          .map((el) => el.textContent?.trim())
+          .find((text) => text?.startsWith("Wr "));
+      session.editor?.setSelection(3);
+      flushSync();
+      await wait(400);
+      flushSync();
+      expect(caret()).toBe("Wr 1, kol 4");
+      session.editor?.setSelection(7);
+      flushSync();
+      await wait(400);
+      flushSync();
+      expect(caret()).toBe("Wr 3, kol 1");
+      stage.unmount();
+    });
+
+    it("picks the Polish form at every boundary of the word count", async () => {
+      const pl = await start(settings());
+      const shown = [1, 2, 4, 5, 21, 22, 24, 25, 101, 102, 112, 114, 122].map(
+        (n) => pl.statusCopy.words(n),
+      );
+      expect(shown).toEqual([
+        "1 słowo",
+        "2 słowa",
+        "4 słowa",
+        "5 słów",
+        "21 słów",
+        "22 słowa",
+        "24 słowa",
+        "25 słów",
+        "101 słów",
+        "102 słowa",
+        "112 słów",
+        "114 słów",
+        "122 słowa",
+      ]);
+    });
   });
 });
