@@ -10,6 +10,15 @@ export function greetingIndex(date: Date): number {
   return ((days % 7) + 7) % 7;
 }
 
+/**
+ * Which greeting the start page opens with. "Dzień dobry" runs from 5:00 to
+ * 17:59, "Dobry wieczór" from 18:00 to 4:59 (spec 0011, AC-35).
+ */
+export function greetingPart(date: Date): "day" | "evening" {
+  const hour = date.getHours();
+  return hour >= 5 && hour < 18 ? "day" : "evening";
+}
+
 export function formatNoteDate(date: Date, locale: AppLocale): string {
   return new Intl.DateTimeFormat(locale, {
     weekday: "long",

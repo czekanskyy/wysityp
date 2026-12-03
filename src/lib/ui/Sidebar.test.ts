@@ -99,6 +99,9 @@ function show(
     navLabel: "WYSITyp",
     brandName: "WYSITyp",
     mark: "W",
+    startLabel: "Start page",
+    startPressed: false,
+    onStart: vi.fn(),
     newLabel: "New note",
     onNew: vi.fn(),
     searchLabel: "Search notes",
@@ -136,6 +139,26 @@ function show(
 }
 
 describe("Sidebar", () => {
+  it("has a start page button before the new note button (AC-5)", async () => {
+    const props = show();
+    const buttons = [
+      ...document.querySelectorAll<HTMLButtonElement>(".sb-head .brand button"),
+    ];
+    const start = buttons.find(
+      (b) => b.getAttribute("aria-label") === "Start page",
+    );
+    expect(start).toBeDefined();
+    expect(buttons.indexOf(start!)).toBeLessThan(
+      buttons.findIndex((b) => b.getAttribute("aria-label") === "New note"),
+    );
+    expect(start!.getAttribute("aria-pressed")).toBe("false");
+    start!.click();
+    expect(props.onStart).toHaveBeenCalledTimes(1);
+    props.startPressed = true;
+    await settle();
+    expect(start!.getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("draws the brand, the new note button, and the search box", () => {
     show();
     const brand = document.querySelector(".sb-head .brand");

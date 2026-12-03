@@ -25,6 +25,10 @@
     navLabel: string;
     brandName: string;
     mark: string;
+    /** The start page button of the head (AC-5). Pressed while the page shows. */
+    startLabel: string;
+    startPressed?: boolean;
+    onStart: () => void;
     newLabel: string;
     newShortcut?: readonly string[];
     onNew: () => void;
@@ -65,6 +69,9 @@
     navLabel,
     brandName,
     mark,
+    startLabel,
+    startPressed = false,
+    onStart,
     newLabel,
     newShortcut,
     onNew,
@@ -412,6 +419,13 @@
     <div class="brand">
       <span class="mark" aria-hidden="true">{mark}</span>
       <span class="name">{brandName}</span>
+      <IconButton
+        label={startLabel}
+        icon="home"
+        size="sm"
+        pressed={startPressed}
+        onclick={onStart}
+      />
       <IconButton
         label={newLabel}
         shortcut={newShortcut}

@@ -360,6 +360,14 @@ export const icons = {
     path("M12 11v5"),
     path("m9.5 13.5 2.5-2.5 2.5 2.5"),
   ],
+  // Strona startowa
+  home: [
+    path(
+      "M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z",
+    ),
+  ],
+  // Wróć do kart
+  arrowLeft: [path("M19 12H5"), path("m11 6-6 6 6 6")],
 } as const satisfies Record<string, readonly IconPart[]>;
 
 export type IconId = keyof typeof icons;

@@ -30,6 +30,7 @@ export type LabelKey =
   | "next_tab"
   | "previous_tab"
   | "toggle_sidebar"
+  | "sb_start"
   | "view_page"
   | "view_source_mode"
   | "view_split_mode"
@@ -220,6 +221,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     group: "view",
     icon: "panel",
     key: "Ctrl+Alt+B",
+  },
+  {
+    // The start page has no chord. The sidebar button and the palette run it.
+    id: "show-start",
+    labelKey: "sb_start",
+    group: "view",
+    icon: "home",
+    keyless: true,
   },
   {
     id: "view-page",

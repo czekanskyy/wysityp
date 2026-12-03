@@ -490,5 +490,19 @@
   "st_typst": "Typst {version}",
   "st_errors": "Errors: {count}",
   "st_warnings": "Warnings: {count}",
-  "st_clean": "No errors"
+  "st_clean": "No errors",
+  "sb_start": "Start page",
+  "menu_open": "Open",
+  "home_greeting_day": "Good morning. What are we noting today?",
+  "home_greeting_evening": "Good evening. What are we noting today?",
+  "home_open_other": "Open another folder",
+  "home_templates": "Start from a template",
+  "home_recent": "Recently opened",
+  "home_recent_empty": "Notes you open will show here.",
+  "home_card_more": "More",
+  "home_back": "Back to tabs",
+  "home_back_title": "Back to the last tab (Esc)",
+  "welcome_line": "You write on a page that renders as you type. Notes stay plain Typst files.",
+  "welcome_open_note": "Open note…",
+  "welcome_keys": "{palette} command palette · {sheet} shortcuts · {settings} settings"
 }

@@ -81,7 +81,8 @@ import {
   type SavePhase,
   type SaveTicket,
 } from "../noteSafety";
-import { welcomeRecents } from "../recents";
+import { START_RECENT_LIMIT, welcomeRecents } from "../recents";
+import { keysLine, type KeysPart } from "../startPage";
 import { saveShown, wordForm, type SaveShown } from "../statusbar";
 import {
   childrenOf,
@@ -127,7 +128,7 @@ import {
   type TabKind,
   type TabModel,
 } from "../tabs";
-import { formatTodayText } from "../greeting";
+import { formatNoteDate, formatTodayText, greetingPart } from "../greeting";
 import {
   canInsertImage,
   colorEdit,
@@ -161,6 +162,17 @@ export type NewChoice = {
   label: string;
   stem: string;
   secondary: string;
+};
+
+/** A recent note of the open folder, as a start page card (AC-35). */
+export type StartRecent = { path: string; name: string; where: string };
+
+/** A template as a start page card. */
+export type StartTemplate = {
+  choice: NewChoice;
+  title: string;
+  meta: string;
+  description: string;
 };
 
 type PageCache = {
@@ -248,6 +260,14 @@ export class Session {
   recentNotes = $state<string[]>([]);
   recentPending = $state(false);
   recentError = $state("");
+  /** Recent notes of the open folder, newest first (spec 0011, AC-35). */
+  folderRecents = $state.raw<string[]>([]);
+  /**
+   * The start page covers the open tabs (AC-34). It is a view, never a tab:
+   * the tabs and the active tab stay as they were. Any tab that takes focus
+   * clears it.
+   */
+  startShown = $state(false);
   templatePending = $state(false);
   exporting = $state(false);
   viewMode = $state<NoteView>("split");
@@ -651,6 +671,173 @@ export class Session {
     return welcomeRecents(this.recentNotes);
   }
 
+  /**
+   * The start page (folder open) or the welcome page (no folder) fills `main`
+   * instead of the note stage: no tab is active, or the student asked for it
+   * over the open tabs (AC-34, AC-36).
+   */
+  get startVisible(): boolean {
+    return !this.active || this.startShown;
+  }
+
+  /** Up to eight recent notes of this folder, for the start page cards. */
+  get startRecents(): StartRecent[] {
+    return this.folderRecents.slice(0, START_RECENT_LIMIT).map((path) => ({
+      path,
+      name: fileName(path),
+      where: copyPathFor(path, this.rootName, this.recentNotes),
+    }));
+  }
+
+  /** The shipped templates, then the student's own, as start page cards. */
+  get startTemplates(): StartTemplate[] {
+    const labels = this.labels;
+    return this.choices
+      .filter((choice) => choice.kind !== "blank")
+      .map((choice) => ({
+        choice,
+        title: choice.label,
+        meta:
+          choice.kind === "shipped"
+            ? labels.templateGroupShipped
+            : labels.templateGroupYours,
+        description:
+          choice.kind === "shipped" ? this.shippedBody(choice.stem) : "",
+      }));
+  }
+
+  /** The words of the start page. The greeting follows the hour of the day. */
+  get startCopy() {
+    void this.locale;
+    // A plain read of the clock for this render, never kept as state.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const now = new Date();
+    return {
+      eyebrow: `${formatNoteDate(now, this.locale)} · ${this.rootName}`,
+      greeting:
+        greetingPart(now) === "day"
+          ? m.home_greeting_day()
+          : m.home_greeting_evening(),
+      newNote: m.new_note(),
+      openOther: m.home_open_other(),
+      openFile: m.menu_open_file(),
+      templates: m.home_templates(),
+      recent: m.home_recent(),
+      recentEmpty: m.home_recent_empty(),
+      more: m.home_card_more(),
+      back: m.home_back(),
+      backTitle: m.home_back_title(),
+      loading: m.recent_loading(),
+    };
+  }
+
+  /** The words of the welcome page. */
+  get welcomeCopy() {
+    void this.locale;
+    return {
+      appName: m.app_name(),
+      line: m.welcome_line(),
+      newNote: m.new_note(),
+      openNote: m.welcome_open_note(),
+      openFolder: m.sb_open_folder(),
+      recent: m.welcome_recent(),
+      empty: m.recent_empty(),
+      loading: m.recent_loading(),
+      back: m.home_back(),
+      backTitle: m.home_back_title(),
+    };
+  }
+
+  /** The footer line of the welcome page, with its shortcuts as key parts. */
+  get welcomeKeys(): KeysPart[] {
+    void this.locale;
+    const template = m.welcome_keys({
+      palette: "<0>",
+      sheet: "<1>",
+      settings: "<2>",
+    });
+    return keysLine(template, [
+      this.shortcutFor("show-palette"),
+      this.shortcutFor("show-shortcuts"),
+      this.shortcutFor("settings"),
+    ]);
+  }
+
+  private shippedBody(stem: string): string {
+    switch (stem) {
+      case "lecture":
+        return m.template_lecture_body();
+      case "problem-set":
+        return m.template_problem_set_body();
+      case "lab":
+        return m.template_lab_body();
+      default:
+        return "";
+    }
+  }
+
+  /** The start page button and `show-start`: show the page, or go back (AC-34). */
+  toggleStart(): void {
+    if (!this.active) return;
+    if (this.startShown) this.backToTabs();
+    else this.showStart();
+  }
+
+  /** Cover the tabs with the start page. The tabs and the active tab stay. */
+  showStart(): void {
+    if (!this.active) return;
+    this.colorMenuOpen = false;
+    this.startShown = true;
+  }
+
+  /** Wróć do kart and Esc: the last active tab shows again, caret and all. */
+  backToTabs(): void {
+    this.startShown = false;
+  }
+
+  /** A start page card menu: Otwórz, Pokaż w drzewie, Kopiuj ścieżkę, Usuń. */
+  startCardMenu(path: string): MenuEntry[] {
+    void this.locale;
+    return [
+      {
+        label: m.menu_open(),
+        icon: "note",
+        onclick: () => void this.openNote(path),
+      },
+      {
+        label: m.menu_reveal(),
+        icon: "reveal",
+        onclick: () => this.revealNote(path),
+      },
+      {
+        label: m.menu_copy_path(),
+        icon: "copy",
+        onclick: () => void this.copyNotePath(path),
+      },
+      { separator: true },
+      {
+        label: this.labels.delete,
+        icon: "delete",
+        danger: true,
+        onclick: () => this.askDelete(path),
+      },
+    ];
+  }
+
+  /** A template card of the start page makes a note from that template. */
+  startFromTemplate(choice: NewChoice): Promise<void> {
+    if (choice.kind === "blank") return Promise.resolve();
+    return this.run(() => this.createFromTemplate(choice.kind, choice.stem));
+  }
+
+  /** The start page rereads the templates and the folder's recent notes. */
+  refreshStart(): Promise<void> {
+    return this.run(async () => {
+      await this.refreshTemplates();
+      await this.refreshFolderRecents();
+    });
+  }
+
   get choices(): NewChoice[] {
     const labels = this.labels;
     const shipped = this.shippedStems.map((stem) => ({
@@ -915,6 +1102,7 @@ export class Session {
       conflict: m.sb_conflict(),
       emptyFolder: m.sb_empty_folder(),
       resize: m.sb_resize(),
+      start: m.sb_start(),
     };
   }
 
@@ -1142,13 +1330,38 @@ export class Session {
   async copyPath(id: number): Promise<void> {
     const tab = this.tabById(id);
     if (!tab || tab.kind === "template") return;
-    const path = copyPathFor(tab.key, this.rootName, this.recentNotes);
+    await this.copyToClipboard(
+      copyPathFor(tab.key, this.rootName, this.recentNotes),
+    );
+  }
+
+  /** Kopiuj ścieżkę on a start page card: the note's full path, on a click. */
+  async copyNotePath(path: string): Promise<void> {
+    await this.copyToClipboard(
+      copyPathFor(path, this.rootName, this.recentNotes),
+    );
+  }
+
+  private async copyToClipboard(path: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(path);
       this.notify("ok", m.st_copied({ path }));
     } catch (error) {
       this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
     }
+  }
+
+  /** Pokaż w drzewie for a note of the folder: the tree opens down to it. */
+  revealNote(path: string): void {
+    if (!this.rootName) return;
+    this.notesExpanded = true;
+    this.openFolders = [
+      ...this.openFolders,
+      ...ancestorFolders(path).filter(
+        (folder) => !this.openFolders.includes(folder),
+      ),
+    ];
+    this.focusRow(path);
   }
 
   /** Pokaż w drzewie: the sidebar opens at the tab's row and focuses it. */
@@ -1620,7 +1833,8 @@ export class Session {
         void this.saveAs();
         return false;
       case "close-tab":
-        if (this.active) void this.closeTab(this.active.id);
+        // The start page hides the active tab; it must not close unseen.
+        if (this.active && !this.startShown) void this.closeTab(this.active.id);
         return false;
       case "reopen-tab":
         void this.reopenTab();
@@ -1633,6 +1847,9 @@ export class Session {
         return false;
       case "toggle-sidebar":
         this.toggleSidebar();
+        return false;
+      case "show-start":
+        this.toggleStart();
         return false;
       case "view-page":
         this.setView("rendered");
@@ -2607,6 +2824,7 @@ export class Session {
 
   private async focusTabNow(id: number): Promise<void> {
     if (id === this.activeId) {
+      this.startShown = false;
       this.snapshotActive();
       this.focusEditor();
       return;
@@ -2616,6 +2834,8 @@ export class Session {
     await this.flushActive(false);
     if (!this.tabById(id) || this.activeId === id) return;
     this.activeId = id;
+    // A tab that takes focus ends the start page (AC-34).
+    this.startShown = false;
     this.restoreEditor(id);
     this.showCached(id);
     this.focusEditor();
@@ -2969,6 +3189,7 @@ export class Session {
         return;
       }
       this.rootName = picked.root_name;
+      this.folderRecents = [];
       this.searchQuery = "";
       this.searchHits = [];
       this.searchTouched = false;
@@ -3141,6 +3362,7 @@ export class Session {
       return;
     }
     this.rootName = "";
+    this.folderRecents = [];
     this.tree = [];
     this.openFolders = [];
     this.selectedFolder = "";
@@ -3452,6 +3674,21 @@ export class Session {
       this.recentError = `${this.labels.recentFailed}: ${messageOf(error)}`;
     } finally {
       this.recentPending = false;
+    }
+    await this.refreshFolderRecents();
+  }
+
+  /** The recent notes of the open folder, for the start page (AC-35). */
+  private async refreshFolderRecents(): Promise<void> {
+    if (!this.rootName) {
+      this.folderRecents = [];
+      return;
+    }
+    try {
+      this.folderRecents = await api.listRecentNotes();
+    } catch (error) {
+      this.folderRecents = [];
+      this.recentError = `${this.labels.recentFailed}: ${messageOf(error)}`;
     }
   }
 

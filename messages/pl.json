@@ -490,5 +490,19 @@
   "st_typst": "Typst {version}",
   "st_errors": "Błędy: {count}",
   "st_warnings": "Ostrzeżenia: {count}",
-  "st_clean": "Bez błędów"
+  "st_clean": "Bez błędów",
+  "sb_start": "Strona startowa",
+  "menu_open": "Otwórz",
+  "home_greeting_day": "Dzień dobry. Co dziś notujemy?",
+  "home_greeting_evening": "Dobry wieczór. Co dziś notujemy?",
+  "home_open_other": "Otwórz inny folder",
+  "home_templates": "Zacznij od szablonu",
+  "home_recent": "Ostatnio otwierane",
+  "home_recent_empty": "Tu pojawią się notatki, które otworzysz.",
+  "home_card_more": "Więcej",
+  "home_back": "Wróć do kart",
+  "home_back_title": "Wróć do ostatniej karty (Esc)",
+  "welcome_line": "Piszesz na stronie, która renderuje się na bieżąco. Notatki zostają zwykłymi plikami Typst.",
+  "welcome_open_note": "Otwórz notatkę…",
+  "welcome_keys": "{palette} paleta poleceń · {sheet} skróty · {settings} ustawienia"
 }

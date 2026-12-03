@@ -99,6 +99,8 @@ const iconIds = [
   "eye",
   "copy",
   "reveal",
+  "home",
+  "arrowLeft",
 ];
 
 describe("papier tokens", () => {

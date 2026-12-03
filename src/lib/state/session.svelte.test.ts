@@ -10,6 +10,8 @@ const hoisted = vi.hoisted(() => ({
   api: {
     listTemplates: vi.fn(),
     listGlobalRecents: vi.fn(),
+    listRecentNotes: vi.fn(),
+    createFromTemplate: vi.fn(),
     restoreSession: vi.fn(),
     restoreDrafts: vi.fn(),
     saveSession: vi.fn(),
@@ -54,8 +56,10 @@ vi.mock("@tauri-apps/api/window", () => ({
   }),
 }));
 
+import App from "../../App.svelte";
+import { closeTopLayer, openLayerCount } from "../layers";
 import NoteStage from "../shell/NoteStage.svelte";
-import { render } from "../ui/testSupport.svelte";
+import { installBrowserGaps, render } from "../ui/testSupport.svelte";
 import { Session } from "./session.svelte";
 
 const api = hoisted.api;
@@ -186,6 +190,7 @@ beforeEach(() => {
     folder_ready: true,
   });
   api.listGlobalRecents.mockResolvedValue([]);
+  api.listRecentNotes.mockResolvedValue([]);
   api.restoreSession.mockResolvedValue({ files: [], active: "" });
   api.restoreDrafts.mockResolvedValue({ files: [], active: "" });
   api.saveSession.mockResolvedValue(null);
@@ -1630,5 +1635,260 @@ describe("the status bar (spec 0011 M7)", () => {
       "2 words",
     ]);
     expect(en.statusCopy.caret(2, 3)).toBe("Ln 2, Col 3");
+  });
+});
+
+describe("the start page and the welcome page (spec 0011 M8)", () => {
+  const note = (path: string, text: string) => ({
+    path,
+    text,
+    fingerprint: { size: text.length, modified: 1 },
+    draft: false,
+    template: false,
+  });
+
+  /** The folder Notes with a.typ and b.typ open, no stage mounted. */
+  async function home(saved: Settings = settings({ autosave: false })) {
+    api.restoreSession.mockResolvedValue({
+      files: [note("a.typ", "= A\n"), note("b.typ", "= B\n")],
+      active: "a.typ",
+    });
+    api.saveNote.mockResolvedValue(null);
+    api.noteChangedOnDisk.mockResolvedValue(false);
+    api.renderNote.mockRejectedValue(new Error("no render in tests"));
+    api.releaseWorkspacePaths.mockImplementation(
+      async (keys: string[]) => keys,
+    );
+    api.adoptOpenPaths.mockImplementation(async (keys: string[]) => keys);
+    api.closeWorkspace.mockResolvedValue(undefined);
+    api.openWorkspace.mockResolvedValue({ root_name: "Notes", notes: [] });
+    api.listTree.mockResolvedValue([
+      { name: "a.typ", path: "a.typ", kind: "note", children: [] },
+      { name: "b.typ", path: "b.typ", kind: "note", children: [] },
+    ]);
+    const session = await start(saved);
+    await session.openFolder();
+    await settle();
+    return session;
+  }
+
+  // covers: AC-34
+  it("covers the tabs without closing them, and Wróć do kart brings them back", async () => {
+    const session = await home();
+    const before = session.tabs.map((tab) => tab.id);
+    const active = session.activeId;
+    expect(session.startVisible).toBe(false);
+
+    session.toggleStart();
+    expect(session.startVisible).toBe(true);
+    expect(session.tabs.map((tab) => tab.id)).toEqual(before);
+    expect(session.activeId).toBe(active);
+
+    session.toggleStart();
+    expect(session.startVisible).toBe(false);
+    expect(session.activeId).toBe(active);
+  });
+
+  // covers: AC-34
+  it("runs show-start through perform, and a tab that takes focus ends it", async () => {
+    const session = await home();
+    expect(session.perform("show-start")).toBe(false);
+    expect(session.startShown).toBe(true);
+    const other = session.tabs.find((tab) => tab.id !== session.activeId);
+    await session.focusTab(other?.id ?? -1);
+    await settle();
+    expect(session.startShown).toBe(false);
+    expect(session.activeId).toBe(other?.id);
+  });
+
+  // covers: AC-34, AC-41
+  it("swaps the stage for the start page, and Esc brings the tabs back", async () => {
+    installBrowserGaps();
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+    api.restoreSession.mockResolvedValue({
+      files: [note("a.typ", "= A\n")],
+      active: "a.typ",
+    });
+    api.noteChangedOnDisk.mockResolvedValue(false);
+    api.renderNote.mockRejectedValue(new Error("no render in tests"));
+    api.openWorkspace.mockResolvedValue({ root_name: "Notes", notes: [] });
+    api.listTree.mockResolvedValue([]);
+    api.releaseWorkspacePaths.mockImplementation(
+      async (keys: string[]) => keys,
+    );
+    api.adoptOpenPaths.mockImplementation(async (keys: string[]) => keys);
+    initLocale("pl");
+    const app = render(App, { startup: startupFor(settings()) });
+    await settle();
+    await settle();
+    const host = app.host;
+    expect(host.querySelector(".editor-host")).not.toBeNull();
+    expect(host.querySelector(".home")).toBeNull();
+    const before = openLayerCount();
+
+    const start = host.querySelector<HTMLButtonElement>(
+      ".sb-head button[aria-label='Strona startowa']",
+    );
+    expect(start).not.toBeNull();
+    start?.click();
+    await settle();
+    expect(host.querySelector(".welcome")).not.toBeNull();
+    expect(start?.getAttribute("aria-pressed")).toBe("true");
+    expect(openLayerCount()).toBe(before + 1);
+
+    expect(closeTopLayer()).toBe(true);
+    await settle();
+    expect(host.querySelector(".welcome")).toBeNull();
+    expect(host.querySelector(".editor-host")).not.toBeNull();
+    expect(openLayerCount()).toBe(before);
+    app.unmount();
+  });
+
+  // covers: AC-34
+  it("does not close a tab by Ctrl+W while the start page covers it", async () => {
+    const session = await home();
+    session.showStart();
+    session.perform("close-tab");
+    await settle();
+    expect(session.tabs).toHaveLength(2);
+    session.backToTabs();
+    session.perform("close-tab");
+    await settle();
+    expect(session.tabs).toHaveLength(1);
+  });
+
+  // covers: AC-34
+  it("has no start page to show without an active tab, and shows it by itself", async () => {
+    const session = await start(settings());
+    expect(session.active).toBeUndefined();
+    expect(session.startVisible).toBe(true);
+    session.showStart();
+    expect(session.startShown).toBe(false);
+    session.toggleStart();
+    expect(session.startShown).toBe(false);
+  });
+
+  // covers: AC-35
+  it("lists up to eight recent notes of the folder and clears them on Zamknij folder", async () => {
+    const names = Array.from({ length: 11 }, (_, i) => `n${i}.typ`);
+    api.listRecentNotes.mockResolvedValue(names);
+    const session = await home();
+    await session.refreshStart();
+    await settle();
+    expect(session.startRecents).toHaveLength(8);
+    expect(session.startRecents[0]?.name).toBe("n0.typ");
+    expect(session.startRecents[0]?.path).toBe("n0.typ");
+
+    await session.closeFolder();
+    await settle();
+    expect(session.startRecents).toEqual([]);
+    expect(session.rootName).toBe("");
+  });
+
+  // covers: AC-35
+  it("greets by the hour with no name, and heads the page with the date and folder", async () => {
+    const session = await home();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 5, 15, 9, 0));
+    expect(session.startCopy.greeting).toBe("Dzień dobry. Co dziś notujemy?");
+    expect(session.startCopy.eyebrow.endsWith(" · Notes")).toBe(true);
+    vi.setSystemTime(new Date(2026, 5, 15, 21, 0));
+    expect(session.startCopy.greeting).toBe("Dobry wieczór. Co dziś notujemy?");
+  });
+
+  // covers: AC-35
+  it("makes a note from a template card, and the new tab ends the start page", async () => {
+    api.listTemplates.mockResolvedValue({
+      shipped: ["lecture"],
+      yours: ["Moj"],
+      folder_ready: true,
+    });
+    api.createFromTemplate.mockResolvedValue({
+      path: "Wyklad.typ",
+      text: "= W\n",
+      fingerprint: { size: 4, modified: 1 },
+      draft: false,
+      template: false,
+    });
+    const session = await home();
+    await session.refreshStart();
+    const cards = session.startTemplates;
+    expect(cards.map((card) => card.meta)).toEqual(["Z aplikacji", "Twoje"]);
+    expect(cards[0]?.description).not.toBe("");
+    expect(cards[1]?.description).toBe("");
+    session.showStart();
+    await session.startFromTemplate(cards[0]!.choice);
+    await settle();
+    expect(api.createFromTemplate).toHaveBeenCalledWith(
+      "",
+      "shipped",
+      "lecture",
+    );
+    expect(session.active?.key).toBe("Wyklad.typ");
+    expect(session.startShown).toBe(false);
+  });
+
+  // covers: AC-35
+  it("gives each card Otwórz, Pokaż w drzewie, Kopiuj ścieżkę, and Usuń", async () => {
+    const session = await home();
+    const entries = session.startCardMenu("a.typ");
+    const items = entries.filter((entry) => "label" in entry);
+    expect(items.map((entry) => entry.label)).toEqual([
+      "Otwórz",
+      "Pokaż w drzewie",
+      "Kopiuj ścieżkę",
+      "Usuń",
+    ]);
+    const run = (label: string) =>
+      items.find((entry) => entry.label === label)?.onclick();
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    run("Kopiuj ścieżkę");
+    await settle();
+    expect(writeText).toHaveBeenCalledWith("Notes\\a.typ");
+
+    run("Usuń");
+    expect(session.pendingDelete).toBe("a.typ");
+
+    session.notesExpanded = false;
+    run("Pokaż w drzewie");
+    expect(session.notesExpanded).toBe(true);
+  });
+
+  // covers: AC-40
+  it("shows the welcome page after Zamknij folder when no tab is open", async () => {
+    api.restoreSession.mockResolvedValue({ files: [], active: "" });
+    api.openWorkspace.mockResolvedValue({ root_name: "Notes", notes: [] });
+    api.listTree.mockResolvedValue([]);
+    api.closeWorkspace.mockResolvedValue(undefined);
+    api.releaseWorkspacePaths.mockResolvedValue([]);
+    const session = await start(settings());
+    await session.openFolder();
+    await settle();
+    expect(session.startVisible).toBe(true);
+    expect(session.rootName).toBe("Notes");
+    await session.closeFolder();
+    await settle();
+    expect(session.startVisible).toBe(true);
+    expect(session.rootName).toBe("");
+  });
+
+  // covers: AC-36
+  it("builds the welcome footer from the live shortcuts", async () => {
+    const session = await start(settings());
+    const parts = session.welcomeKeys;
+    const keys = parts.filter((part) => "keys" in part);
+    expect(keys).toHaveLength(3);
+    expect(keys.every((part) => part.keys.length > 0)).toBe(true);
+    expect(keys[0]?.keys).toEqual(session.shortcutFor("show-palette"));
+    expect(parts.some((part) => "text" in part && part.text.length > 0)).toBe(
+      true,
+    );
   });
 });

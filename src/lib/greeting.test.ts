@@ -1,5 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { formatNoteDate, formatTodayText, greetingIndex } from "./greeting";
+import {
+  formatNoteDate,
+  formatTodayText,
+  greetingIndex,
+  greetingPart,
+} from "./greeting";
+
+describe("greeting part of the day (AC-35)", () => {
+  it("runs the day greeting from 5:00 to 17:59", () => {
+    expect(greetingPart(new Date(2026, 5, 15, 4, 59))).toBe("evening");
+    expect(greetingPart(new Date(2026, 5, 15, 5, 0))).toBe("day");
+    expect(greetingPart(new Date(2026, 5, 15, 12, 0))).toBe("day");
+    expect(greetingPart(new Date(2026, 5, 15, 17, 59))).toBe("day");
+  });
+
+  it("runs the evening greeting from 18:00 to 4:59", () => {
+    expect(greetingPart(new Date(2026, 5, 15, 18, 0))).toBe("evening");
+    expect(greetingPart(new Date(2026, 5, 15, 23, 59))).toBe("evening");
+    expect(greetingPart(new Date(2026, 5, 16, 0, 0))).toBe("evening");
+  });
+});
 
 describe("greeting day index", () => {
   it("gives 1 January index 0", () => {

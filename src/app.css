@@ -116,50 +116,6 @@ input:focus-visible {
   color: var(--ink);
 }
 
-.start {
-  height: 100%;
-  overflow: auto;
-  display: grid;
-  align-content: start;
-  gap: var(--space-5);
-  padding: var(--space-8) var(--space-6) var(--space-10);
-  background: var(--color-bg);
-}
-
-.start-date {
-  margin: 0;
-  color: var(--color-text-muted);
-}
-
-.start-greeting {
-  margin: 0;
-  max-width: 16em;
-  color: var(--color-text);
-}
-
-.start-actions,
-.card-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-.card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-}
-
-.start-block {
-  display: grid;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.start-block h2,
-.start-block h3 {
-  margin: 0;
-}
-
 .pane h2 {
   margin: 0 0 0.7rem;
   font-size: 0.95rem;
@@ -180,7 +136,6 @@ input:focus-visible {
 
 .entry-form,
 .search-form,
-.rename-form,
 .recent-block,
 .template-block {
   display: grid;
@@ -189,8 +144,7 @@ input:focus-visible {
 }
 
 .entry-form label,
-.search-form label,
-.rename-form label {
+.search-form label {
   display: grid;
   gap: 0.25rem;
   color: var(--ink-soft);
@@ -202,8 +156,7 @@ input:focus-visible {
   font-weight: 700;
 }
 
-.place-line,
-.path-line {
+.place-line {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -372,8 +325,7 @@ button.danger {
   border-color: var(--danger);
 }
 
-.stage-body,
-.welcome {
+.stage-body {
   animation: cross-fade var(--motion-mid) var(--ease-enter);
 }
 
@@ -441,77 +393,10 @@ button.table-cell.on {
   text-align: end;
 }
 
-.welcome {
-  height: 100%;
-  overflow: auto;
-  display: grid;
-  align-content: center;
-  justify-items: start;
-  gap: var(--space-5);
-  padding: var(--space-8) var(--space-10);
-}
-
-.welcome-mark {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  font-size: 1.6rem;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-
-.welcome-actions,
-.welcome-recent ul,
 .new-choices {
   list-style: none;
   margin: 0;
   padding: 0;
-}
-
-.welcome-actions {
-  display: grid;
-  gap: 0.15rem;
-}
-
-.welcome-action,
-.recent-row {
-  display: flex;
-  align-items: baseline;
-  transition: background-color var(--motion-fast) var(--ease-standard);
-  gap: var(--space-4);
-  width: 100%;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  padding: 0.35rem 0.5rem;
-  border-radius: 6px;
-}
-
-.welcome-action {
-  min-width: 18rem;
-  justify-content: space-between;
-}
-
-.welcome-recent {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-  max-width: 36rem;
-}
-
-.welcome-recent h2 {
-  margin: 0;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--color-text-muted);
-}
-
-.recent-path {
-  color: var(--color-text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .new-choice {

@@ -1630,3 +1630,325 @@ nav.sidebar .tree-row:focus-visible,
     animation: none;
   }
 }
+
+/* ---------- Start page and welcome page (AC-5, AC-34 to AC-36) ---------- */
+/* The start page fills the stage while a folder is open and no note is in
+   front. The welcome page does the same with no folder. Neither is a tab. */
+.home {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--color-surface);
+}
+
+.home-in {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 56px 48px 64px;
+}
+
+.home header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.eyebrow,
+.sec-h h2 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.home h1 {
+  margin: 0;
+  font-family: var(--editor-render-font, Inter, "Segoe UI", sans-serif);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+}
+
+.home .btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.home .btns button.btn.primary .kbd kbd {
+  color: var(--color-on-accent);
+  background: color-mix(in srgb, var(--color-on-accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--color-on-accent) 30%, transparent);
+}
+
+.home section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sec-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.home .grid3,
+.home .grid2 {
+  display: grid;
+  gap: 12px;
+}
+
+.home .grid3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.home .grid2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.home .empty {
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  color: var(--color-text-muted);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+/* A card opens its note from anywhere on it. The title button is stretched
+   over the card, and the more menu sits above that. */
+.home .card .card-title-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.home .card .card-actions {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 8px;
+  z-index: 1;
+}
+
+.home .card .card-head.has-actions {
+  padding-inline-end: 28px;
+}
+
+.home-back,
+.welcome-back {
+  gap: 6px;
+}
+
+.home-back .cnt,
+.welcome-back .cnt {
+  min-width: 18px;
+  height: 18px;
+  margin-inline-start: 2px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.welcome {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 40px 24px;
+  background: var(--color-surface);
+}
+
+.welcome-back {
+  position: absolute;
+  top: 16px;
+  inset-inline-end: 20px;
+}
+
+.welcome-in {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  width: min(30rem, 100%);
+}
+
+.welcome .brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.welcome .brand .mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-family: var(--editor-render-font, Inter, "Segoe UI", sans-serif);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.welcome h1 {
+  margin: 0;
+  font-family: var(--editor-render-font, Inter, "Segoe UI", sans-serif);
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.welcome .sub {
+  margin: 2px 0 0;
+  color: var(--color-text-muted);
+}
+
+.welcome .act-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.act-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.act-row:hover {
+  background: var(--color-hover);
+}
+
+.act-row svg {
+  flex: none;
+  color: var(--color-accent-text);
+}
+
+.act-row .l {
+  flex: 1;
+  min-width: 0;
+}
+
+.welcome-recent {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.welcome-recent .eyebrow {
+  margin: 0 0 6px 10px;
+}
+
+.welcome-recent ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.welcome-recent .muted {
+  margin: 0 0 0 10px;
+}
+
+.recent-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.recent-row:hover {
+  background: var(--color-hover);
+}
+
+.recent-row svg {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.recent-row .n {
+  flex: none;
+  max-width: 45%;
+}
+
+.recent-row .p {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.welcome-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 980px) {
+  .home .grid3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .home-in {
+    padding: 32px 20px;
+  }
+
+  .home .grid3,
+  .home .grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -9,6 +9,7 @@
   import NewNoteDialog from "./lib/shell/NewNoteDialog.svelte";
   import NoteStage from "./lib/shell/NoteStage.svelte";
   import ShortcutSheet from "./lib/shell/ShortcutSheet.svelte";
+  import StartPage from "./lib/shell/StartPage.svelte";
   import Toasts from "./lib/ui/Toasts.svelte";
   import Welcome from "./lib/shell/Welcome.svelte";
   import { registerLayer } from "./lib/layers";
@@ -52,6 +53,12 @@
   $effect(() => {
     if (!narrow || session.sidebarCollapsed) return;
     return registerLayer("sidebar", () => session.toggleSidebar());
+  });
+
+  // Esc leaves the start page for the open tabs, below the sidebar (AC-34).
+  $effect(() => {
+    if (!session.startShown || !session.active) return;
+    return registerLayer("start", () => session.backToTabs());
   });
 
   function cssZoom(element: HTMLElement): number {
@@ -105,6 +112,9 @@
       navLabel={session.labels.appName}
       brandName={session.labels.appName}
       mark={session.workspaceMark}
+      startLabel={session.sidebarCopy.start}
+      startPressed={session.startVisible}
+      onStart={() => session.toggleStart()}
       newLabel={session.labels.newNote}
       newShortcut={session.shortcutFor("new-note")}
       onNew={() => void session.requestNewNote()}
@@ -171,8 +181,10 @@
       if (narrow && !session.sidebarCollapsed) session.toggleSidebar();
     }}
   >
-    {#if session.active}
+    {#if !session.startVisible}
       <NoteStage {session} />
+    {:else if session.rootName}
+      <StartPage {session} />
     {:else}
       <Welcome {session} />
     {/if}

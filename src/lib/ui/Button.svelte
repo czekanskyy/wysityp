@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import Kbd from "./Kbd.svelte";
   import type { IconId } from "./icons";
 
   type Props = {
@@ -7,6 +8,8 @@
     size?: "sm" | "md";
     label: string;
     icon?: IconId;
+    /** Keys drawn after the label, for a button that has a shortcut. */
+    shortcut?: readonly string[];
     disabled?: boolean;
     busy?: boolean;
     onclick?: () => void;
@@ -17,6 +20,7 @@
     size = "md",
     label,
     icon,
+    shortcut,
     disabled = false,
     busy = false,
     onclick,
@@ -46,4 +50,7 @@
     <Icon id={icon} size={size === "sm" ? "sm" : "md"} />
   {/if}
   <span class="one-line">{label}</span>
+  {#if shortcut && shortcut.length > 0}
+    <Kbd keys={shortcut} />
+  {/if}
 </button>
