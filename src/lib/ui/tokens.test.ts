@@ -113,6 +113,11 @@ const iconIds = [
   "reveal",
   "home",
   "arrowLeft",
+  "minus",
+  "fitWidth",
+  "fitPage",
+  "surround",
+  "corner",
 ];
 
 describe("papier tokens", () => {

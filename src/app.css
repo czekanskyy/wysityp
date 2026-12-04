@@ -227,29 +227,6 @@ button.danger {
   color: var(--danger);
 }
 
-.panes {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0fr);
-  min-width: 0;
-  min-height: 0;
-  flex: 1;
-  transition: grid-template-columns var(--motion-mid) var(--ease-standard);
-}
-
-.panes.split {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-
-.preview-pane {
-  overflow: hidden;
-}
-
-.panes.source .editor-pane,
-.panes.rendered .editor-pane,
-.panes.rendered .preview-pane {
-  border-right: none;
-}
-
 .pane {
   padding: 0;
   min-width: 0;
@@ -260,10 +237,6 @@ button.danger {
 
 .pane[hidden] {
   display: none;
-}
-
-.editor-pane {
-  border-right: 1px solid var(--line);
 }
 
 .editor-host {
@@ -436,13 +409,4 @@ button.table-cell.on {
 
 .diagnostic .hint {
   color: var(--ink-soft);
-}
-
-@media (max-width: 900px) {
-  .panes,
-  .panes.split,
-  .panes.source,
-  .panes.rendered {
-    grid-template-columns: 1fr;
-  }
 }

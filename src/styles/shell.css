@@ -1978,3 +1978,91 @@ nav.sidebar .tree-row:focus-visible,
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- Editor stage and split divider (spec 0012, AC-1 to AC-4) ---------- */
+.mid {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.editor {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+
+.pane-src {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--color-surface-raised);
+}
+
+.editor[data-view="split"] .pane-src {
+  flex: 0 0 var(--split, 50%);
+}
+
+.editor[data-view="split"] .preview-pane {
+  flex: 1 1 0;
+}
+
+.editor:not([data-view="split"]) .preview-pane {
+  display: none;
+}
+
+.ed-gutter {
+  display: none;
+}
+
+.editor[data-view="split"] .ed-gutter {
+  display: block;
+  flex: none;
+  position: relative;
+  z-index: 6;
+  width: 6px;
+  margin: 0 -3px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.ed-gutter::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--color-border);
+}
+
+.ed-gutter::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 3px;
+  transform: translateX(-50%);
+  background: var(--color-accent);
+  opacity: 0;
+  transition: opacity 0.12s 0.08s;
+}
+
+.ed-gutter:hover::after,
+.ed-gutter.drag::after,
+.ed-gutter:focus-visible::after {
+  opacity: 1;
+}
+
+.editor.resizing {
+  user-select: none;
+}
+
+.editor.resizing .pane {
+  pointer-events: none;
+}

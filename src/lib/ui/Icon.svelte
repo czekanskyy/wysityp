@@ -19,6 +19,7 @@
         width={part.width}
         height={part.height}
         rx={part.rx}
+        stroke-dasharray={part.strokeDasharray}
       />
     {/if}
   {/each}

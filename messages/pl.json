@@ -510,5 +510,7 @@
   "home_back_title": "Wróć do ostatniej karty (Esc)",
   "welcome_line": "Piszesz na stronie, która renderuje się na bieżąco. Notatki zostają zwykłymi plikami Typst.",
   "welcome_open_note": "Otwórz notatkę…",
-  "welcome_keys": "{palette} paleta poleceń · {sheet} skróty · {settings} ustawienia"
+  "welcome_keys": "{palette} paleta poleceń · {sheet} skróty · {settings} ustawienia",
+  "split_resize_label": "Proporcje kodu i podglądu",
+  "split_resize_title": "Przeciągnij, aby zmienić proporcje. Podwójne kliknięcie przywraca pół na pół."
 }

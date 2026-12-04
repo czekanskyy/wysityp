@@ -510,5 +510,7 @@
   "home_back_title": "Back to the last tab (Esc)",
   "welcome_line": "You write on a page that renders as you type. Notes stay plain Typst files.",
   "welcome_open_note": "Open note…",
-  "welcome_keys": "{palette} command palette · {sheet} shortcuts · {settings} settings"
+  "welcome_keys": "{palette} command palette · {sheet} shortcuts · {settings} settings",
+  "split_resize_label": "Source and preview split ratio",
+  "split_resize_title": "Drag to resize the split. Double click restores half and half."
 }

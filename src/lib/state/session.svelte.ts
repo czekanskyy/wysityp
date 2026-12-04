@@ -84,6 +84,7 @@ import {
 import { START_RECENT_LIMIT, welcomeRecents } from "../recents";
 import { keysLine, type KeysPart } from "../startPage";
 import { saveShown, wordForm, type SaveShown } from "../statusbar";
+import { clampSplitRatio, SPLIT_DEFAULT } from "../pageView";
 import {
   childrenOf,
   clampSidebarWidth,
@@ -275,6 +276,8 @@ export class Session {
   sidebarCollapsed = $state(false);
   /** The sidebar width for this session only. It is never written to disk. */
   sidebarWidth = $state(SIDEBAR_START);
+  /** The source/preview split ratio for this session only (spec 0012). */
+  splitRatio = $state(SPLIT_DEFAULT);
   newNoteOpen = $state(false);
   highlight = $state(0);
   tabs = $state<TabModel[]>([]);
@@ -599,6 +602,14 @@ export class Session {
       { value: "split", label: this.labels.viewSplit },
       { value: "rendered", label: this.labels.viewRendered },
     ];
+  }
+
+  get pageViewCopy() {
+    void this.locale;
+    return {
+      splitResizeLabel: m.split_resize_label(),
+      splitResizeTitle: m.split_resize_title(),
+    };
   }
 
   /** The brand mark: the first letter of the app name, whatever folder is open (AC-5). */
@@ -1554,6 +1565,10 @@ export class Session {
 
   toggleSidebar(): void {
     this.sidebarCollapsed = !this.sidebarCollapsed;
+  }
+
+  setSplitRatio(ratio: number, widthPx: number): void {
+    this.splitRatio = clampSplitRatio(ratio, widthPx);
   }
 
   saveActive(): Promise<void> {

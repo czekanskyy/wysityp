@@ -7,6 +7,7 @@ export type IconRect = {
   width: string;
   height: string;
   rx?: string;
+  strokeDasharray?: string;
 };
 export type IconPart = IconPath | IconCircle | IconRect;
 
@@ -24,8 +25,9 @@ function rect(
   width: string,
   height: string,
   rx?: string,
+  strokeDasharray?: string,
 ): IconRect {
-  return { kind: "rect", x, y, width, height, rx };
+  return { kind: "rect", x, y, width, height, rx, strokeDasharray };
 }
 
 const sheet = rect("3", "4", "18", "16", "2");
@@ -368,6 +370,33 @@ export const icons = {
   ],
   // Wróć do kart
   arrowLeft: [path("M19 12H5"), path("m11 6-6 6 6 6")],
+  // Pomniejsz
+  minus: [path("M5 12h14")],
+  // Strona na pełną szerokość
+  fitWidth: [
+    rect("3", "5", "18", "14", "2"),
+    path("M7 12h10"),
+    path("m9 10-2 2 2 2"),
+    path("m15 10 2 2-2 2"),
+  ],
+  // Pokaż całą stronę
+  fitPage: [
+    rect("6", "3", "12", "18", "1.5"),
+    path("M9 8h6"),
+    path("M9 11.5h6"),
+    path("M9 15h4"),
+  ],
+  // Tło wokół strony w kolorze strony
+  surround: [
+    rect("3", "3", "18", "18", "2", "2.5 2.5"),
+    rect("7.5", "6.5", "9", "11", "1"),
+  ],
+  // Zaokrąglone rogi strony
+  corner: [
+    path("M4 20v-9a7 7 0 0 1 7-7h9"),
+    path("M4 4h.01"),
+    path("M20 20h.01"),
+  ],
 } as const satisfies Record<string, readonly IconPart[]>;
 
 export type IconId = keyof typeof icons;

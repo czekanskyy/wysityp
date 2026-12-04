@@ -1,7 +1,7 @@
 # 0012. Page view and problems panel
 
 **Date**: 2026-12-04
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

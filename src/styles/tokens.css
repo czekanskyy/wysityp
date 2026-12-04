@@ -241,21 +241,29 @@
   --page-white-muted: #6b665e;
   --page-white-math: #2b4c7e;
   --page-white-code-bg: #f2efe8;
+  --page-white-border: #e3ded3;
+  --page-white-highlight: #fff1a8;
   --page-beige-bg: #f5eedf;
   --page-beige-text: #3a2f22;
   --page-beige-muted: #716150;
   --page-beige-math: #8a4b1f;
   --page-beige-code-bg: #ebe0c9;
+  --page-beige-border: #ddd0b5;
+  --page-beige-highlight: #f6dc8a;
   --page-graphite-bg: #2a2c30;
   --page-graphite-text: #e6e2da;
   --page-graphite-muted: #a5a199;
   --page-graphite-math: #9cbde8;
   --page-graphite-code-bg: #35383d;
+  --page-graphite-border: #3e4146;
+  --page-graphite-highlight: #5a4a12;
   --page-oled-bg: #000000;
   --page-oled-text: #d8d4cc;
   --page-oled-muted: #8d8981;
   --page-oled-math: #8fb2e4;
   --page-oled-code-bg: #141414;
+  --page-oled-border: #2a2a2a;
+  --page-oled-highlight: #4d3f0f;
 }
 [data-page="white"],
 :root {
@@ -264,6 +272,8 @@
   --page-muted: var(--page-white-muted);
   --page-math: var(--page-white-math);
   --page-code-bg: var(--page-white-code-bg);
+  --page-border: var(--page-white-border);
+  --page-highlight: var(--page-white-highlight);
 }
 [data-page="beige"] {
   --page-bg: var(--page-beige-bg);
@@ -271,6 +281,8 @@
   --page-muted: var(--page-beige-muted);
   --page-math: var(--page-beige-math);
   --page-code-bg: var(--page-beige-code-bg);
+  --page-border: var(--page-beige-border);
+  --page-highlight: var(--page-beige-highlight);
 }
 [data-page="graphite"] {
   --page-bg: var(--page-graphite-bg);
@@ -278,6 +290,8 @@
   --page-muted: var(--page-graphite-muted);
   --page-math: var(--page-graphite-math);
   --page-code-bg: var(--page-graphite-code-bg);
+  --page-border: var(--page-graphite-border);
+  --page-highlight: var(--page-graphite-highlight);
 }
 [data-page="oled"] {
   --page-bg: var(--page-oled-bg);
@@ -285,4 +299,6 @@
   --page-muted: var(--page-oled-muted);
   --page-math: var(--page-oled-math);
   --page-code-bg: var(--page-oled-code-bg);
+  --page-border: var(--page-oled-border);
+  --page-highlight: var(--page-oled-highlight);
 }
