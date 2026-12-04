@@ -267,13 +267,14 @@ Add Duplikuj (Duplicate) and Pokaż w Eksploratorze (Show in Explorer) to the si
 Extend features 6 and 9 with the page view and problems dock from slice 3 of the approved design (`design/prototype/HANDOFF.md`, sections 6 and 18): a draggable split divider, A4 sheets with fit width, fit page, and zoom, the vertical right rail view bar with a slanted page counter, a floating selection toolbar in page view, a collapsible problems panel (`Ctrl+J`) with clickable status bar counts, and a floating error box over the page. CodeMirror stays the single live document. Pins, autohide, float style, palette modes, deco, tags, search and replace, insert dialogs, and AI buttons wait for later slices so no dead control appears.
 **Done when:** a student can resize the split pane, zoom or fit A4 sheets from the right rail, format a page selection or jump to source, read errors and warnings in the problems panel or error box, and jump straight to the right line and column, in Polish and English, in light and dark, and at a narrow window.
 **Spec:** [0012. Page view and problems panel](../specs/0012-page-view/index.md)
+**Code:** `src/lib/pageView.ts`, `src/lib/shell/PageViewBar.svelte`, `src/lib/shell/SelectionToolbar.svelte`, `src/lib/shell/ProblemsPanel.svelte`, `src/lib/shell/ErrorBox.svelte`, `src/lib/shell/NoteStage.svelte`, `src/lib/shell/StatusBar.svelte`, `src/lib/editor.ts`, `src/lib/spans.ts`, `src/lib/actions.ts`, `src/lib/actionLabels.ts`, `src/lib/state/session.svelte.ts`, `src/lib/ui/icons.ts`, `src/lib/ui/Icon.svelte`, `src/styles/tokens.css`, `src/styles/editor.css`, `src/styles/shell.css`, `src/styles/settings.css`, `src/app.css`, `messages/pl.json`, `messages/en.json`
 - [x] Design it (spec): `/architect page view and problems panel`
-- [ ] Build it: `/develop page view and problems panel`
+- [x] Build it: `/develop page view and problems panel`
   - [x] Page view model, tokens, icons, and split divider (milestone 1: AC-1 to AC-4, part of AC-26)
   - [x] A4 sheets and vertical right rail view bar (milestone 2: AC-5 to AC-14, part of AC-26)
   - [x] Floating selection toolbar in page view (milestone 3: AC-15 to AC-18, part of AC-26)
   - [x] Problems panel (`Ctrl+J`) and interactive status bar (milestone 4: AC-19 to AC-24, part of AC-26)
-  - [ ] Floating error box and final polish (milestone 5: AC-25, AC-26)
+  - [x] Floating error box and final polish (milestone 5: AC-25, AC-26)
 - [ ] Verify it: `/check verify page view and problems panel`
 - [ ] Test it: `/test page view and problems panel`
 

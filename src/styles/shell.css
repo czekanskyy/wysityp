@@ -2313,6 +2313,51 @@ nav.sidebar .tree-row:focus-visible,
   background: var(--color-border);
 }
 
+/* ---------- Floating Error box (spec 0012, AC-25) ---------- */
+.diag-box {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 7;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-danger);
+  border-radius: 7px;
+  background: var(--color-danger-soft);
+  color: var(--color-text);
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: var(--shadow-md);
+  animation: pop-in 0.15s ease-out;
+}
+
+.diag-box .ic {
+  flex: none;
+  display: inline-flex;
+  margin-top: 1px;
+  color: var(--color-danger);
+}
+
+.diag-box .diag-body {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.diag-box .diag-sub {
+  margin-top: 2px;
+}
+
+.diag-box .acts {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
 /* ---------- Problems dock and panel (spec 0012, AC-19 to AC-24) ---------- */
 .dock {
   flex: none;
@@ -2557,7 +2602,8 @@ nav.sidebar .tree-row:focus-visible,
     transition: none;
   }
 
-  .float-tb {
+  .float-tb,
+  .diag-box {
     animation: none;
   }
 }

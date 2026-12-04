@@ -16,6 +16,7 @@
   } from "../pageView";
   import { fileName } from "../tabs";
   import EditorToolbar from "./EditorToolbar.svelte";
+  import ErrorBox from "./ErrorBox.svelte";
   import PageViewBar from "./PageViewBar.svelte";
   import ProblemsPanel from "./ProblemsPanel.svelte";
   import SelectionToolbar from "./SelectionToolbar.svelte";
@@ -543,6 +544,7 @@
           </div>
         </div>
       </section>
+      <ErrorBox {session} />
     </div>
     {#if session.viewMode !== "source"}
       <div class="rail">

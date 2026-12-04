@@ -534,5 +534,8 @@
   "pb_scope": "w otwartych notatkach ({count})",
   "pb_empty_open": "Brak problemów w otwartych notatkach.",
   "pb_empty_none": "Brak otwartych notatek.",
-  "pb_included_file": "Ten problem pochodzi z dołączonego pliku: {file}."
+  "pb_included_file": "Ten problem pochodzi z dołączonego pliku: {file}.",
+  "diag_location": "Wiersz {line}, kolumna {column}",
+  "diag_reassurance": "Strona pokazuje resztę notatki. Źródło na dysku zostaje bez zmian.",
+  "diag_go": "Przejdź"
 }

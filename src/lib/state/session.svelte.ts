@@ -740,6 +740,16 @@ export class Session {
     };
   }
 
+  get errorBoxCopy() {
+    void this.locale;
+    return {
+      location: (line: number, column: number) =>
+        m.diag_location({ line, column }),
+      reassurance: m.diag_reassurance(),
+      go: m.diag_go(),
+    };
+  }
+
   /** Aggregate errors and warnings across all open tabs (spec 0012, AC-20). */
   get diagnosticCounts(): { errors: number; warnings: number } {
     let errors = 0;

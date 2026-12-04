@@ -534,5 +534,8 @@
   "pb_scope": "in open notes ({count})",
   "pb_empty_open": "No problems in open notes.",
   "pb_empty_none": "No open notes.",
-  "pb_included_file": "This problem comes from an included file: {file}."
+  "pb_included_file": "This problem comes from an included file: {file}.",
+  "diag_location": "Line {line}, column {column}",
+  "diag_reassurance": "The page shows the rest of the note. Your source file on disk stays unchanged.",
+  "diag_go": "Go to"
 }
