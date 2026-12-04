@@ -1,13 +1,21 @@
+// @vitest-environment jsdom
+// @ts-expect-error node:fs is available at test time and is not a project dependency.
+import { readFileSync } from "node:fs";
 import { EditorState } from "@codemirror/state";
 import type { Transaction, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MathFormula } from "./math";
 import { EDITOR_PREF_DEFAULTS } from "./editorPrefs";
 import {
   applyEditorDiagnostics,
+  createEditor,
   createEditorState,
   editorSnapshot,
   structureResult,
+  type EditorHandle,
+  type EditorSelectionRect,
+  type EditorShared,
 } from "./editor";
 
 describe("rendered editor state", () => {
@@ -195,5 +203,293 @@ describe("editor prefs", () => {
     });
     expect(wraps(wrapped)).toBe(true);
     expect(wraps(plain)).toBe(false);
+  });
+});
+
+describe("page view editor handle and selection toolbar bridge (spec 0012)", () => {
+  let handle: EditorHandle | null = null;
+  let host: HTMLDivElement | null = null;
+
+  if (!Range.prototype.getClientRects) {
+    Range.prototype.getClientRects = () =>
+      ({
+        length: 0,
+        item: () => null,
+        [Symbol.iterator]: function* () {},
+      }) as DOMRectList;
+  }
+
+  afterEach(() => {
+    handle?.destroy();
+    handle = null;
+    host?.remove();
+    host = null;
+    vi.restoreAllMocks();
+  });
+
+  function mountEditor(
+    doc: string,
+    options: {
+      rendered?: boolean;
+      onSelection?: (sel: EditorSelectionRect | null) => void;
+      services?: EditorShared["services"];
+    } = {},
+  ) {
+    host = document.createElement("div");
+    document.body.append(host);
+    const shared: EditorShared = {
+      notePath: "notes/a.typ",
+      pageColor: "white",
+      services: options.services,
+      onSelection: options.onSelection,
+    };
+    handle = createEditor(host, doc, () => {}, {
+      rendered: options.rendered ?? true,
+      shared,
+    });
+    return { handle, host, shared };
+  }
+
+  function flushRaf(): Promise<void> {
+    return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  }
+
+  function stubRangeRect(box: {
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+    width: number;
+    height: number;
+  }) {
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = () =>
+      ({
+        x: box.left,
+        y: box.top,
+        ...box,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    return () => {
+      Range.prototype.getBoundingClientRect = original;
+    };
+  }
+
+  // covers: spec 0012 AC-15, AC-18
+  it("emits selection rects on user selection in rendered mode and suppresses docChanged and programmatic selections", async () => {
+    const onSelection = vi.fn<(sel: EditorSelectionRect | null) => void>();
+    const { handle: ed, host: el } = mountEditor("Hello world\n", {
+      rendered: true,
+      onSelection,
+    });
+
+    // Stub empty DOM Range box so selectionRectOf exercises coordsAtPos union fallback.
+    const restoreRange = stubRangeRect({
+      top: 0,
+      bottom: 0,
+      left: 0,
+      right: 0,
+      width: 0,
+      height: 0,
+    });
+    try {
+      vi.spyOn(EditorView.prototype, "coordsAtPos").mockImplementation(
+        (pos) => ({
+          top: 100,
+          bottom: 120,
+          left: 50 + pos * 8,
+          right: 58 + pos * 8,
+        }),
+      );
+
+      ed.focus();
+      const view = EditorView.findFromDOM(
+        el.querySelector<HTMLElement>(".cm-editor")!,
+      )!;
+      // Simulate a non-empty user selection in rendered mode.
+      view.dispatch({ selection: { anchor: 0, head: 5 } });
+      await flushRaf();
+      expect(onSelection).toHaveBeenLastCalledWith({
+        anchor: 0,
+        head: 5,
+        from: 0,
+        to: 5,
+        rect: { top: 100, bottom: 120, left: 50, right: 98 },
+      });
+
+      // Programmatic setSelection suppresses emission and clears the toolbar.
+      onSelection.mockClear();
+      ed.setSelection(2, 7);
+      await flushRaf();
+      expect(onSelection).toHaveBeenCalledWith(null);
+      expect(onSelection.mock.calls.every(([arg]) => arg === null)).toBe(true);
+
+      // Programmatic restorePlace suppresses emission.
+      onSelection.mockClear();
+      ed.restorePlace({ anchor: 1, head: 6, scrollTop: 0, scrollLeft: 0 });
+      await flushRaf();
+      expect(onSelection).toHaveBeenCalledWith(null);
+      expect(onSelection.mock.calls.every(([arg]) => arg === null)).toBe(true);
+
+      // Programmatic setState suppresses emission.
+      onSelection.mockClear();
+      const nextState = createEditorState("Other text\n", {
+        rendered: true,
+      }).update({ selection: { anchor: 0, head: 5 } }).state;
+      ed.setState(nextState);
+      await flushRaf();
+      expect(onSelection).toHaveBeenCalledWith(null);
+      expect(onSelection.mock.calls.every(([arg]) => arg === null)).toBe(true);
+
+      // docChanged transaction (e.g. wrapSelection) suppresses emission.
+      onSelection.mockClear();
+      ed.wrapSelection("*", "*");
+      await flushRaf();
+      expect(onSelection).toHaveBeenCalledWith(null);
+      expect(onSelection.mock.calls.every(([arg]) => arg === null)).toBe(true);
+    } finally {
+      restoreRange();
+    }
+  });
+
+  // covers: spec 0012 AC-18
+  it("clears selection toolbar on pointerdown and defers mouse-drag emission until pointerup", async () => {
+    const onSelection = vi.fn<(sel: EditorSelectionRect | null) => void>();
+    const { handle: ed, host: el } = mountEditor("Drag selection text\n", {
+      rendered: true,
+      onSelection,
+    });
+
+    const restoreRange = stubRangeRect({
+      top: 140,
+      bottom: 160,
+      left: 40,
+      right: 75,
+      width: 35,
+      height: 20,
+    });
+    try {
+      ed.focus();
+      const cmDom = el.querySelector<HTMLElement>(".cm-editor")!;
+      const view = EditorView.findFromDOM(cmDom)!;
+
+      // Begin mouse drag: clears any active notice and defers updates.
+      cmDom.dispatchEvent(
+        new PointerEvent("pointerdown", { button: 0, bubbles: true }),
+      );
+      expect(onSelection).toHaveBeenLastCalledWith(null);
+
+      onSelection.mockClear();
+      view.dispatch({ selection: { anchor: 0, head: 4 } });
+      await flushRaf();
+      // Still dragging: must not emit selection rect yet.
+      expect(onSelection).not.toHaveBeenCalled();
+
+      // Release mouse button: emits on next animation frame using DOM Range rect.
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      await flushRaf();
+      expect(onSelection).toHaveBeenCalledTimes(1);
+      expect(onSelection).toHaveBeenLastCalledWith({
+        from: 0,
+        to: 4,
+        anchor: 0,
+        head: 4,
+        rect: { top: 140, bottom: 160, left: 40, right: 75 },
+      });
+    } finally {
+      restoreRange();
+    }
+  });
+
+  // covers: spec 0012 AC-5, AC-7
+  it("moves caret to end and focuses on focusAtEnd and delegates requestMeasure to EditorView", () => {
+    const { handle: ed, host: el } = mountEditor("Pierwsza\nDruga", {
+      rendered: true,
+    });
+    const measureSpy = vi.spyOn(EditorView.prototype, "requestMeasure");
+
+    ed.requestMeasure();
+    expect(measureSpy).toHaveBeenCalledTimes(1);
+
+    ed.setSelection(2);
+    expect(ed.getPlace().head).toBe(2);
+    ed.focusAtEnd();
+    expect(ed.getPlace().anchor).toBe("Pierwsza\nDruga".length);
+    expect(ed.getPlace().head).toBe("Pierwsza\nDruga".length);
+    const content = el.querySelector<HTMLElement>(".cm-content")!;
+    expect(document.activeElement).toBe(content);
+  });
+
+  // covers: spec 0012 AC-7
+  it("scales rendered typography and math widgets linearly via --pz with no CSS zoom on .cm-math-formula", async () => {
+    const editorCss = readFileSync("src/styles/editor.css", "utf8");
+    // Verify CSS contract: no CSS `zoom` anywhere in editor.css, linear var(--pz, 1) scaling present.
+    expect(editorCss).not.toMatch(/\bzoom\s*:/);
+    expect(editorCss).toContain("var(--pz, 1)");
+    expect(editorCss).toMatch(
+      /\.pg-sheet \.editor-host \.cm-editor,\r?\n\.pg-sheet \.editor-host \.cm-scroller/,
+    );
+
+    const createObjectURL = vi.fn(() => "blob:math-svg");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL,
+      revokeObjectURL,
+    });
+
+    try {
+      const { handle: ed, host: el } = mountEditor("Przed $x^2$ po\n", {
+        rendered: true,
+        services: {
+          renderMath: vi.fn(
+            async (_path: string, _preamble: string, formulas: MathFormula[]) =>
+              formulas.map((f) => ({
+                id: f.id,
+                svg: "<svg></svg>",
+                width_px: 24,
+                height_px: 14,
+                baseline_px: 11,
+                error: "",
+              })),
+          ),
+          saveImage: vi.fn(async () => ({ error: "unused" })),
+          loadImage: vi.fn(async () => ({ error: "unused" })),
+          openLink: vi.fn(async () => {}),
+        },
+      });
+
+      // Wait for MathBatcher debounce + promise resolution.
+      await new Promise((resolve) => setTimeout(resolve, 180));
+
+      const formulaImg = el.querySelector<HTMLImageElement>(
+        ".cm-math-formula img",
+      );
+      expect(formulaImg).not.toBeNull();
+      expect(formulaImg?.style.width).toBe(
+        "calc(24px * var(--editor-render-scale, 1) * var(--pz, 1))",
+      );
+      expect(formulaImg?.style.height).toBe(
+        "calc(14px * var(--editor-render-scale, 1) * var(--pz, 1))",
+      );
+      expect(formulaImg?.style.verticalAlign).toBe(
+        "calc(-3px * var(--editor-render-scale, 1) * var(--pz, 1))",
+      );
+
+      // Put caret inside the math span to inspect MathPreviewWidget linear scaling.
+      ed.setSelection(8);
+      const previewImg = el.querySelector<HTMLImageElement>(
+        ".cm-math-preview img",
+      );
+      expect(previewImg).not.toBeNull();
+      expect(previewImg?.style.width).toBe(
+        "calc(24px * var(--editor-render-scale, 1) * var(--pz, 1))",
+      );
+      expect(previewImg?.style.height).toBe(
+        "calc(14px * var(--editor-render-scale, 1) * var(--pz, 1))",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

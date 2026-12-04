@@ -173,4 +173,51 @@ describe("ErrorBox", () => {
     flushSync();
     expect(box()).toBeNull();
   });
+
+  it("uses sentSource UTF-8 offsets and diagnosticApplies for template .wysityp-buffer.typ and draft tabs", () => {
+    const tplSource = "= Zażółć\n#broken\n";
+    const start = new TextEncoder().encode("= Zażółć\n").length;
+    const session = fake({
+      active: {
+        ...makeTab(2, "lecture", "= Zażółć\nedited\n"),
+        kind: "template",
+      },
+      tabDiagnostics: {
+        2: {
+          diagnostics: [
+            diag({
+              file: ".wysityp-buffer.typ",
+              start,
+              end: start + 7,
+              message: "broken template",
+            }),
+          ],
+          sentSource: tplSource,
+        },
+      },
+    });
+    expect(box()?.querySelector("b")?.textContent).toBe("Wiersz 2, kolumna 1");
+
+    // Draft with absolute path matching relative diagnostic filename.
+    const draftSource = "= A\n#x\n";
+    session.active = {
+      ...makeTab(3, "C:\\Data\\drafts\\szkic.typ", draftSource),
+      kind: "draft",
+    };
+    session.tabDiagnostics = {
+      3: {
+        diagnostics: [
+          diag({ file: "szkic.typ", start: 4, end: 6, message: "draft err" }),
+        ],
+        sentSource: draftSource,
+      },
+    };
+    flushSync();
+    expect(box()?.querySelector("b")?.textContent).toBe("Wiersz 2, kolumna 1");
+
+    // No active tab hides ErrorBox.
+    session.active = null;
+    flushSync();
+    expect(box()).toBeNull();
+  });
 });

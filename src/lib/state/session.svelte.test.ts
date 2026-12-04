@@ -2905,4 +2905,372 @@ describe("problems panel and Ctrl+J (spec 0012 M4)", () => {
     expect(session.toasts.at(-1)?.type).toBe("info");
     expect(session.toasts.at(-1)?.text).toContain("missing.typ");
   });
+
+  // covers: spec 0012 AC-19, AC-20
+  it("blocks WebView2 Downloads with preventDefault on Ctrl+J across shortcuts, newNote, pendingDelete, open dialogs/menus, and still toggles when status_bar is off", async () => {
+    api.openNote.mockResolvedValue({
+      path: "a.typ",
+      text: "= A\n",
+      fingerprint: { size: 4, modified: 1 },
+      draft: false,
+      template: false,
+    });
+    api.renderNote.mockResolvedValue({
+      revision: 1,
+      pages: [],
+      diagnostics: [],
+    });
+    const session = await start(settings({ status_bar: false }));
+    await session.openNote("a.typ");
+    await settle();
+
+    // Listed in command palette and shortcut sheet with default Ctrl+J.
+    expect(session.commands.some((cmd) => cmd.id === "toggle-problems")).toBe(
+      true,
+    );
+    expect(
+      session.shortcutEntries.some((entry) => entry.id === "toggle-problems"),
+    ).toBe(true);
+    expect(session.shortcutFor("toggle-problems")).toEqual(["Ctrl", "J"]);
+
+    // Works even when status_bar is off.
+    const open = chord(CTRL_J);
+    session.onWindowKey(open);
+    expect(open.defaultPrevented).toBe(true);
+    expect(session.problemsOpen).toBe(true);
+
+    // shortcutsOpen blocks toggle but calls preventDefault.
+    session.shortcutsOpen = true;
+    const onShortcuts = chord(CTRL_J);
+    session.onWindowKey(onShortcuts);
+    expect(onShortcuts.defaultPrevented).toBe(true);
+    expect(session.problemsOpen).toBe(true);
+    session.shortcutsOpen = false;
+
+    // newNoteOpen blocks toggle but calls preventDefault.
+    session.newNoteOpen = true;
+    const onNewNote = chord(CTRL_J);
+    session.onWindowKey(onNewNote);
+    expect(onNewNote.defaultPrevented).toBe(true);
+    expect(session.problemsOpen).toBe(true);
+    session.newNoteOpen = false;
+
+    // pendingDelete blocks toggle but calls preventDefault.
+    session.pendingDelete = "a.typ";
+    const onDelete = chord(CTRL_J);
+    session.onWindowKey(onDelete);
+    expect(onDelete.defaultPrevented).toBe(true);
+    expect(session.problemsOpen).toBe(true);
+    session.pendingDelete = "";
+
+    // Open DOM dialog, menu, or popover blocks toggle while still calling preventDefault.
+    for (const makeOverlay of [
+      () => {
+        const d = document.createElement("dialog");
+        d.setAttribute("open", "");
+        return d;
+      },
+      () => {
+        const menu = document.createElement("div");
+        menu.setAttribute("role", "menu");
+        return menu;
+      },
+      () => {
+        const pop = document.createElement("div");
+        pop.className = "pop";
+        return pop;
+      },
+    ]) {
+      const el = makeOverlay();
+      document.body.append(el);
+      const ev = chord(CTRL_J);
+      session.onWindowKey(ev);
+      expect(ev.defaultPrevented).toBe(true);
+      expect(session.problemsOpen).toBe(true);
+      el.remove();
+    }
+
+    // Rebinding or clearing toggle-problems updates shortcutFor and stops Ctrl+J toggling.
+    api.setKeys.mockResolvedValue(
+      settings({ keys: { "toggle-problems": "" } }),
+    );
+    await session.setKeys({ "toggle-problems": "" });
+    expect(session.shortcutFor("toggle-problems")).toEqual([]);
+    const cleared = chord(CTRL_J);
+    session.onWindowKey(cleared);
+    expect(cleared.defaultPrevented).toBe(false);
+    expect(session.problemsOpen).toBe(true);
+  });
+
+  // covers: spec 0012 AC-6, AC-23
+  it("keeps last good SVG pages when a later compile fails while updating tabDiagnostics", async () => {
+    const createUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:ok");
+    const revokeUrl = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const OriginalImage = globalThis.Image;
+    function ImmediateImage(this: {
+      onload: (() => void) | null;
+      onerror: (() => void) | null;
+      decode: () => Promise<void>;
+    }) {
+      this.onload = null;
+      this.onerror = null;
+      this.decode = () => Promise.resolve();
+      Object.defineProperty(this, "src", {
+        set: () => {
+          queueMicrotask(() => this.onload?.());
+        },
+      });
+    }
+    globalThis.Image = ImmediateImage as unknown as typeof Image;
+    try {
+      api.openNote.mockResolvedValue({
+        path: "a.typ",
+        text: "= Good\n",
+        fingerprint: { size: 7, modified: 1 },
+        draft: false,
+        template: false,
+      });
+      api.renderNote.mockResolvedValueOnce({
+        revision: 1,
+        pages: ["<svg>ok</svg>"],
+        diagnostics: [],
+      });
+      const session = await start();
+      await session.openNote("a.typ");
+      await settle();
+      expect(session.pageUrls).toEqual(["blob:ok"]);
+
+      const err = {
+        severity: "error",
+        file: "a.typ",
+        start: 0,
+        end: 4,
+        message: "syntax error",
+        hints: [],
+      };
+      api.renderNote.mockResolvedValueOnce({
+        revision: 2,
+        pages: [],
+        diagnostics: [err],
+      });
+      const tabId = session.activeId;
+      await (session as unknown as { runRender(): Promise<void> }).runRender();
+      await settle();
+
+      // Last good SVG page remains visible; tabDiagnostics records the new error.
+      expect(session.pageUrls).toEqual(["blob:ok"]);
+      expect(session.tabDiagnostics[tabId]).toEqual({
+        diagnostics: [err],
+        sentSource: "= Good\n",
+      });
+    } finally {
+      globalThis.Image = OriginalImage;
+      createUrl.mockRestore();
+      revokeUrl.mockRestore();
+    }
+  });
+
+  // covers: spec 0012 AC-17, AC-23, AC-24
+  it("applies exact pendingJump anchor..head ranges for editSelectionInSource, main/template/draft diagnostics, and CRLF workspace includes", async () => {
+    installBrowserGaps();
+    const originalClientRects = Range.prototype.getClientRects;
+    if (!Range.prototype.getClientRects) {
+      Range.prototype.getClientRects = () =>
+        ({
+          length: 0,
+          item: () => null,
+          [Symbol.iterator]: function* () {},
+        }) as DOMRectList;
+    }
+    api.releaseWorkspacePaths.mockImplementation(
+      async (keys: string[]) => keys,
+    );
+    api.adoptOpenPaths.mockImplementation(async (keys: string[]) => keys);
+    api.openWorkspace.mockResolvedValue({ root_name: "Notes", notes: [] });
+    api.listTree.mockResolvedValue([
+      { name: "a.typ", path: "a.typ", kind: "note", children: [] },
+      { name: "inc.typ", path: "inc.typ", kind: "note", children: [] },
+    ]);
+    api.openNote.mockImplementation(async (path: string) => {
+      if (path === "inc.typ") {
+        return {
+          path: "inc.typ",
+          text: "= Nagłówek\r\n#bad_inc\r\n",
+          fingerprint: { size: 22, modified: 1 },
+          draft: false,
+          template: false,
+        };
+      }
+      return {
+        path,
+        text: "= Zażółć\n#foo_bar\n",
+        fingerprint: { size: 18, modified: 1 },
+        draft: false,
+        template: false,
+      };
+    });
+    api.renderNote.mockImplementation(
+      async (_path: string, _source: string, revision: number) => ({
+        revision,
+        pages: [],
+        diagnostics: [],
+      }),
+    );
+
+    const session = await start();
+    await session.openFolder();
+    await session.openNote("a.typ");
+    await settle();
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      const tabA = session.activeId;
+
+      // editSelectionInSource: preserves reversed { anchor, head } from rendered -> split.
+      session.setView("rendered");
+      await settle();
+      session.selectionToolbar = {
+        anchor: 8,
+        head: 2,
+        from: 2,
+        to: 8,
+        rect: { top: 100, bottom: 120, left: 100, right: 160 },
+      };
+      await session.editSelectionInSource();
+      await settle();
+      expect(session.viewMode).toBe("split");
+      expect(session.selectionToolbar).toBeNull();
+      expect(session.editor?.getPlace()).toMatchObject({ anchor: 8, head: 2 });
+
+      // Main-file diagnostic with multi-byte Polish UTF-8 offset selects exact range.
+      session.setView("rendered");
+      await settle();
+      const utf8Start = new TextEncoder().encode("= Zażółć\n").length;
+      const utf8End = utf8Start + "#foo_bar".length;
+      await session.jumpToTabDiagnostic(tabA, {
+        severity: "error",
+        file: "a.typ",
+        start: utf8Start,
+        end: utf8End,
+        message: "unknown variable",
+        hints: [],
+      });
+      await settle();
+      expect(session.viewMode).toBe("split");
+      expect(session.editor?.getPlace()).toMatchObject({
+        anchor: "= Zażółć\n".length,
+        head: "= Zażółć\n#foo_bar".length,
+      });
+
+      // Workspace-reachable CRLF included file opens and normalizes byte offsets to LF editor text.
+      session.setView("rendered");
+      await settle();
+      const incStart = new TextEncoder().encode("= Nagłówek\r\n").length;
+      const incEnd = incStart + "#bad_inc".length;
+      await session.jumpToTabDiagnostic(tabA, {
+        severity: "error",
+        file: "inc.typ",
+        start: incStart,
+        end: incEnd,
+        message: "bad include",
+        hints: [],
+      });
+      await settle();
+      expect(session.viewMode).toBe("split");
+      expect(session.active?.key).toBe("inc.typ");
+      expect(session.editor?.getPlace()).toMatchObject({
+        anchor: "= Nagłówek\n".length,
+        head: "= Nagłówek\n#bad_inc".length,
+      });
+
+      // Clicking the same already-open included file switches tabs without re-calling openNote.
+      await session.focusTab(tabA);
+      await settle();
+      api.openNote.mockClear();
+      await session.jumpToTabDiagnostic(tabA, {
+        severity: "error",
+        file: "inc.typ",
+        start: new TextEncoder().encode("= Nagłówek\n").length,
+        end: new TextEncoder().encode("= Nagłówek\n#bad_inc").length,
+        message: "bad include",
+        hints: [],
+      });
+      await settle();
+      expect(api.openNote).not.toHaveBeenCalled();
+      expect(session.active?.key).toBe("inc.typ");
+
+      // Draft tab with included file shows pb_included_file info toast (never tries workspace include).
+      api.openNote.mockResolvedValueOnce({
+        path: "C:\\Data\\drafts\\szkic.typ",
+        text: "= Szkic\n#err\n",
+        fingerprint: { size: 13, modified: 1 },
+        draft: true,
+        template: false,
+      });
+      await session.openNote("C:\\Data\\drafts\\szkic.typ");
+      await settle();
+      const draftId = session.activeId;
+      // Main draft file matches via diagnosticApplies (relative filename vs absolute draft key).
+      session.setView("rendered");
+      await settle();
+      await session.jumpToTabDiagnostic(draftId, {
+        severity: "error",
+        file: "szkic.typ",
+        start: 8,
+        end: 12,
+        message: "draft err",
+        hints: [],
+      });
+      await settle();
+      expect(session.viewMode).toBe("split");
+      expect(session.editor?.getPlace()).toMatchObject({ anchor: 8, head: 12 });
+
+      // Included file from a draft tab triggers pb_included_file toast.
+      await session.jumpToTabDiagnostic(draftId, {
+        severity: "error",
+        file: "inc.typ",
+        start: 0,
+        end: 2,
+        message: "external",
+        hints: [],
+      });
+      expect(session.toasts.at(-1)?.type).toBe("info");
+      expect(session.toasts.at(-1)?.text).toContain("inc.typ");
+    } finally {
+      stage.unmount();
+      Range.prototype.getClientRects = originalClientRects;
+    }
+  });
+
+  // covers: spec 0012 AC-8, AC-9, AC-11, AC-12
+  it("keeps split and page zoom/fit states independent while sharing outside and round toggles", async () => {
+    const session = await start();
+    expect(session.pageView.split).toEqual({ fit: "width", zoom: 1 });
+    expect(session.pageView.page).toEqual({ fit: null, zoom: 1 });
+
+    // In split view, toggle fit width off -> keeps clamped current zoom.
+    session.setView("split");
+    session.setPageFit("width", 0.12);
+    expect(session.pageView.split).toEqual({ fit: null, zoom: 0.25 });
+
+    // Switch to rendered (page) view -> independent state untouched.
+    session.setView("rendered");
+    expect(session.activePageView).toEqual({ fit: null, zoom: 1 });
+    session.setPageFit("page", 1);
+    expect(session.pageView.page.fit).toBe("page");
+    expect(session.pageView.split.fit).toBeNull();
+
+    // Outside & round toggles are shared across views.
+    session.togglePageOutside();
+    session.togglePageRound();
+    expect(session.pageView.outside).toBe("page");
+    expect(session.pageView.round).toBe(false);
+    session.setView("split");
+    expect(session.pageView.outside).toBe("page");
+    expect(session.pageView.round).toBe(false);
+  });
 });

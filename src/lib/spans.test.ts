@@ -3,6 +3,7 @@ import {
   bareLinks,
   caretMoveReplacesRanges,
   classifySpans,
+  diagnosticApplies,
   editorDiagnostics,
   flattenRanges,
   isOpenableUrl,
@@ -649,5 +650,47 @@ describe("code, images, and links", () => {
     ).toBe("https://example.com/a");
     expect(isOpenableUrl("javascript:alert(1)")).toBe(false);
     expect(isOpenableUrl("mailto:a@b.c")).toBe(true);
+  });
+});
+
+describe("diagnosticApplies (spec 0012 AC-23, AC-24, AC-25)", () => {
+  it("matches empty diagnostic file and normalized workspace note paths", () => {
+    expect(diagnosticApplies("", "notes/a.typ")).toBe(true);
+    expect(diagnosticApplies("notes/a.typ", "notes/a.typ")).toBe(true);
+    expect(diagnosticApplies("notes\\a.typ", "notes/a.typ")).toBe(true);
+    expect(diagnosticApplies("Notes/A.typ", "notes/a.typ")).toBe(true);
+    expect(diagnosticApplies("shared/defs.typ", "notes/a.typ")).toBe(false);
+  });
+
+  it("matches .wysityp-buffer.typ for template tabs and empty note paths", () => {
+    expect(diagnosticApplies(".wysityp-buffer.typ", "")).toBe(true);
+    expect(diagnosticApplies(".wysityp-buffer.typ", "template:lecture")).toBe(
+      true,
+    );
+    expect(
+      diagnosticApplies("C:\\Temp\\.wysityp-buffer.typ", "template:lecture"),
+    ).toBe(true);
+    expect(diagnosticApplies("shared/defs.typ", "")).toBe(false);
+    expect(diagnosticApplies("shared/defs.typ", "template:lecture")).toBe(
+      false,
+    );
+  });
+
+  it("matches relative diagnostic filenames against absolute draft and loose note paths", () => {
+    expect(
+      diagnosticApplies("szkic-1.typ", "C:\\Data\\drafts\\szkic-1.typ"),
+    ).toBe(true);
+    expect(
+      diagnosticApplies("drafts/szkic-1.typ", "C:\\Data\\drafts\\szkic-1.typ"),
+    ).toBe(true);
+    expect(
+      diagnosticApplies("other.typ", "C:\\Data\\drafts\\szkic-1.typ"),
+    ).toBe(false);
+    expect(diagnosticApplies("loose.typ", "D:\\Users\\Jan\\loose.typ")).toBe(
+      true,
+    );
+    expect(
+      diagnosticApplies("C:\\Other\\notes.typ", "D:\\Users\\Jan\\loose.typ"),
+    ).toBe(false);
   });
 });

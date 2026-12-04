@@ -99,4 +99,54 @@ describe("shell copy", () => {
       expect(english[name]).toContain("{count}");
     }
   });
+
+  // covers: spec 0012 AC-19, AC-20, AC-21, AC-23, AC-25, AC-26
+  it("defines every spec 0012 page view and problems panel copy key in Polish and English with matching placeholders", () => {
+    const spec0012Keys: Record<string, string[]> = {
+      split_resize_label: [],
+      split_resize_title: [],
+      pv_toolbar_label: [],
+      pv_fit_width: [],
+      pv_fit_page: [],
+      pv_zoom_in: [],
+      pv_zoom_out: [],
+      pv_zoom_menu: [],
+      pv_outside: [],
+      pv_round: [],
+      pv_page_of: ["current", "total"],
+      float_tb_label: [],
+      float_tb_edit_source: [],
+      toggle_problems: [],
+      pb_title: [],
+      pb_expand: [],
+      pb_collapse: [],
+      pb_close: [],
+      pb_resize_label: [],
+      pb_resize_title: [],
+      pb_scope: ["count"],
+      pb_empty_open: [],
+      pb_empty_none: [],
+      pb_included_file: ["file"],
+      diag_location: ["column", "line"],
+      diag_reassurance: [],
+      diag_go: [],
+    };
+
+    for (const [name, expectedPlaceholders] of Object.entries(spec0012Keys)) {
+      expect(polish[name]?.trim(), `pl ${name}`).toBeTruthy();
+      expect(english[name]?.trim(), `en ${name}`).toBeTruthy();
+      expect(placeholders(polish[name]!), `pl placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+      expect(placeholders(english[name]!), `en placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+    }
+
+    // pb_expand, pb_collapse, and pb_close store base text without ({key}) so cleared shortcuts omit it.
+    for (const name of ["pb_expand", "pb_collapse", "pb_close"]) {
+      expect(polish[name], `pl ${name}`).not.toContain("{key}");
+      expect(english[name], `en ${name}`).not.toContain("{key}");
+    }
+  });
 });

@@ -178,4 +178,89 @@ describe("SelectionToolbar", () => {
     );
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+
+  // covers: spec 0012 AC-15, AC-16
+  it("opens 8 px above selection when room exists, clamps horizontally within 8 px viewport margin, and wires all 7 format actions with shortcuts", () => {
+    const originalWidth = window.innerWidth;
+    const originalHeight = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", {
+      value: 500,
+      configurable: true,
+    });
+    Object.defineProperty(window, "innerHeight", {
+      value: 800,
+      configurable: true,
+    });
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        bottom: 36,
+        right: 260,
+        width: 260,
+        height: 36,
+        toJSON: () => ({}),
+      });
+
+    try {
+      const onFormat = vi.fn();
+      const onClose = vi.fn();
+      mounted = render(SelectionToolbar, {
+        selection: {
+          anchor: 0,
+          head: 4,
+          from: 0,
+          to: 4,
+          // Near right edge of 500 px viewport -> centeredLeft = 460 - 130 = 330 > 500 - 260 - 8 = 232.
+          rect: { top: 200, bottom: 220, left: 440, right: 480 },
+        },
+        copy,
+        shortcutFor: (id) => (id === "format:bold" ? ["Ctrl", "B"] : []),
+        onFormat,
+        onEditSource: vi.fn(),
+        onClose,
+      });
+
+      const bar = document.querySelector<HTMLElement>(".float-tb")!;
+      // Opens 8 px above: 200 - 36 - 8 = 156.
+      expect(bar.style.top).toBe("156px");
+      // Clamped to 500 - 260 - 8 = 232.
+      expect(bar.style.left).toBe("232px");
+
+      const boldBtn = bar.querySelector<HTMLButtonElement>(
+        'button[aria-label="Pogrubienie"]',
+      )!;
+      expect(boldBtn.title).toBe("Pogrubienie (Ctrl+B)");
+
+      const expectedActions = [
+        "bold",
+        "italic",
+        "underline",
+        "highlight",
+        "code",
+        "math-inline",
+        "link",
+      ];
+      const iconButtons = [
+        ...bar.querySelectorAll<HTMLButtonElement>("button.ibtn"),
+      ];
+      expect(iconButtons).toHaveLength(7);
+      for (const btn of iconButtons) btn.click();
+      expect(onFormat.mock.calls.map(([a]) => a)).toEqual(expectedActions);
+      expect(onClose).toHaveBeenCalledTimes(7);
+    } finally {
+      spy.mockRestore();
+      Object.defineProperty(window, "innerWidth", {
+        value: originalWidth,
+        configurable: true,
+      });
+      Object.defineProperty(window, "innerHeight", {
+        value: originalHeight,
+        configurable: true,
+      });
+    }
+  });
 });

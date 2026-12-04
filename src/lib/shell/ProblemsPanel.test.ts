@@ -122,6 +122,59 @@ describe("ProblemsPanel", () => {
     expect(pill.classList.contains("on")).toBe(false);
     expect(pill.classList.contains("warn")).toBe(true);
     expect(closeBtn.title).toBe("Zamknij panel problemów");
+    expect(closeBtn.getAttribute("aria-keyshortcuts")).toBeNull();
+  });
+
+  // covers: spec 0012 AC-23
+  it("matches .wysityp-buffer.typ templates and loose/draft paths via diagnosticApplies using UTF-8 byte offsets", () => {
+    const templateTab: TabModel = {
+      ...makeTab(10, "lecture", "= Zażółć\n#err\n"),
+      kind: "template",
+      title: "Wykład",
+    };
+    const draftTab: TabModel = {
+      ...makeTab(11, "C:\\Data\\drafts\\szkic.typ", "= Łódź\n#bad\n"),
+      kind: "draft",
+      title: "szkic.typ",
+    };
+    const tplSource = "= Zażółć\n#err\n";
+    const draftSource = "= Łódź\n#bad\n";
+    const tplStart = new TextEncoder().encode("= Zażółć\n").length;
+    const draftStart = new TextEncoder().encode("= Łódź\n").length;
+    fake({
+      tabs: [templateTab, draftTab],
+      activeId: 10,
+      diagnosticCounts: { errors: 2, warnings: 0 },
+      tabDiagnostics: {
+        10: {
+          diagnostics: [
+            diag({
+              file: ".wysityp-buffer.typ",
+              start: tplStart,
+              end: tplStart + 4,
+              message: "tpl error",
+            }),
+          ],
+          sentSource: tplSource,
+        },
+        11: {
+          diagnostics: [
+            diag({
+              file: "szkic.typ",
+              start: draftStart,
+              end: draftStart + 4,
+              message: "draft error",
+            }),
+          ],
+          sentSource: draftSource,
+        },
+      },
+    });
+
+    const rows = panel().querySelectorAll<HTMLButtonElement>(".pb-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.querySelector(".loc")?.textContent).toBe("Wr 2, kol 1");
+    expect(rows[1]!.querySelector(".loc")?.textContent).toBe("Wr 2, kol 1");
   });
 
   it("shows empty states for open notes and for zero open notes", () => {
@@ -216,11 +269,117 @@ describe("ProblemsPanel", () => {
       1,
     );
 
+    handle.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+    );
+    expect(session.setProblemsHeight).toHaveBeenLastCalledWith(
+      90,
+      expect.any(Number),
+      1,
+    );
+
+    handle.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "End", bubbles: true }),
+    );
+    expect(session.setProblemsHeight).toHaveBeenLastCalledWith(
+      expect.any(Number),
+      expect.any(Number),
+      1,
+    );
+
+    handle.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    expect(session.setProblemsHeight).toHaveBeenLastCalledWith(
+      200,
+      expect.any(Number),
+      1,
+    );
+
     handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     expect(session.setProblemsHeight).toHaveBeenLastCalledWith(
       200,
       expect.any(Number),
       1,
     );
+  });
+
+  // covers: spec 0012 AC-22
+  it("drags .pb-resize dividing pointer deltas by currentCSSZoom and reports dragging state", () => {
+    const stage = document.createElement("div");
+    Object.defineProperty(stage, "clientHeight", {
+      value: 900,
+      configurable: true,
+    });
+    const onDraggingChange = vi.fn();
+    const session = reactive({
+      tabs: [makeTab(1, "notes/a.typ", "= A\n")],
+      activeId: 1,
+      uiSize: "l",
+      problemsOpen: true,
+      problemsHeight: 200,
+      diagnostics: [] as RenderDiagnostic[],
+      tabDiagnostics: {} as Record<number, TabDiagnostics>,
+      diagnosticCounts: { errors: 0, warnings: 0 },
+      problemsCopy: {
+        title: "Problemy",
+        close: "Zamknij panel problemów",
+        resizeLabel: "Wysokość panelu problemów",
+        resizeTitle: "Przeciągnij, aby zmienić wysokość",
+        scope: (count: number) => `w otwartych notatkach (${count})`,
+        emptyOpen: "Brak problemów w otwartych notatkach.",
+        emptyNone: "Brak otwartych notatek.",
+        caret: (line: number, column: number) => `Wr ${line}, kol ${column}`,
+      },
+      tabLabel: (tab: TabModel) => tab.title,
+      shortcutFor: vi.fn(() => ["Ctrl", "J"]),
+      toggleProblems: vi.fn(),
+      setProblemsHeight: vi.fn((height: number) => {
+        session.problemsHeight = height;
+      }),
+      jumpToTabDiagnostic: vi.fn(async () => {}),
+    });
+    mounted = render(ProblemsPanel, {
+      session: session as unknown as Session,
+      stageEl: stage,
+      onDraggingChange,
+    });
+
+    const el = panel();
+    Object.defineProperty(el, "currentCSSZoom", {
+      value: 1.25,
+      configurable: true,
+    });
+    const handle = el.querySelector<HTMLElement>(".pb-resize")!;
+
+    handle.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        button: 0,
+        clientY: 500,
+        pointerId: 1,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    flushSync();
+    expect(onDraggingChange).toHaveBeenCalledWith(true);
+    expect(handle.classList.contains("drag")).toBe(true);
+
+    // Drag up by 125 screen px at zoom 1.25 -> +100 CSS px -> 300.
+    handle.dispatchEvent(
+      new PointerEvent("pointermove", {
+        clientY: 375,
+        pointerId: 1,
+        bubbles: true,
+      }),
+    );
+    expect(session.setProblemsHeight).toHaveBeenLastCalledWith(300, 900, 1.25);
+
+    handle.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 1, bubbles: true }),
+    );
+    flushSync();
+    expect(onDraggingChange).toHaveBeenLastCalledWith(false);
+    expect(handle.classList.contains("drag")).toBe(false);
   });
 });

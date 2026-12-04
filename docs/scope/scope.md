@@ -276,7 +276,7 @@ Extend features 6 and 9 with the page view and problems dock from slice 3 of the
   - [x] Problems panel (`Ctrl+J`) and interactive status bar (milestone 4: AC-19 to AC-24, part of AC-26)
   - [x] Floating error box and final polish (milestone 5: AC-25, AC-26)
 - [ ] Verify it: `/check verify page view and problems panel`
-- [ ] Test it: `/test page view and problems panel`
+- [x] Test it: `/test page view and problems panel`
 
 ## Release 2: Faster typing
 

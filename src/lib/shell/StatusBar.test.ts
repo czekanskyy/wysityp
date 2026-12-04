@@ -223,9 +223,19 @@ describe("caret, version, and counts", () => {
     expect(btn.getAttribute("aria-expanded")).toBe("true");
     expect(btn.title).toBe("Zwiń panel problemów (Ctrl+J)");
 
+    const openChevronPath = btn.querySelectorAll("svg")[1]?.innerHTML;
+
+    // Keyless fallback omits " (...)" in both expanded and collapsed states.
     session.shortcutFor = vi.fn(() => []);
     flushSync();
     expect(btn.title).toBe("Zwiń panel problemów");
+
+    session.problemsOpen = false;
+    flushSync();
+    expect(btn.title).toBe("Rozwiń panel problemów");
+    const closedChevronPath = btn.querySelectorAll("svg")[1]?.innerHTML;
+    expect(closedChevronPath).toBeTruthy();
+    expect(closedChevronPath).not.toBe(openChevronPath);
   });
 });
 
