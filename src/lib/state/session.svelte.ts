@@ -782,6 +782,20 @@ export class Session {
         return m.template_problem_set_body();
       case "lab":
         return m.template_lab_body();
+      case "definitions":
+        return m.template_definitions_body();
+      case "proof":
+        return m.template_proof_body();
+      case "example":
+        return m.template_example_body();
+      case "review":
+        return m.template_review_body();
+      case "reading":
+        return m.template_reading_body();
+      case "project":
+        return m.template_project_body();
+      case "formulas":
+        return m.template_formulas_body();
       default:
         return "";
     }

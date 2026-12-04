@@ -2070,6 +2070,36 @@ describe("the start page and the welcome page (spec 0011 M8)", () => {
     expect(session.startShown).toBe(false);
   });
 
+  it("describes all ten shipped templates while leaving user templates blank", async () => {
+    const shipped = [
+      "lecture",
+      "problem-set",
+      "lab",
+      "definitions",
+      "proof",
+      "example",
+      "review",
+      "reading",
+      "project",
+      "formulas",
+    ];
+    api.listTemplates.mockResolvedValue({
+      shipped,
+      yours: ["Wlasny"],
+      folder_ready: true,
+    });
+    const session = await home();
+    await session.refreshStart();
+    const cards = session.startTemplates;
+    expect(cards).toHaveLength(11);
+    for (const card of cards.slice(0, 10)) {
+      expect(card.choice.kind).toBe("shipped");
+      expect(card.description.trim()).not.toBe("");
+    }
+    expect(cards[10]?.choice).toMatchObject({ kind: "user", stem: "Wlasny" });
+    expect(cards[10]?.description).toBe("");
+  });
+
   // covers: AC-35
   it("gives each card Otwórz, Pokaż w drzewie, Kopiuj ścieżkę, and Usuń", async () => {
     const session = await home();
