@@ -17,7 +17,7 @@ The owner was not available. Every open choice below that is not theirs to make 
 - As a student, I want short messages to appear and go away by themselves, so that results do not pile up in a status line.
 - As a student, I want a start page with my recent notes and templates, so that I can begin a lecture in one click.
 
-**Acceptance criteria** (each one is checked in the native window, `bun run tauri dev`, at 1440 × 900 unless it names another width, in Polish and English, light and dark). AC-40 to AC-43 were added after the cross check and sit beside the criteria they belong to:
+**Acceptance criteria** (each one is checked in the native window, `bun run tauri dev`, at 1440 × 900 unless it names another width, in Polish and English, light and dark). AC-40 to AC-42 were added after the cross check and sit beside the criteria they belong to:
 
 *Shell frame*
 - **AC-1**: The window is a flex row: sidebar, resize handle, edge button, then `main` (top panel, view, status bar). There is no collapsed rail with the folder mark any more (`nav-rail` and `nav-collapse` are gone).
