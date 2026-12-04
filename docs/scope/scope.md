@@ -17,28 +17,30 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 4 | Design system and UI foundation | Foundation | in-progress |
 | 5 | Workspace and note files | Release 1 | in-progress |
 | 6 | Rendered page editor | Release 1 | in-progress |
-| 7 | Math editing | Release 1 | in-progress |
-| 8 | Tables, code, images and links | Release 1 | in-progress |
 | 9 | Source view and file safety | Release 1 | in-progress |
 | 10 | Search, recent notes and templates | Release 1 | in-progress |
-| 11 | Spell checking in Polish and English | Release 1 | planned |
 | 12 | PDF export | Release 1 | in-progress |
 | 18 | App shell and start surface | Release 1 | done |
 | 19 | Theme and page colour | Release 1 | done |
 | 20 | Working editor chrome | Release 1 | in-progress |
 | 21 | Command palette and shortcut sheet | Release 1 | in-progress |
-| 22 | Search screen | Release 1 | planned |
 | 23 | Tabs, loose notes and welcome page | Release 1 | in-progress |
 | 24 | Settings modal and settings keys | Release 1 | done |
 | 25 | Fixed style shell | Release 1 | done |
-| 26 | Recent folders | Release 1 | planned |
-| 27 | Duplicate and Show in Explorer | Release 1 | planned |
 | 28 | Page view and problems panel | Release 1 | in-progress |
+| 7 | Math editing | Release 2 | in-progress |
 | 13 | Smart suggestions for Typst and math | Release 2 | planned |
-| 14 | Visual geometry and diagrams | Release 3 | planned |
-| 15 | Markdown import | Release 4 | planned |
-| 16 | LaTeX import | Release 4 | planned |
-| 17 | Public Windows release | Release 5 | planned |
+| 11 | Spell checking in Polish and English | Release 2 | planned |
+| 8 | Tables, code, images and links | Release 2 | in-progress |
+| 22 | Search screen | Release 3 | planned |
+| 26 | Recent folders | Release 3 | planned |
+| 27 | Duplicate and Show in Explorer | Release 3 | planned |
+| 29 | Float style, pins and autohide | Release 4 | planned |
+| 30 | Palette modes, note icons and tags | Release 4 | planned |
+| 14 | Visual geometry and diagrams | Release 5 | planned |
+| 15 | Markdown import | Release 6 | planned |
+| 16 | LaTeX import | Release 6 | planned |
+| 17 | Public Windows release | Release 7 | planned |
 
 ## Foundations
 
@@ -88,9 +90,9 @@ Bring Papier, the visual language in `design/claude-design`, into the app as tok
 
 ## Release 1: The thinnest usable whole
 
-One folder of notes, a page you type on that renders in place, full math, spell checking in Polish and English, and a PDF at the end. A student could take this into a real lecture.
+One folder of notes, a page you type on that renders in place, typeset math, the side by side view with A4 sheets, and a PDF at the end. A student could take this into a real lecture.
 
-Features 18 to 22 put the Papier look on the parts of this release the app already does. Screens that belong to later work stay with those features.
+Features 18 to 21, 23 to 25, and 28 put the Papier look on the parts of this release the app already does. Quick math entry, suggestions, and spell checking moved to Release 2, so the editor works fully before the interface gets more polish.
 
 ### 5. Workspace and note files
 Open a folder on disk, show its folders and notes as a tree, and let students create, rename, move and delete notes and folders, open notes they already have, and switch the app language between Polish and English in settings.
@@ -113,32 +115,6 @@ The heart of WYSITyp: you type on a page that renders in place for text, heading
 - [ ] Verify it: `/check verify rendered page editor`
 - [ ] Test it: `/test rendered page editor`
 
-### 7. Math editing
-Full math support that feels quick in a lecture: insert math inline or as its own block, type it with helpful symbol entry, see it render as you go, and click rendered math to change its source.
-**Done when:** a student can write equations, fractions, sums, integrals and aligned working at typing speed, spot a broken formula from a clear error rather than a blank space, and fix it in place.
-**Spec:** [0008. Typeset math and paste](../specs/0008-typeset-math-and-paste/index.md)
-**Code:** `src/lib/math.ts`, `src/lib/editor.ts`, `src/lib/insert.ts`, `src-tauri/src/math_render.rs`, `src-tauri/src/typst_engine.rs`
-- [x] Design it (spec): typeset-math decisions are in spec 0008. Symbol entry is still open.
-- [ ] Build it: `/develop math editing`
-  - [x] Typeset math on the page, a live preview, and `$` pairing
-  - [ ] Symbol entry
-- [ ] Verify it: `/check verify math editing`
-- [ ] Test it: `/test math editing`
-
-### 8. Tables, code, images and links
-Grow the page beyond prose and math with tables you can edit on the page, code blocks with clear structure, images you paste or drop into a note, and links that open where they promise.
-**Done when:** a student can paste a slide screenshot into a note and find the image file beside the note on disk, build a small table without touching source, and include a readable code block in the same note.
-**Spec:** [0008. Typeset math and paste](../specs/0008-typeset-math-and-paste/index.md)
-**Code:** `src/lib/paste.ts`, `src/lib/spans.ts`, `src/lib/editor.ts`, `src/lib/insert.ts`, `src-tauri/src/media.rs`, `src-tauri/src/files.rs`
-- [ ] Build it: `/develop tables, code, images and links`
-  - [x] Paste and drop a picture beside the note, and show it on the page
-  - [x] Code blocks and inline code on the rendered page
-  - [x] Links on the page, opened with Ctrl+click
-  - [x] Insert helpers for a later toolbar
-  - [ ] Table grid editor
-- [ ] Verify it: `/check verify tables, code, images and links`
-- [ ] Test it: `/test tables, code, images and links`
-
 ### 9. Source view and file safety
 Let students switch the whole note between the rendered page and its Typst source with both views always in step, save work as they type, recover gracefully after a crash, and stay safe when another tool changes the same file.
 **Done when:** switching views never loses a character or a cursor place, killing the app mid sentence loses nothing already typed, and a change made in another tool is surfaced to the student rather than silently overwritten.
@@ -155,11 +131,6 @@ Help students find and start notes fast: search across the text of every note in
   - [x] One recent list per folder (spec 0003 build plan), covers AC-1, AC-2, AC-3, AC-4, AC-8, AC-10
 - [x] Verify it: `/check verify search, recent notes and templates`
 - [x] Test it: `/test search, recent notes and templates`
-
-### 11. Spell checking in Polish and English · needs a decision
-Check spelling as students type, in Polish and in English, underline mistakes on the rendered page, offer corrections, respect math and Typst commands, and let students teach the checker words from their own subjects.
-**Done when:** a Polish paragraph and an English paragraph in one note are each checked in their own language, symbols and commands are never flagged, and a word a student adds stays accepted across notes.
-- [ ] Design it (spec): `/architect spell checking in Polish and English`
 
 ### 12. PDF export
 Turn the open note into a PDF through Typst itself, with page settings a student can choose, and when Typst reports an error, point back to the place in the note that caused it.
@@ -210,11 +181,6 @@ Reach the actions the app already has from the keyboard, through a command palet
 - [x] Design it (spec): `/architect command palette and shortcut sheet`
 - [x] Build it: `/develop command palette and shortcut sheet`
 
-### 22. Search screen · needs a decision
-Restyle search to match the export. Search still finds text inside notes, with the path, line, and snippet it already returns. Replace, and a separate search of folder names or file names, wait.
-**Done when:** a student can search note text and open a hit from a screen that matches the export, in both languages and both themes, and replace is not offered.
-- [ ] Design it (spec): `/architect search screen`
-
 ### 23. Tabs, loose notes and welcome page · in-progress
 Several notes stay open in a tab strip. A note can be a draft or a file the student picked outside the open folder. The welcome page is the three start actions and the last few notes.
 **Done when:** a student can open several notes, switch without losing the caret or undo, start a draft with no folder, save that draft with Save As, and see the same tabs after a restart. The welcome page shows when no tab is open.
@@ -253,16 +219,6 @@ Restyle the shell you already have to the fixed style of the approved design (`d
 - [x] Verify it: `/check verify fixed style shell`
 - [x] Test it: `/test fixed style shell`
 
-### 26. Recent folders · needs a decision
-Remember recently opened note folders in Rust settings and offer them on the welcome page and at the top of the sidebar folder menu, opening a chosen folder by index so the page never sends a root path.
-**Done when:** a student can switch between recent folders from the welcome page or the folder menu without leaving the app's path invariant, and missing folders drop cleanly with a clear message.
-- [ ] Design it (spec): `/architect recent folders`
-
-### 27. Duplicate and Show in Explorer · needs a decision
-Add Duplikuj (Duplicate) and Pokaż w Eksploratorze (Show in Explorer) to the sidebar row menu, backed by Rust commands checked through `access.rs` so the page never chooses disk paths.
-**Done when:** a student can duplicate a note beside the original with a safe numbered name or highlight a note or folder in Windows Explorer from its row menu.
-- [ ] Design it (spec): `/architect duplicate and show in explorer`
-
 ### 28. Page view and problems panel · in-progress
 Extend features 6 and 9 with the page view and problems dock from slice 3 of the approved design (`design/prototype/HANDOFF.md`, sections 6 and 18): a draggable split divider, A4 sheets with fit width, fit page, and zoom, the vertical right rail view bar with a slanted page counter, a floating selection toolbar in page view, a collapsible problems panel (`Ctrl+J`) with clickable status bar counts, and a floating error box over the page. CodeMirror stays the single live document. Pins, autohide, float style, palette modes, deco, tags, search and replace, insert dialogs, and AI buttons wait for later slices so no dead control appears.
 **Done when:** a student can resize the split pane, zoom or fit A4 sheets from the right rail, format a page selection or jump to source, read errors and warnings in the problems panel or error box, and jump straight to the right line and column, in Polish and English, in light and dark, and at a narrow window.
@@ -278,21 +234,88 @@ Extend features 6 and 9 with the page view and problems dock from slice 3 of the
 - [ ] Verify it: `/check verify page view and problems panel`
 - [x] Test it: `/test page view and problems panel`
 
-## Release 2: Faster typing
+## Release 2: A working editor
+
+A working editor on the interface you already have: quick math symbol entry, smart suggestions as you type, spell checking in Polish and English, and tables, links and images you can insert without writing source. Suggestions come after math because they build on its symbol list.
+
+### 7. Math editing
+Full math support that feels quick in a lecture: insert math inline or as its own block, type it with helpful symbol entry, see it render as you go, and click rendered math to change its source.
+**Done when:** a student can write equations, fractions, sums, integrals and aligned working at typing speed, spot a broken formula from a clear error rather than a blank space, and fix it in place.
+**Spec:** [0008. Typeset math and paste](../specs/0008-typeset-math-and-paste/index.md)
+**Code:** `src/lib/math.ts`, `src/lib/editor.ts`, `src/lib/insert.ts`, `src-tauri/src/math_render.rs`, `src-tauri/src/typst_engine.rs`
+- [x] Design it (spec): typeset-math decisions are in spec 0008. Symbol entry is still open.
+- [ ] Build it: `/develop math editing`
+  - [x] Typeset math on the page, a live preview, and `$` pairing
+  - [ ] Symbol entry: a symbol picker and symbols by Typst name (design it first: `/architect math symbol entry`)
+- [ ] Verify it: `/check verify math editing`
+- [ ] Test it: `/test math editing`
 
 ### 13. Smart suggestions for Typst and math · needs a decision
 As a student types, offer Typst functions, math symbols, ready made pieces of content, and pointers to headings, labels and figures in their own notes, ranked so the likely thing comes first and the list never gets in the way of fast typing.
 **Done when:** a student can complete a command or symbol without leaving the keyboard, insert a reference to an earlier figure from the same folder of notes, and dismiss suggestions instantly when they just want to write.
 - [ ] Design it (spec): `/architect smart suggestions for Typst and math`
 
-## Release 3: Figures
+### 11. Spell checking in Polish and English · needs a decision
+Check spelling as students type, in Polish and in English, underline mistakes on the rendered page, offer corrections, respect math and Typst commands, and let students teach the checker words from their own subjects.
+**Done when:** a Polish paragraph and an English paragraph in one note are each checked in their own language, symbols and commands are never flagged, and a word a student adds stays accepted across notes.
+- [ ] Design it (spec): `/architect spell checking in Polish and English`
+
+### 8. Tables, code, images and links
+Grow the page beyond prose and math with tables you can edit on the page, code blocks with clear structure, images you paste or drop into a note, and links that open where they promise.
+**Done when:** a student can paste a slide screenshot into a note and find the image file beside the note on disk, build a small table without touching source, and include a readable code block in the same note.
+**Spec:** [0008. Typeset math and paste](../specs/0008-typeset-math-and-paste/index.md)
+**Code:** `src/lib/paste.ts`, `src/lib/spans.ts`, `src/lib/editor.ts`, `src/lib/insert.ts`, `src-tauri/src/media.rs`, `src-tauri/src/files.rs`
+- [ ] Build it: `/develop tables, code, images and links`
+  - [x] Paste and drop a picture beside the note, and show it on the page
+  - [x] Code blocks and inline code on the rendered page
+  - [x] Links on the page, opened with Ctrl+click
+  - [x] Insert helpers for a later toolbar
+  - [ ] Table grid editor (design it first: `/architect tables, links and images`)
+  - [ ] Link and image dialogs
+- [ ] Verify it: `/check verify tables, code, images and links`
+- [ ] Test it: `/test tables, code, images and links`
+
+## Release 3: Files and search
+
+Find and reach notes faster: a search screen, recent folders, and two more row actions in the sidebar.
+
+### 22. Search screen · needs a decision
+Restyle search to match the export. Search still finds text inside notes, with the path, line, and snippet it already returns. Replace, and a separate search of folder names or file names, wait.
+**Done when:** a student can search note text and open a hit from a screen that matches the export, in both languages and both themes, and replace is not offered.
+- [ ] Design it (spec): `/architect search screen`
+
+### 26. Recent folders · needs a decision
+Remember recently opened note folders in Rust settings and offer them on the welcome page and at the top of the sidebar folder menu, opening a chosen folder by index so the page never sends a root path.
+**Done when:** a student can switch between recent folders from the welcome page or the folder menu without leaving the app's path invariant, and missing folders drop cleanly with a clear message.
+- [ ] Design it (spec): `/architect recent folders`
+
+### 27. Duplicate and Show in Explorer · needs a decision
+Add Duplikuj (Duplicate) and Pokaż w Eksploratorze (Show in Explorer) to the sidebar row menu, backed by Rust commands checked through `access.rs` so the page never chooses disk paths.
+**Done when:** a student can duplicate a note beside the original with a safe numbered name or highlight a note or folder in Windows Explorer from its row menu.
+- [ ] Design it (spec): `/architect duplicate and show in explorer`
+
+## Release 4: Interface polish
+
+The rest of the approved look, once the editor and the file features work: the float style with pins and autohide, then the palette modes, note icons and tags.
+
+### 29. Float style, pins and autohide · needs a decision
+Add the second look from the approved design (`design/prototype/HANDOFF.md`, section 5): the float style with acrylic panels over a Mica backdrop, and a pin on each of the four panels around the note, so an unpinned panel hides at its edge and slides in when you need it. Settings already stores `ui_style` and the four autohide keys, and this feature gives them their controls.
+**Done when:** a student can switch between the fixed and float styles in settings or the palette, pin or unpin the sidebar, the top panel, the view bar, and the status bar, and an unpinned panel slides in from its edge without covering a pinned one, in light and dark, and at a narrow window.
+- [ ] Design it (spec): `/architect float style, pins and autohide`
+
+### 30. Palette modes, note icons and tags · needs a decision
+Grow the command palette with the `> ? @ # :` modes from the design, let students give a note or folder an icon and one of nine colours, and tag notes by subject with a tag bar in the top panel (`design/prototype/HANDOFF.md`, sections 9 and 13). Where icons and tags are stored is a decision for the spec. An icon or a colour never goes into the note.
+**Done when:** a student can jump to a note, a heading, or a line from the palette, mark a subject folder with a colour and an icon seen in the tree and the tabs, and find notes by a tag.
+- [ ] Design it (spec): `/architect palette modes, note icons and tags`
+
+## Release 5: Figures
 
 ### 14. Visual geometry and diagrams · needs a decision
 Build diagrams on the page with shapes, lines, angles, labels, grids and function plots, while the app writes the Typst drawing code for the figure, so the result stays editable as plain Typst forever.
 **Done when:** a student can draw a labelled triangle or a plotted function without writing drawing code by hand, reopen the note and adjust the figure on the page, and read the figure as ordinary Typst in source view.
 - [ ] Design it (spec): `/architect visual geometry and diagrams`
 
-## Release 4: Bringing work in
+## Release 6: Bringing work in
 
 ### 15. Markdown import · needs a decision
 Bring Markdown notes into a folder as Typst files, keeping headings, lists, links, images and math as faithful as the design finds honestly possible, and telling the student plainly about anything that could not come across.
@@ -304,7 +327,7 @@ Bring LaTeX notes into a folder as Typst files, with the same promise as Markdow
 **Done when:** a student can bring a LaTeX problem set across and trust its equations, with a short list of anything that changed meaning or was left behind.
 - [ ] Design it (spec): `/architect LaTeX import`
 
-## Release 5: Into students hands
+## Release 7: Into students hands
 
 ### 17. Public Windows release · needs a decision
 Package WYSITyp so other students can install it on Windows with no fuss, learn it from help written in Polish and English, and update it safely, while the app keeps its promises of no account, no tracking and notes that stay plain files.
@@ -324,7 +347,7 @@ Kept on purpose, so the plan stays honest about what waits.
 - **Help with sentences beyond spelling**: grammar and style help in Polish and English waits behind spell checking.
 - **Files of any kind stored inside a note**: images belong in Release 1; general attachments wait.
 - **Toolbar controls that need a dialog**: the toolbar layout, its overflow menu, compact and full, and the plain wrap and insert actions moved to feature 25. The symbol picker, shapes, references, theorem blocks, and the table, image, and link dialogs still wait, so the toolbar never offers a dead control.
-- **Subject tags and preview paragraphs** on the start screen.
+- **Preview paragraphs** on the start screen. Subject tags moved to feature 30.
 - **Search replace, and search by folder name or file name**, drawn on the search screen.
 - **Symbol picker, table grid, and shapes**: they wait with math editing, tables, and visual geometry.
 - **Backups in settings**: packages, shortcut editing, privacy, and about moved to feature 24. Backups are not in the approved design and still wait.
