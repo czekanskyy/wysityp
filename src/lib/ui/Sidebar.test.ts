@@ -281,6 +281,10 @@ describe("Sidebar", () => {
     // A row that is not renamable ignores F2.
     key(document.querySelector<HTMLElement>("[data-id='top.typ']")!, "F2");
     expect(props.onRename).toHaveBeenCalledTimes(1);
+    // Move the roving tab stop away so Esc must restore it with focus.
+    key(folderRow!, "ArrowDown");
+    await settle();
+    expect(folderRow?.getAttribute("tabindex")).toBe("-1");
 
     const rename: SidebarRename = {
       id: "lectures",
@@ -307,6 +311,15 @@ describe("Sidebar", () => {
       new KeyboardEvent("keydown", { key: "Escape", cancelable: true }),
     );
     expect(rename.onCancel).toHaveBeenCalledTimes(1);
+    // The input is gone after the cancel, and the row takes the focus back.
+    props.rename = null;
+    await settle();
+    expect(document.activeElement).toBe(
+      document.querySelector("[data-id='lectures']"),
+    );
+    expect(
+      document.querySelector("[data-id='lectures']")?.getAttribute("tabindex"),
+    ).toBe("0");
 
     props.rename = { ...rename, error: "That name is already taken." };
     await settle();

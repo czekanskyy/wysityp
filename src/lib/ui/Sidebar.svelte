@@ -105,12 +105,28 @@
 
   type Branch = { item: SidebarItem; kids: Branch[] };
 
-  // Esc cancels an inline rename, below a menu or a dialog (AC-41).
+  // Esc cancels an inline rename, below a menu or a dialog (AC-41). The input
+  // leaves the row, so focus goes back to the row that was being renamed.
   $effect(() => {
     const cancel = rename?.onCancel;
-    if (!cancel) return;
-    return registerLayer("rename", cancel);
+    const id = rename?.id;
+    if (!cancel || id === undefined) return;
+    return registerLayer("rename", () => {
+      cancel();
+      void tick().then(() => focusRow(id));
+    });
   });
+
+  function focusRow(id: string) {
+    const item = items.find((entry) => entry.id === id);
+    if (item) remember(item.sectionId, id);
+    for (const row of navEl?.querySelectorAll<HTMLElement>(".tree-row") ?? []) {
+      if (row.dataset.id === id) {
+        row.focus();
+        return;
+      }
+    }
+  }
 
   /** The rename input takes focus with its text selected. */
   function focusRename(node: HTMLInputElement) {
@@ -127,6 +143,7 @@
     }
   }
 
+  let navEl = $state<HTMLElement | null>(null);
   let activeByRoot = $state<Record<string, string>>({});
   let fadeTop = $state(false);
   let fadeBottom = $state(false);
@@ -414,7 +431,7 @@
   {/each}
 {/snippet}
 
-<nav class="sidebar" aria-label={navLabel}>
+<nav class="sidebar" aria-label={navLabel} bind:this={navEl}>
   <div class="sb-head">
     <div class="brand">
       <span class="mark" aria-hidden="true">{mark}</span>
