@@ -61,9 +61,11 @@ export function showsRendered(view: NoteView): boolean {
 }
 
 /**
- * A save may run only for the note that is open, and an autosave must
- * not run while a disk conflict is unresolved or for a stale revision.
- * `force` is the explicit overwrite. It still cannot target another note.
+ * A save may run only for the note that is open, a clean settled note
+ * (`phase === "saved"` without a conflict) is never written by either
+ * autosave or manual save, and an autosave pauses while a disk conflict
+ * is unresolved or for a stale revision. `force` is the explicit
+ * overwrite. It still cannot target another note.
  */
 export function shouldRunSave(
   open: OpenNote | null,
@@ -76,7 +78,8 @@ export function shouldRunSave(
   if (open.id !== ticket.id || open.path !== ticket.path) return false;
   if (origin === "force") return true;
   if (open.revision !== ticket.revision) return false;
-  if (origin === "auto" && (conflict || phase === "saved")) return false;
+  if (origin === "auto" && conflict) return false;
+  if (phase === "saved" && !conflict) return false;
   return true;
 }
 

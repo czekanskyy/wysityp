@@ -25,6 +25,7 @@ const hoisted = vi.hoisted(() => ({
     chooseDraftsDir: vi.fn(),
     holdClose: vi.fn(),
     saveNote: vi.fn(),
+    saveDraftAs: vi.fn(),
     renderNote: vi.fn(),
     noteChangedOnDisk: vi.fn(),
     listDrafts: vi.fn(),
@@ -1001,6 +1002,53 @@ describe("closing the active tab", () => {
     expect(writes[0]).toContain("Q");
     expect(session.active?.dirty).toBe(false);
     stage.unmount();
+  });
+
+  // A note that has not changed is never written (AGENTS.md, invariants).
+  it("never writes an unchanged CRLF note on Ctrl+S, then saves once after an edit", async () => {
+    const { session, stage } = await twoTabs(
+      settings({ autosave: false }),
+      crlf,
+    );
+    await session.saveActive();
+    await settle();
+    expect(api.saveNote).not.toHaveBeenCalled();
+
+    session.editor?.insertText("Q");
+    flushSync();
+    await session.saveActive();
+    await settle();
+    expect(writesTo("C:\\Notes\\sample.typ")).toHaveLength(1);
+
+    await session.saveActive();
+    await settle();
+    expect(writesTo("C:\\Notes\\sample.typ")).toHaveLength(1);
+    stage.unmount();
+  });
+
+  it("still opens Save As on Ctrl+S for an unchanged draft", async () => {
+    api.restoreSession.mockResolvedValue({
+      files: [
+        {
+          path: "C:\\Data\\drafts\\untitled.typ",
+          text: "= \n",
+          fingerprint: { size: 3, modified: 1 },
+          draft: true,
+          template: false,
+        },
+      ],
+      active: "C:\\Data\\drafts\\untitled.typ",
+    });
+    api.saveDraftAs.mockResolvedValue(null);
+    const session = await start(settings());
+
+    await session.saveActive();
+    await settle();
+
+    expect(api.saveDraftAs).toHaveBeenCalledWith(
+      "C:\\Data\\drafts\\untitled.typ",
+    );
+    expect(api.saveNote).not.toHaveBeenCalled();
   });
 
   // covers: AC-22

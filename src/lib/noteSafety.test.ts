@@ -134,9 +134,13 @@ describe("shouldRunSave", () => {
     ).toBe(false);
   });
 
-  it("keeps a manual save and an explicit overwrite", () => {
+  it("keeps a manual save for unsaved or conflicted notes and an explicit overwrite", () => {
     expect(shouldRunSave(open, ticket(), true, "unsaved", "manual")).toBe(true);
-    expect(shouldRunSave(open, ticket(), false, "saved", "manual")).toBe(true);
+    expect(shouldRunSave(open, ticket(), true, "saved", "manual")).toBe(true);
+    expect(shouldRunSave(open, ticket(), false, "unsaved", "manual")).toBe(
+      true,
+    );
+    expect(shouldRunSave(open, ticket(), false, "saved", "manual")).toBe(false);
     expect(shouldRunSave(open, ticket(), true, "unsaved", "force")).toBe(true);
     expect(
       shouldRunSave(open, ticket({ revision: 1 }), true, "unsaved", "manual"),
