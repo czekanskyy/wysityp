@@ -448,14 +448,14 @@ Settled here because the owner was away and the call is not theirs. Each is the 
 22. The Esc order (AC-41) and the overlay sidebar closing on a click away (AC-4) are additions; the prototype only positions the sidebar at 760 px.
 23. Copy path writes the absolute path for a loose note or a draft, and the folder relative key joined to the folder path for a folder note.
 
-## Decisions waiting for the user
+## Owner decisions
 
-Each one is built on the named default meanwhile.
+All four decisions are settled.
 
-- **D1. Recent folders.** The prototype shows recent folders on the welcome page and at the top of the folder menu. The app does not store them, and opening one by path would have the page send a root, which breaks the invariant. Doing it needs a Rust stored list and an open by index command. *Default meanwhile:* not built; the welcome keeps recent notes.
-- **D2. The greeting.** Spec 0005 shows a daily phrase and the spoken name (`greeting_name`). The prototype shows a time of day greeting with no name. *Default meanwhile:* the prototype greeting; `greeting.ts` and `greeting_name` stay unused, and the saved name idea in Deferred stays there.
-- **D3. Language in the sidebar.** Spec 0005 put a language select in the footer. The prototype has it only in Settings › Ogólne. *Default meanwhile:* only in settings.
-- **D4. Duplicate and Show in Explorer.** The prototype's row menu has Duplikuj and Pokaż w Eksploratorze. Neither is in any slice of the build order. *Default meanwhile:* not built; listed in Follow-up.
+- **D1. Recent folders:** Decided — approved as a separate feature after slice 2; enrolled as feature 26 in `docs/scope/scope.md` (Rust-stored list in `settings.json` + `open_recent_folder(index)` so the page never sends a root path).
+- **D2. The greeting:** Decided — keep the prototype time-of-day greeting with no name; unused `greetingIndex`, `greeting_0..greeting_6`, `greeting_name`, `saved_display_name`, `spoken_word`, and `whoami` were removed.
+- **D3. Language in the sidebar:** Decided — keep language selection only in Settings › Ogólne.
+- **D4. Duplicate and Show in Explorer:** Decided — approved as a separate feature after slice 2; enrolled as feature 27 in `docs/scope/scope.md`.
 
 ## Deferred to later slices
 
@@ -465,7 +465,7 @@ Each one is built on the named default meanwhile.
 | 4. Float style | `ui_style`, Styl interfejsu in settings, acrylic and Mica, the four pins, `top_autohide`, `sb_autohide`, `status_autohide`, `vtb_autohide`, spring motion |
 | 5. Palette and organising | Palette modes `> ? @ # :`, go to line from the status bar, note and folder icon and colour (deco picker and item colours in the tree, tabs, and cards), tags (top bar chips, tag dialog, start page tag filter, card tags), search and replace with grouped results and `Ctrl+F` / `Ctrl+H` |
 | 6. Insert dialogs | Symbol picker, shapes, theorem blocks, link dialog, image dialog, table dialog |
-| Not in this build order | AI assistant; section 15 prototype only items; recent folders (D1); duplicate and Show in Explorer (D4); preview paragraphs on cards |
+| Not in this build order | AI assistant; section 15 prototype only items; preview paragraphs on cards (recent folders and duplicate / Show in Explorer are enrolled as features 26 and 27 in `docs/scope/scope.md`) |
 
 ## Supersedes and contradicts
 
@@ -528,14 +528,14 @@ Skateboard: each milestone leaves the app usable and is one commit. Shared piece
 
 **Neutral**:
 - Two small Rust commands (`list_drafts`, `close_workspace`), no new settings key, no new package.
-- `greeting.ts` and `greeting_name` stay in the code, unused, until D2 is answered.
+- Unused `greetingIndex`, `greeting_0..greeting_6`, `greeting_name`, `saved_display_name`, `spoken_word`, and `whoami` were removed once D2 settled.
 
 ## Follow-up
 
-- [ ] Ask the owner D1 to D4.
-- [ ] Recent folders need their own small design (Rust list, open by index) if D1 is yes.
-- [ ] Duplicate and Show in Explorer need a scope row if D4 is yes.
-- [ ] After milestone 8, run `/check verify fixed style shell` side by side with the prototype at 1440 × 900 in light and dark (HANDOFF section 18).
+- [x] Ask the owner D1 to D4.
+- [ ] Design recent folders (Rust list in `settings.json`, open by index) as feature 26 in `docs/scope/scope.md`.
+- [ ] Design Duplicate and Show in Explorer as feature 27 in `docs/scope/scope.md`.
+- [x] After milestone 8, run `/check verify fixed style shell` side by side with the prototype at 1440 × 900 in light and dark (HANDOFF section 18).
 
 ## Rationale
 

@@ -31,6 +31,8 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 23 | Tabs, loose notes and welcome page | Release 1 | in-progress |
 | 24 | Settings modal and settings keys | Release 1 | done |
 | 25 | Fixed style shell | Release 1 | done |
+| 26 | Recent folders | Release 1 | planned |
+| 27 | Duplicate and Show in Explorer | Release 1 | planned |
 | 13 | Smart suggestions for Typst and math | Release 2 | planned |
 | 14 | Visual geometry and diagrams | Release 3 | planned |
 | 15 | Markdown import | Release 4 | planned |
@@ -237,7 +239,7 @@ Replace the small appearance dialog with the large settings modal from the appro
 ### 25. Fixed style shell · done
 Restyle the shell you already have to the fixed style of the approved design (`design/prototype/HANDOFF.md`, sections 5 to 8 and step 2 of section 18): the sidebar, the top panel with tabs and the toolbar, the status bar, toasts, dialog chrome, and the start page. The toolbar gains its overflow menu, the compact and full layouts, and the plain wrap and insert actions that need no dialog. Settings gains the controls for `toolbar`, `status_bar`, and `preview_tabs`. The page view, the float style, palette modes, tags, and insert dialogs come in later slices.
 **Done when:** a student sees the sidebar, tabs, toolbar, status bar, toasts, dialogs, and start page drawn as the prototype draws them, in Polish and English, in light and dark, and at a narrow window. The toolbar folds into its more menu instead of wrapping, and the three new settings change the shell at once and stay after a restart. No control promises an action the app does not have.
-**Spec:** [0011. Fixed style shell](../specs/0011-fixed-style-shell/index.md) (four owner decisions open: recent folders, greeting, language in the sidebar, duplicate and Show in Explorer)
+**Spec:** [0011. Fixed style shell](../specs/0011-fixed-style-shell/index.md)
 **Code:** `src/lib/toasts.ts`, `src/lib/layers.ts`, `src/lib/ui/Toasts.svelte`, `src/lib/ui/Dialog.svelte`, `src/lib/ui/ConfirmDialog.svelte`, `src/lib/ui/Popover.svelte`, `src/lib/ui/Menu.svelte`, `src/lib/ui/Sidebar.svelte`, `src/lib/shell/TabStrip.svelte`, `src/lib/shell/TopBar.svelte`, `src/lib/shell/NoteStage.svelte`, `src/lib/shell/EditorToolbar.svelte`, `src/lib/shell/StatusBar.svelte`, `src/lib/statusbar.ts`, `src/lib/shell/StartPage.svelte`, `src/lib/shell/Welcome.svelte`, `src/lib/startPage.ts`, `src/lib/toolbarLayout.ts`, `src/lib/toolbarActions.ts`, `src/lib/editor.ts`, `src/lib/actions.ts`, `src/lib/ui/SettingsModal.svelte`, `src/lib/tabs.ts`, `src/lib/sidebarModel.ts`, `src/lib/state/session.svelte.ts`, `src/lib/api.ts`, `src-tauri/src/access.rs`, `src-tauri/src/commands.rs`, `src/App.svelte`, `src/styles/shell.css`
 - [x] Design it (spec): `/architect fixed style shell`
 - [x] Build it: `/develop fixed style shell`
@@ -249,6 +251,16 @@ Restyle the shell you already have to the fixed style of the approved design (`d
   - [x] Start page and welcome page (milestone 8: AC-5, AC-34 to AC-36, AC-38, AC-39, AC-41)
 - [x] Verify it: `/check verify fixed style shell`
 - [x] Test it: `/test fixed style shell`
+
+### 26. Recent folders · needs a decision
+Remember recently opened note folders in Rust settings and offer them on the welcome page and at the top of the sidebar folder menu, opening a chosen folder by index so the page never sends a root path.
+**Done when:** a student can switch between recent folders from the welcome page or the folder menu without leaving the app's path invariant, and missing folders drop cleanly with a clear message.
+- [ ] Design it (spec): `/architect recent folders`
+
+### 27. Duplicate and Show in Explorer · needs a decision
+Add Duplikuj (Duplicate) and Pokaż w Eksploratorze (Show in Explorer) to the sidebar row menu, backed by Rust commands checked through `access.rs` so the page never chooses disk paths.
+**Done when:** a student can duplicate a note beside the original with a safe numbered name or highlight a note or folder in Windows Explorer from its row menu.
+- [ ] Design it (spec): `/architect duplicate and show in explorer`
 
 ## Release 2: Faster typing
 
@@ -302,9 +314,6 @@ Kept on purpose, so the plan stays honest about what waits.
 - **Backups in settings**: packages, shortcut editing, privacy, and about moved to feature 24. Backups are not in the approved design and still wait.
 - **Delete to the Recycle Bin** (from spec 0010): delete is permanent today. The settings switch to skip the delete question waits until a deleted note can come back.
 - **Settings with no behaviour yet** (from spec 0010): `spellcheck`, `ui_style`, and the autohide keys are stored and checked, but get no control until their feature ships. `toolbar`, `status_bar`, and `preview_tabs` get their controls in feature 25. The AI assistant section is not built.
-- **Recent folders** (from spec 0011, owner decision D1): the prototype lists them on the welcome page and in the folder menu. They need a list Rust keeps and an open by index command, because the page never sends a folder.
-- **Duplicate and Show in Explorer** (from spec 0011, owner decision D4): row menu actions in the prototype that no slice builds yet.
-- **Saved greeting name** (from spec 0005): one word the student can set. The shell already reads `display_name`. The editor waits, and it does not block the shell.
 
 ## Legend
 
