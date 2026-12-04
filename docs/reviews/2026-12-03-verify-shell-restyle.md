@@ -152,3 +152,21 @@ Not measured side by side in the prototype: menus, palette chrome, the start pag
 ## Not proven or skipped
 
 AC-2 at other UI sizes, AC-8 tooltip and empty folder sentence, AC-10 fade with a scrollable tree, AC-16 `⋯` tabs menu, reduced motion on the toast beyond the computed durations, prototype side by side for menus, palette, start and welcome at 760, the console after the restart.
+
+## Resolution
+
+Fixed on `feat/shell-restyle` (2026-12-03 and 2026-12-04):
+
+- **D1 (AC-13, AC-33, Visual 9, row menu clipped by sidebar):** fixed in `6592e8c`. `Menu` opens as a manual popover in the top layer, outside the sidebar body's `mask-image` and `overflow: hidden`.
+- **D2 (AC-14, AC-16, stray tab trigger and free tab width):** fixed in `9a0b4f6` (`Menu` draws a trigger only when `at === undefined`, not when `at` is `null`) and `7a7ac80` (point mode omits the `.menu-wrap` span so `.tabs` has no extra flex child or 4 px gap).
+- **D3 (AC-5, Visual 7, brand mark initial):** fixed in `d891fd2`. The sidebar brand mark stays `"W"`.
+- **Visual 1 (tab strip `+` and `⋯` button size):** fixed in `b2bd593` (buttons use `ibtn sm`, 28 by 28 px).
+- **Visual 2 (view switch and toolbar height):** fixed in `4e2f572` (`.wt-toolbar .tb-r button.seg-option` is 22 px high, keeping the view switch at 28 px and the toolbar at 41 px).
+- **Visual 3 (small button text size):** fixed in `c26aa6d` (`button.btn.sm` uses `12px`).
+- **Visual 4 (root row count colour):** fixed in `d2e63d2` (`.sb button.root-btn .badge` uses `--color-text-muted`).
+- **Visual 6 (status bar problem counts):** fixed in `ff5583a` (`st_errors_*` and `st_warnings_*` use Polish and English plural forms such as `"1 błąd"`, and `.err-cnt`, `.warn-cnt`, `.ok-cnt` match the prototype weight, gap, margin, and padding).
+- **Visual 8 (folder menu width past 208 px):** resolved in `6592e8c` (opening in the top layer escapes the transformed `.root-act` containing block so the menu grows past 13 rem to fit `"Utwórz przykładową notatkę"`).
+- **Observation (rename Esc focus):** fixed in `dd66f8f`. Cancelling an inline rename with `Esc` updates the roving tab stop and returns focus to the renamed row.
+- **Observation (new folder and new note from root row):** fixed in `54b1d94`. Root row actions and the folder menu always create notes and folders in the workspace root (`""`), even when a subfolder is chosen.
+- **Observation (clipboard error toast):** fixed in `b2e4317`. Clipboard write errors show the translated `st_copy_failed` message instead of the raw engine text, and `st_copy_failed` was added to both message files and the spec 0011 copy table.
+- **Spec AC-43 typo:** fixed in `f1cf572` (`docs/specs/0011-fixed-style-shell/index.md` intro changed from `AC-40 to AC-43` to `AC-40 to AC-42`).
