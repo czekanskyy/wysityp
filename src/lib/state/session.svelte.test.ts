@@ -1629,6 +1629,39 @@ describe("the status bar (spec 0011 M7)", () => {
     stage.unmount();
   });
 
+  // covers: AC-29, AC-38
+  it("shows a translated toast instead of raw engine text when the clipboard rejects", async () => {
+    const raw =
+      "Failed to execute 'writeText' on 'Clipboard': Document is not focused.";
+    const writeText = vi.fn().mockRejectedValue(new DOMException(raw));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const pl = await bar(settings({ locale: "pl" }));
+    api.noteFullPath.mockResolvedValue("C:\\Studia\\Notes\\a.typ");
+    pl.root()?.querySelector<HTMLButtonElement>("button.path")?.click();
+    await settle();
+    expect(pl.session.toasts.at(-1)?.type).toBe("err");
+    expect(pl.session.toasts.at(-1)?.text).toBe(
+      "Nie udało się skopiować ścieżki do schowka.",
+    );
+    expect(pl.session.toasts.at(-1)?.text).not.toContain(raw);
+    pl.stage.unmount();
+    stop?.();
+
+    const en = await bar(settings({ locale: "en" }));
+    api.noteFullPath.mockResolvedValue("C:\\Studia\\Notes\\a.typ");
+    en.root()?.querySelector<HTMLButtonElement>("button.path")?.click();
+    await settle();
+    expect(en.session.toasts.at(-1)?.type).toBe("err");
+    expect(en.session.toasts.at(-1)?.text).toBe(
+      "Could not copy the path to the clipboard.",
+    );
+    expect(en.session.toasts.at(-1)?.text).not.toContain(raw);
+    en.stage.unmount();
+  });
+
   // covers: AC-29
   it("shows the caret line and column, the words, and the Typst version", async () => {
     const { session, stage, root } = await bar();

@@ -1357,12 +1357,18 @@ export class Session {
 
   /** Rust turns the key into the real path through the gate (Assumption 23). */
   private async copyToClipboard(key: string): Promise<void> {
+    let path: string;
     try {
-      const path = await api.noteFullPath(key);
-      await navigator.clipboard.writeText(path);
-      this.notify("ok", m.st_copied({ path }));
+      path = await api.noteFullPath(key);
     } catch (error) {
       this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(path);
+      this.notify("ok", m.st_copied({ path }));
+    } catch {
+      this.notify("err", m.st_copy_failed());
     }
   }
 

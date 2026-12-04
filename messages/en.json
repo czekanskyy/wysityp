@@ -428,6 +428,7 @@
   "menu_copy_path": "Copy path",
   "menu_reveal": "Show in tree",
   "st_copied": "Path copied: {path}",
+  "st_copy_failed": "Could not copy the path to the clipboard.",
   "set_preview_tabs": "Preview tabs",
   "set_preview_tabs_hint": "A single click in the tree opens an italic tab that the next one replaces. Editing or a double click keeps it.",
   "tb_more": "More tools",

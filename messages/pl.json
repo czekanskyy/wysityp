@@ -428,6 +428,7 @@
   "menu_copy_path": "Kopiuj ścieżkę",
   "menu_reveal": "Pokaż w drzewie",
   "st_copied": "Skopiowano ścieżkę: {path}",
+  "st_copy_failed": "Nie udało się skopiować ścieżki do schowka.",
   "set_preview_tabs": "Karty podglądu",
   "set_preview_tabs_hint": "Pojedyncze kliknięcie w drzewie otwiera kartę kursywą, którą zastąpi następna. Edycja albo podwójne kliknięcie ją przypina.",
   "tb_more": "Więcej narzędzi",

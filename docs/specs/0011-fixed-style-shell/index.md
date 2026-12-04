@@ -352,6 +352,7 @@ Every string below is new unless marked *existing*. Keys are a suggestion; `/dev
 | `st_saved` / `st_unsaved` / `st_saving` / `st_conflict` / `st_failed` | Zapisano / Nie zapisano / Zapisuję… / Konflikt z dyskiem / Błąd zapisu | Saved / Not saved / Saving… / Conflict with disk / Save failed |
 | `st_copy_path` | Kopiuj ścieżkę | Copy path |
 | `st_copied` | Skopiowano ścieżkę: {path} | Path copied: {path} |
+| `st_copy_failed` | Nie udało się skopiować ścieżki do schowka. | Could not copy the path to the clipboard. |
 | `st_caret` | Wr {line}, kol {column} | Ln {line}, Col {column} |
 | `st_words_one` / `_few` / `_many` | {count} słowo / {count} słowa / {count} słów | {count} word / {count} words / {count} words |
 | `st_typst` | Typst {version} | Typst {version} |
