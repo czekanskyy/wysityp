@@ -3187,21 +3187,25 @@ describe("problems panel and Ctrl+J (spec 0012 M4)", () => {
         head: "= Nagłówek\n#bad_inc".length,
       });
 
-      // Clicking the same already-open included file switches tabs without re-calling openNote.
+      // Clicking the same already-open CRLF included file switches tabs without re-calling openNote and maps CRLF byte offsets.
       await session.focusTab(tabA);
       await settle();
       api.openNote.mockClear();
       await session.jumpToTabDiagnostic(tabA, {
         severity: "error",
         file: "inc.typ",
-        start: new TextEncoder().encode("= Nagłówek\n").length,
-        end: new TextEncoder().encode("= Nagłówek\n#bad_inc").length,
+        start: incStart,
+        end: incEnd,
         message: "bad include",
         hints: [],
       });
       await settle();
       expect(api.openNote).not.toHaveBeenCalled();
       expect(session.active?.key).toBe("inc.typ");
+      expect(session.editor?.getPlace()).toMatchObject({
+        anchor: "= Nagłówek\n".length,
+        head: "= Nagłówek\n#bad_inc".length,
+      });
 
       // Draft tab with included file shows pb_included_file info toast (never tries workspace include).
       api.openNote.mockResolvedValueOnce({

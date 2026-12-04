@@ -109,6 +109,7 @@
   });
 
   $effect(() => {
+    void session.uiSize;
     const node = stageEl;
     if (!node) return;
     const updateHeight = () => {
@@ -127,6 +128,12 @@
     const observer = new ResizeObserver(updateHeight);
     observer.observe(node);
     return () => observer.disconnect();
+  });
+
+  $effect(() => {
+    return () => {
+      if (dragging) document.body.style.cursor = "";
+    };
   });
 
   function toggleGroup(tabId: number) {

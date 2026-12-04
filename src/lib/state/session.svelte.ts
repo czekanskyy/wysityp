@@ -1820,8 +1820,18 @@ export class Session {
         existing.id === this.activeId
           ? (this.editor?.getText() ?? existing.text)
           : existing.text;
-      const start = byteOffsetToUtf16(source, diagnostic.start);
-      const end = byteOffsetToUtf16(source, diagnostic.end);
+      const rawSource =
+        existing.eol === "\r\n" ? source.replace(/\n/g, "\r\n") : source;
+      const rawStart = byteOffsetToUtf16(rawSource, diagnostic.start);
+      const rawEnd = byteOffsetToUtf16(rawSource, diagnostic.end);
+      const start =
+        existing.eol === "\r\n"
+          ? editorText(rawSource.slice(0, rawStart)).length
+          : rawStart;
+      const end =
+        existing.eol === "\r\n"
+          ? editorText(rawSource.slice(0, rawEnd)).length
+          : rawEnd;
       const anchor = Math.min(start, end);
       const head = end > start ? end : anchor;
       await this.jumpToTabOffset(existing.id, anchor, head);
@@ -3681,12 +3691,14 @@ export class Session {
   }
 
   private replaceTabText(id: number, raw: string): void {
+    const eol: "\r\n" | "\n" = raw.includes("\r\n") ? "\r\n" : "\n";
     const text = editorText(raw);
     const tab = this.tabById(id);
     if (!tab) return;
     this.editorStates.delete(id);
     this.patch(id, {
       text,
+      eol,
       revision: 0,
       epoch: tab.epoch + 1,
       dirty: false,

@@ -50,6 +50,7 @@
   // Focus & scroll preservation across view switches and zoom changes.
   let pendingFocusRestore = false;
   let lastAppliedZoom = 0;
+  let lastViewMode = "";
   let pendingScrollRel = 0;
 
   const viewAttr = $derived(
@@ -131,10 +132,15 @@
     }
   }
 
-  // Preserve relative vertical scroll position across zoom changes.
+  // Preserve relative vertical scroll position across zoom changes within the same view.
   $effect.pre(() => {
     const z = effectiveZoom;
+    const mode = session.viewMode;
     const sc = pgScrollEl;
+    if (lastViewMode !== "" && lastViewMode !== mode) {
+      pendingScrollRel = 0;
+      return;
+    }
     if (sc && lastAppliedZoom > 0 && Math.abs(lastAppliedZoom - z) > 0.001) {
       pendingScrollRel =
         sc.scrollHeight > sc.clientHeight ? sc.scrollTop / sc.scrollHeight : 0;
@@ -143,9 +149,15 @@
 
   $effect(() => {
     const z = effectiveZoom;
+    const mode = session.viewMode;
     const sc = pgScrollEl;
-    const isPage = session.viewMode === "rendered";
-    if (sc && lastAppliedZoom > 0 && Math.abs(lastAppliedZoom - z) > 0.001) {
+    const isPage = mode === "rendered";
+    if (
+      lastViewMode === mode &&
+      sc &&
+      lastAppliedZoom > 0 &&
+      Math.abs(lastAppliedZoom - z) > 0.001
+    ) {
       if (pendingScrollRel > 0) {
         sc.scrollTop = pendingScrollRel * sc.scrollHeight;
       }
@@ -153,7 +165,10 @@
       if (isPage) {
         untrack(() => session.editor?.requestMeasure());
       }
+    } else if (lastViewMode !== mode) {
+      pendingScrollRel = 0;
     }
+    lastViewMode = mode;
     lastAppliedZoom = z;
   });
 
@@ -161,7 +176,11 @@
     const sc = pgScrollEl;
     if (!sc || session.viewMode === "source") return;
     if (session.viewMode === "rendered") {
-      const top = pageSheetEl ? pageSheetEl.offsetTop : PG_PAD;
+      const top = pageSheetEl
+        ? pageSheetEl.getBoundingClientRect().top -
+          sc.getBoundingClientRect().top +
+          sc.scrollTop
+        : PG_PAD;
       currentPage = pageIndexForScroll(
         sc.scrollTop,
         sc.clientHeight,
@@ -280,6 +299,12 @@
       updatePageNumber();
     });
     return () => cancelAnimationFrame(frame);
+  });
+
+  $effect(() => {
+    return () => {
+      if (resizing) document.body.style.cursor = "";
+    };
   });
 
   function startSplitResize(event: PointerEvent) {

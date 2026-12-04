@@ -48,3 +48,15 @@ Slice 3 implements the draggable split divider, A4 page sheets with fit and manu
 ## Test coverage
 
 Configured (`vitest` + `cargo test`). Verified after final commit: `bun run check` (0 errors, 0 warnings), `bun run lint` (0 errors), `bun run format:check` (clean), `bun run test` (50 files, 895 tests passed), and `cargo test --manifest-path src-tauri/Cargo.toml` (235 tests passed). New unit and component suites (`pageView.test.ts`, `PageViewBar.test.ts`, `SelectionToolbar.test.ts`, `ProblemsPanel.test.ts`, `ErrorBox.test.ts`, `NoteStage.test.ts`, `StatusBar.test.ts`, `editor.test.ts`, `spans.test.ts`, `session.svelte.test.ts`, `actions.test.ts`, `shellMessages.test.ts`, `tokens.test.ts`) thoroughly exercise the pure math, ARIA contracts, `currentCSSZoom` scaling, `Ctrl+J` gating, `diagnosticApplies`, and `pendingJump` flows; only `NoteStage`'s `updatePageNumber` scroll handler and zoom scroll preservation rely on the `pageView.test.ts` math tests plus upcoming native `/check verify`.
+
+## Resolution
+
+All 4 Minor findings and Nit 1 were fixed directly in the review-fix commit (`fix(page-view): resolve code review findings`):
+
+- **Zoom scroll preservation across view switches** (`src/lib/shell/NoteStage.svelte`): tracked `lastViewMode` alongside `lastAppliedZoom` so relative scroll preservation runs only on zoom changes within the same view mode.
+- **Already-open CRLF workspace includes** (`src/lib/tabs.ts`, `src/lib/state/session.svelte.ts`, `src/lib/state/session.svelte.test.ts`): recorded `eol` (`"\r\n" | "\n"`) on `TabModel` in `createTab` and `replaceTabText`, and mapped `diagnostic.start..end` against CRLF bytes in `jumpToTabDiagnostic` for already-open includes (verified with a CRLF already-open test in `session.svelte.test.ts`).
+- **Page counter `offsetTop` assumption** (`src/lib/shell/NoteStage.svelte`): computed `sheetTop` relative to `.pg-scroll` via `getBoundingClientRect()` in `updatePageNumber()`.
+- **Problems panel clamping on `ui_size` increase** (`src/lib/shell/ProblemsPanel.svelte`): read `session.uiSize` inside the height-clamping `$effect` so `problemsHeight` re-clamps immediately when UI zoom grows.
+- **Unmounted mid-drag cursor leak (Nit 1)** (`src/lib/shell/NoteStage.svelte`, `src/lib/shell/ProblemsPanel.svelte`): added `$effect` teardown clearing `document.body.style.cursor` if unmounted while dragging.
+
+Nits 2–5 (`cssZoom` helper deduplication, diagnostic location formatting helper, SVG sheet `aria-label`, and component-level scroll spy test) are deferred as non-blocking follow-ups; `updatePageNumber` and zoom scroll preservation are exercised directly in Stage H native verification. All 8 CI checks passed after these fixes (895 Vitest, 235 Rust).

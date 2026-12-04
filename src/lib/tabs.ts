@@ -13,6 +13,8 @@ export type TabModel = {
   title: string;
   dirty: boolean;
   text: string;
+  /** Original line ending on disk, used to map external UTF-8 byte offsets accurately. */
+  eol: "\r\n" | "\n";
   /** Text the draft was created with. Empty when a restored draft already had writing. */
   origin: string;
   place: EditorPlace;
@@ -75,6 +77,7 @@ export function createTab(
   raw: string,
   untitled: string,
 ): TabModel {
+  const eol: "\r\n" | "\n" = raw.includes("\r\n") ? "\r\n" : "\n";
   const text = editorText(raw);
   return {
     id,
@@ -83,6 +86,7 @@ export function createTab(
     title: tabTitle(kind, key, untitled),
     dirty: false,
     text,
+    eol,
     origin: kind === "draft" && !isBlankDraft(text) ? "" : text,
     place: { ...EDITOR_PLACE_START },
     revision: 0,

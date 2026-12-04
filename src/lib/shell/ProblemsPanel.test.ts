@@ -29,6 +29,7 @@ function makeTab(id: number, key: string, text: string): TabModel {
     title: key.split("/").pop() ?? key,
     dirty: false,
     text,
+    eol: "\n",
     origin: "",
     place: { anchor: 0, head: 0, scrollTop: 0, scrollLeft: 0 },
     revision: 0,
