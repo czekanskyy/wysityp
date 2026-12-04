@@ -2,7 +2,7 @@
 
 Branch `feat/shell-restyle`. Spec `docs/specs/0011-fixed-style-shell/index.md`. Date 2026-12-03.
 
-## Verdict: FAIL
+## Verdict: FAIL (first pass; superseded by "Re-verify (2026-12-04)" at the end, which is PASS)
 
 The shell is close to the prototype and almost every criterion holds in the real app, including the native chords of AC-42 and the data safety scenarios. Five criteria fail because of three visible defects: the row context menu is clipped by the sidebar so its labels cannot be clicked (D1), a stray "Więcej działań na kartach" button sits in the tab strip and steals tab width (D2), and the brand mark shows the folder initial instead of "W" (D3). Nothing was written to the wrong file and no note was lost. Nothing was ticked in `docs/scope/scope.md`.
 
@@ -170,3 +170,57 @@ Fixed on `feat/shell-restyle` (2026-12-03 and 2026-12-04):
 - **Observation (new folder and new note from root row):** fixed in `54b1d94`. Root row actions and the folder menu always create notes and folders in the workspace root (`""`), even when a subfolder is chosen.
 - **Observation (clipboard error toast):** fixed in `b2e4317`. Clipboard write errors show the translated `st_copy_failed` message instead of the raw engine text, and `st_copy_failed` was added to both message files and the spec 0011 copy table.
 - **Spec AC-43 typo:** fixed in `f1cf572` (`docs/specs/0011-fixed-style-shell/index.md` intro changed from `AC-40 to AC-43` to `AC-40 to AC-42`).
+
+## Re-verify (2026-12-04)
+
+### Verdict: PASS
+
+Re-verified all fixes listed in `## Resolution` (`6592e8c..f1cf572`), the partly-proven `AC-8`, `AC-10`, and `AC-16` items, and side-by-side visual comparisons against the prototype (`http://127.0.0.1:5199/`) in the native Tauri window (`bun run tauri dev`) with full `%APPDATA%\app.wysityp\` backup/restore.
+
+### Checks (after `6fd1283`)
+
+- `bun run check` -> 0 errors, 0 warnings
+- `bun run lint` -> pass
+- `bun run format:check` -> pass
+- `bun run test` -> 44 files, 836 passed
+- `bun run build` -> pass
+- `bun run rust:fmt:check` -> pass
+- `bun run rust:clippy` -> pass
+- `bun run rust:test` -> 239 passed
+
+### Native app findings & measurements
+
+0 app console errors and 0 warnings across both native runs (`task-334` dark + interactions, `task-386` light + side-by-side comparison).
+
+- **D3 brand mark:** renders `"W"` with folder `notes` open (`roots[0].name === "notes"`).
+- **D1 row `⋯` menu:** `popoverOpen: true`, `sidebarRight: 264`, `menuLeft: 221.71`, `menuRight: 429.71`, `menuWidth: 208` (extends cleanly past sidebar); `"Zmień nazwę"` (`clientW: 76, scrollW: 76`) and `"Usuń"` (`clientW: 29, scrollW: 29`) are unclipped with hit targets inside button bounds.
+- **Inline rename `Escape` focus:** pressing `Escape` during inline rename cancels the edit and restores focus to `.tree-row[data-id="n01.typ"]` with roving `tabindex="0"`.
+- **Root row creation targets:** with subfolder `sub` selected, clicking `Nowy folder` on the root row creates `"Nowy folder"` at root (`atRoot: true, inSub: false`), and root row `Nowa notatka` -> blank creates `"unsaved.typ"` at root (`atRoot: true, inSub: false`, active crumb `"unsaved.typ"`).
+- **Visual 8 folder `+` menu:** width `210.92` px (`> 208` px), `"Utwórz przykładową notatkę"` (`clientW: 164, scrollW: 164, truncated: false`), item height `28` px, border radius `10px`, pad-top `4px`.
+- **D2 & Visual 1 tab strip / AC-16 `⋯` menu:** `.tabs` direct children are `["tabs-scroll", "tab-act"]` (point menu drops `<span class="menu-wrap">`, leaving 1 trigger in `.tabs` and no extra flex gap); `scrollW: 1104 == sumTabs: 1104` across 4 open tabs (`273` px each, height `30` px), `+` and `⋯` buttons `28×28` px; `⋯` menu lists 5 entries (disabled `Otwórz ponownie zamkniętą kartę`, `Zamknij wszystkie karty`, `Zamknij zapisane karty`, separator, checked `menuitemcheckbox` `Karty podglądu (kursywa)`).
+- **Visual 2–4 dark toolbar & root badge:** `.wt-toolbar` height `41` px, `.tb-r .seg` height `27.14` px at 1.75 DPR (`22` px option + `4` px padding + `2×0.571429` px border), `.seg-option` height `22` px, PDF `.btn.sm` font-size `12px`, dark root badge color `rgb(163, 163, 158)` (`--color-text-muted`).
+- **Visual 6 status pill:** `#unknown` renders `"1 błąd"` (`fontWeight: "500"`, `gap: "5px"`, `marginLeft: "2px"`, `paddingRight: "4px"`, color `rgb(242, 135, 124)`); after undo renders `"Bez błędów"`.
+- **AC-10 scroll fades:** scrollable tree (`scrollH: 999 > clientH: 767`) toggles `fade-top` / `fade-bottom` properly (`false/true` at top, `true/true` mid-scroll, `true/false` at bottom).
+- **AC-8 empty states & loose files:** empty subfolder `empty-sub` renders `"Pusty folder"`; opening `loose\outside.typ` via native file picker shows `Luźny plik` / `outside.typ` and `Luźne pliki` tooltip `"Pliki otwarte spoza folderu"`; opening empty workspace `empty-notes` renders `"Ten folder jest pusty. Utwórz pierwszą notatkę przyciskiem +."`.
+
+### Side-by-side prototype comparison (`light` + `page_color: white`)
+
+| Surface | App | Prototype | Notes |
+| --- | --- | --- | --- |
+| Sidebar chrome | bg `rgb(246, 244, 239)`, fg `rgb(31, 35, 40)`, border `rgb(227, 222, 211)` | Exact match | Root badge `rgb(92, 99, 112)` matches |
+| Active tab | bg `rgb(255, 253, 249)`, fg `rgb(31, 35, 40)`, border `rgb(227, 222, 211)` | Exact match | — |
+| Toolbar / Status bar | `41` px / `29.60` px | `41` px / `29.59` px | Status bg `rgb(246, 244, 239)`, fg `rgb(92, 99, 112)` |
+| Popover menus (`folderMenu`, `tabsMenu`, `tabMenu`, `rowMenu`, `toolbarMoreMenu`) | `padTop: 4px`, `radius: 10px`, bg `rgb(255, 255, 255)`, border `rgb(227, 222, 211)`, `itemH: 28px` | Same tokens and item heights | `tabMenu`/`rowMenu` `208` px; `toolbarMoreMenu` `240` px (`11px` uppercase head); `folderMenu` `210.92` vs `212.45` px; `tabsMenu` `368.54` vs `322.63` px (app renders `<Kbd>` badges for `Ctrl+Shift+W`) |
+| Start page (1440 / 760) | `homeInW: 880` / `760`, `pad: 56px 48px 64px`, `grid3Cols: 3` / `2`, `h1: 30px`, `eyebrow: 11px` | `880` / `750`, same padding/cols/type | Greeting `"Dzień dobry. Co dziś notujemy?"`, back link present (`750` in Edge from scrollbar width) |
+| Welcome page (1440 / 760) | `welcomeInW: 480`, 3 action rows (`38` px), `"WYSITyp"`, footer, mark `40×40` | `480`, 3 action rows (`38` px), `"WYSITyp"`, footer, mark `34.16×40` | App mark matches spec AC-36 `40×40` (prototype lacked `flex: none`) |
+
+### Data protection (`%APPDATA%\app.wysityp\`)
+
+`drafts\untitled.typ` stayed untouched throughout the run (`b6a2655c...` pre-restore). After cleanup and `/MIR` restore, every file matches pre-verify SHA-256 and size:
+
+| File | Pre-verify SHA-256 | Post-restore SHA-256 | Bytes |
+| --- | --- | --- | --- |
+| `drafts\untitled.typ` | `b6a2655c29c082d6b45e08f57aab50284c847950b3954c7b5b363a7dca818086` | `b6a2655c29c082d6b45e08f57aab50284c847950b3954c7b5b363a7dca818086` | 86 |
+| `settings.json` | `8f1c04ee1f20e0b58db10947a4266c6097e51df0af5dbafc5739906ec9f95aa1` | `8f1c04ee1f20e0b58db10947a4266c6097e51df0af5dbafc5739906ec9f95aa1` | 558 |
+| `templates\CON.typ` | `2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881` | `2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881` | 1 |
+| `wysityp.log` | `5b29ab7095122fb9860d686d1551a89ec7ee8fa828abe92a92aa1f5b285a3e6b` | `5b29ab7095122fb9860d686d1551a89ec7ee8fa828abe92a92aa1f5b285a3e6b` | 1292 |
