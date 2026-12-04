@@ -45,6 +45,7 @@ function fake(over: Record<string, unknown> = {}) {
     statusSave: "saved" as string,
     statusPath: "a.typ",
     diagnosticCounts: { errors: 0, warnings: 0 },
+    problemsOpen: false,
     settings: { typst_version: "0.13.1" } as { typst_version: string } | null,
     statusCopy: {
       saved: "Zapisano",
@@ -55,6 +56,8 @@ function fake(over: Record<string, unknown> = {}) {
       saveNow: "Zapisz teraz",
       copyPath: "Kopiuj ścieżkę",
       clean: "Bez błędów",
+      pbExpand: "Rozwiń panel problemów",
+      pbCollapse: "Zwiń panel problemów",
       caret: (line: number, column: number) =>
         `Wiersz ${line}, kolumna ${column}`,
       words: (count: number) => words(count, "pl"),
@@ -62,6 +65,10 @@ function fake(over: Record<string, unknown> = {}) {
       errors: (count: number) => `${count} błędów`,
       warnings: (count: number) => `${count} ostrzeżeń`,
     },
+    shortcutFor: vi.fn((id: string) =>
+      id === "toggle-problems" ? ["Ctrl", "J"] : [],
+    ),
+    toggleProblems: vi.fn(),
     saveFromStatus: vi.fn(async () => {}),
     copyPath: vi.fn(async () => {}),
     ...over,
@@ -197,6 +204,28 @@ describe("caret, version, and counts", () => {
     expect(status().querySelector(".err-cnt")).toBeNull();
     expect(status().querySelector(".warn-cnt")).not.toBeNull();
     expect(status().querySelector(".ok-cnt")).toBeNull();
+  });
+
+  // covers: spec 0012 AC-19, AC-20
+  it("toggles the problems panel from .pb-btn with aria state and keyless-safe tooltip", () => {
+    const session = fake();
+    const btn = status().querySelector<HTMLButtonElement>("button.pb-btn")!;
+    expect(btn).not.toBeNull();
+    expect(btn.getAttribute("aria-controls")).toBe("problems-panel");
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(btn.title).toBe("Rozwiń panel problemów (Ctrl+J)");
+
+    btn.click();
+    expect(session.toggleProblems).toHaveBeenCalledTimes(1);
+
+    session.problemsOpen = true;
+    flushSync();
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(btn.title).toBe("Zwiń panel problemów (Ctrl+J)");
+
+    session.shortcutFor = vi.fn(() => []);
+    flushSync();
+    expect(btn.title).toBe("Zwiń panel problemów");
   });
 });
 

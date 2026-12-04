@@ -30,6 +30,7 @@ export type LabelKey =
   | "next_tab"
   | "previous_tab"
   | "toggle_sidebar"
+  | "toggle_problems"
   | "sb_start"
   | "view_page"
   | "view_source_mode"
@@ -221,6 +222,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     group: "view",
     icon: "panel",
     key: "Ctrl+Alt+B",
+  },
+  {
+    id: "toggle-problems",
+    labelKey: "toggle_problems",
+    group: "view",
+    icon: "warning",
+    key: "Ctrl+J",
   },
   {
     // The start page has no chord. The sidebar button and the palette run it.

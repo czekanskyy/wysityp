@@ -17,6 +17,7 @@
   import { fileName } from "../tabs";
   import EditorToolbar from "./EditorToolbar.svelte";
   import PageViewBar from "./PageViewBar.svelte";
+  import ProblemsPanel from "./ProblemsPanel.svelte";
   import SelectionToolbar from "./SelectionToolbar.svelte";
   import StatusBar from "./StatusBar.svelte";
   import TabStrip from "./TabStrip.svelte";
@@ -29,6 +30,7 @@
 
   let fading = $state(false);
   let seenTab: number | null = null;
+  let stageEl = $state<HTMLDivElement | null>(null);
   let editorEl = $state<HTMLDivElement | null>(null);
   let editorHostEl = $state<HTMLDivElement | null>(null);
   let srcSlotEl = $state<HTMLDivElement | null>(null);
@@ -42,6 +44,7 @@
   let sheetHeight = $state(0);
   let currentPage = $state(1);
   let resizing = $state(false);
+  let problemsDragging = $state(false);
 
   // Focus & scroll preservation across view switches and zoom changes.
   let pendingFocusRestore = false;
@@ -349,7 +352,7 @@
   });
 </script>
 
-<div class={["stage-body", { "tab-switch": fading }]}>
+<div class={["stage-body", { "tab-switch": fading }]} bind:this={stageEl}>
   <TabStrip {session} />
 
   {#if session.active}
@@ -573,7 +576,20 @@
       />
     {/if}
   </div>
-  {#if session.statusBarOn}
-    <StatusBar {session} />
-  {/if}
+  <div
+    class={[
+      "dock",
+      { "pb-open": session.problemsOpen, dragging: problemsDragging },
+    ]}
+    style:--pb-h="{session.problemsHeight}px"
+  >
+    <ProblemsPanel
+      {session}
+      {stageEl}
+      onDraggingChange={(next) => (problemsDragging = next)}
+    />
+    {#if session.statusBarOn}
+      <StatusBar {session} />
+    {/if}
+  </div>
 </div>

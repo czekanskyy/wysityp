@@ -523,5 +523,16 @@
   "pv_round": "Rounded page corners",
   "pv_page_of": "Page {current} of {total}",
   "float_tb_label": "Format selection",
-  "float_tb_edit_source": "Edit source"
+  "float_tb_edit_source": "Edit source",
+  "toggle_problems": "Show or hide the problems panel",
+  "pb_title": "Problems",
+  "pb_expand": "Expand problems panel",
+  "pb_collapse": "Collapse problems panel",
+  "pb_close": "Close problems panel",
+  "pb_resize_label": "Problems panel height",
+  "pb_resize_title": "Drag to change height",
+  "pb_scope": "in open notes ({count})",
+  "pb_empty_open": "No problems in open notes.",
+  "pb_empty_none": "No open notes.",
+  "pb_included_file": "This problem comes from an included file: {file}."
 }

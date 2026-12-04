@@ -87,13 +87,16 @@ import { keysLine, type KeysPart } from "../startPage";
 import { saveShown, wordForm, type SaveShown } from "../statusbar";
 import {
   clampManualZoom,
+  clampProblemsHeight,
   clampSplitRatio,
   defaultPageView,
   nextZoomStep,
+  PROBLEMS_DEFAULT,
   SPLIT_DEFAULT,
   type PageViewState,
   type ViewZoomState,
 } from "../pageView";
+import { diagnosticApplies } from "../spans";
 import {
   childrenOf,
   clampSidebarWidth,
@@ -183,6 +186,11 @@ export type StartTemplate = {
   title: string;
   meta: string;
   description: string;
+};
+
+export type TabDiagnostics = {
+  diagnostics: RenderDiagnostic[];
+  sentSource: string;
 };
 
 type PageCache = {
@@ -289,6 +297,12 @@ export class Session {
   splitRatio = $state(SPLIT_DEFAULT);
   /** Page view zoom, fit, backdrop, and corner settings for this session only (spec 0012). */
   pageView = $state<PageViewState>(defaultPageView());
+  /** Whether the bottom Problems panel is expanded (spec 0012, AC-19). */
+  problemsOpen = $state(false);
+  /** Height of the Problems panel in CSS px for this session only (spec 0012, AC-22). */
+  problemsHeight = $state(PROBLEMS_DEFAULT);
+  /** Per-tab diagnostics and the exact source sent to Typst (spec 0012, AC-23). */
+  tabDiagnostics = $state.raw<Record<number, TabDiagnostics>>({});
   newNoteOpen = $state(false);
   highlight = $state(0);
   tabs = $state<TabModel[]>([]);
@@ -680,6 +694,8 @@ export class Session {
       saveNow: m.st_save_now(),
       copyPath: m.st_copy_path(),
       clean: m.st_clean(),
+      pbExpand: m.pb_expand(),
+      pbCollapse: m.pb_collapse(),
       caret: (line: number, column: number) => m.st_caret({ line, column }),
       words: (count: number) => {
         const form = wordForm(count, locale);
@@ -710,13 +726,36 @@ export class Session {
     return tab.kind === "template" ? this.tabLabel(tab) : tab.key;
   }
 
-  /** Errors and warnings of the render on screen (AC-29). */
+  get problemsCopy() {
+    void this.locale;
+    return {
+      title: m.pb_title(),
+      close: m.pb_close(),
+      resizeLabel: m.pb_resize_label(),
+      resizeTitle: m.pb_resize_title(),
+      scope: (count: number) => m.pb_scope({ count }),
+      emptyOpen: m.pb_empty_open(),
+      emptyNone: m.pb_empty_none(),
+      caret: (line: number, column: number) => m.st_caret({ line, column }),
+    };
+  }
+
+  /** Aggregate errors and warnings across all open tabs (spec 0012, AC-20). */
   get diagnosticCounts(): { errors: number; warnings: number } {
     let errors = 0;
     let warnings = 0;
-    for (const item of this.diagnostics) {
-      if (item.severity === "error") errors += 1;
-      else warnings += 1;
+    for (const tab of this.tabs) {
+      const entry = this.tabDiagnostics[tab.id];
+      const items =
+        entry !== undefined
+          ? entry.diagnostics
+          : tab.id === this.activeId
+            ? this.diagnostics
+            : [];
+      for (const item of items) {
+        if (item.severity === "error") errors += 1;
+        else warnings += 1;
+      }
     }
     return { errors, warnings };
   }
@@ -1656,6 +1695,14 @@ export class Session {
     this.pageView.round = !this.pageView.round;
   }
 
+  toggleProblems(): void {
+    this.problemsOpen = !this.problemsOpen;
+  }
+
+  setProblemsHeight(height: number, stageHeight: number, uiZoom = 1): void {
+    this.problemsHeight = clampProblemsHeight(height, stageHeight, uiZoom);
+  }
+
   saveActive(): Promise<void> {
     return this.run(() => this.saveActiveNow(true));
   }
@@ -1719,25 +1766,114 @@ export class Session {
   }
 
   jumpToDiagnostic(diagnostic: RenderDiagnostic): void {
-    const tab = this.active;
+    if (!this.activeId) return;
+    void this.jumpToTabDiagnostic(this.activeId, diagnostic);
+  }
+
+  async jumpToTabDiagnostic(
+    tabId: number,
+    diagnostic: RenderDiagnostic,
+  ): Promise<void> {
+    const tab = this.tabById(tabId);
     if (!tab) return;
-    const path = this.renderPath(tab);
-    if (
-      diagnostic.file !== "" &&
-      diagnostic.file !== path &&
-      !pathsMatch(diagnostic.file, path)
-    ) {
+    const notePath = this.renderPath(tab);
+    if (diagnosticApplies(diagnostic.file, notePath)) {
+      const entry = this.tabDiagnostics[tab.id];
+      const source =
+        entry?.sentSource ??
+        (tab.id === this.activeId
+          ? (this.editor?.getText() ?? tab.text)
+          : tab.text);
+      const start = byteOffsetToUtf16(source, diagnostic.start);
+      const end = byteOffsetToUtf16(source, diagnostic.end);
+      const anchor = Math.min(start, end);
+      const head = end > start ? end : anchor;
+      await this.jumpToTabOffset(tab.id, anchor, head);
       return;
     }
-    const source = this.editor?.getText() ?? tab.text;
-    const start = byteOffsetToUtf16(source, diagnostic.start);
-    const end = byteOffsetToUtf16(source, diagnostic.end);
-    const head = end > start ? end : start;
-    if (!this.editor) {
-      this.pendingJump = { anchor: start, head };
+
+    const rawFile = diagnostic.file.replaceAll("\\", "/").replace(/^\/+/, "");
+    const workspaceNote =
+      this.rootName !== "" &&
+      rawFile !== "" &&
+      tab.kind !== "draft" &&
+      (tab.kind === "template" || !isAbsoluteKey(tab.key));
+    if (!workspaceNote) {
+      this.notify("info", m.pb_included_file({ file: diagnostic.file }));
       return;
     }
-    this.editor.setSelection(start, head);
+
+    const existingIndex = this.findNote(rawFile);
+    if (existingIndex >= 0) {
+      const existing = this.tabs[existingIndex]!;
+      const source =
+        existing.id === this.activeId
+          ? (this.editor?.getText() ?? existing.text)
+          : existing.text;
+      const start = byteOffsetToUtf16(source, diagnostic.start);
+      const end = byteOffsetToUtf16(source, diagnostic.end);
+      const anchor = Math.min(start, end);
+      const head = end > start ? end : anchor;
+      await this.jumpToTabOffset(existing.id, anchor, head);
+      return;
+    }
+
+    let openedTabId = 0;
+    let anchor = 0;
+    let head = 0;
+    try {
+      await this.run(async () => {
+        await this.flushActive(false);
+        const note = await api.openNote(rawFile);
+        const rawStart = byteOffsetToUtf16(note.text, diagnostic.start);
+        const rawEnd = byteOffsetToUtf16(note.text, diagnostic.end);
+        const normStart = editorText(note.text.slice(0, rawStart)).length;
+        const normEnd = editorText(note.text.slice(0, rawEnd)).length;
+        anchor = Math.min(normStart, normEnd);
+        head = normEnd > normStart ? normEnd : anchor;
+        this.pendingJump = { anchor, head };
+        if (this.viewMode === "rendered") {
+          this.selectionToolbar = null;
+          this.viewMode = "split";
+          this.editor?.setRendered(false);
+        }
+        await this.addTab("note", note.path, note.text);
+        await this.refreshRecents();
+        openedTabId = this.activeId;
+      });
+    } catch {
+      this.pendingJump = null;
+      this.notify("info", m.pb_included_file({ file: diagnostic.file }));
+      return;
+    }
+    if (!openedTabId) return;
+    await tick();
+    if (this.activeId !== openedTabId || !this.editor) return;
+    this.pendingJump = null;
+    this.editor.requestMeasure();
+    this.editor.setSelection(anchor, head);
+    this.editor.focus();
+  }
+
+  private async jumpToTabOffset(
+    tabId: number,
+    anchor: number,
+    head: number,
+  ): Promise<void> {
+    this.pendingJump = { anchor, head };
+    if (this.viewMode === "rendered") {
+      this.selectionToolbar = null;
+      this.viewMode = "split";
+      this.editor?.setRendered(false);
+    }
+    if (this.activeId !== tabId || this.startShown) {
+      await this.focusTab(tabId);
+    }
+    await tick();
+    if (this.activeId !== tabId || !this.editor) return;
+    this.pendingJump = null;
+    this.editor.requestMeasure();
+    this.editor.setSelection(anchor, head);
     this.editor.focus();
   }
 
@@ -2032,6 +2168,9 @@ export class Session {
         return false;
       case "toggle-sidebar":
         this.toggleSidebar();
+        return false;
+      case "toggle-problems":
+        this.toggleProblems();
         return false;
       case "show-start":
         this.toggleStart();
@@ -2348,7 +2487,15 @@ export class Session {
   }
 
   onWindowKey(event: KeyboardEvent): void {
+    // The recorder in the settings modal owns every key until it stops.
+    if (this.recordingKeys) return;
+    const action = windowActionId(event, this.bindings);
     if (this.newNoteOpen) {
+      if (action === "toggle-problems") {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       // Esc closes the dialog through the layer registry (layers.ts).
       if (event.key === "Enter") {
         event.preventDefault();
@@ -2359,16 +2506,29 @@ export class Session {
       }
       return;
     }
-    // The recorder in the settings modal owns every key until it stops.
-    if (this.recordingKeys) return;
-    const action = windowActionId(event, this.bindings);
     if (this.settingsOpen) {
       // The modal owns the keyboard. Only its own shortcut closes it here.
       if (action === "settings") {
         event.preventDefault();
         event.stopPropagation();
         this.closeSettings();
+      } else if (action === "toggle-problems") {
+        event.preventDefault();
+        event.stopPropagation();
       }
+      return;
+    }
+    if (action === "toggle-problems") {
+      event.preventDefault();
+      event.stopPropagation();
+      const blocked =
+        this.startVisible ||
+        this.palette !== "closed" ||
+        this.shortcutsOpen ||
+        this.pendingDelete !== "" ||
+        (typeof document !== "undefined" &&
+          document.querySelector('dialog[open], [role="menu"], .pop') !== null);
+      if (!blocked) this.toggleProblems();
       return;
     }
     if (action) {
@@ -2983,7 +3143,26 @@ export class Session {
   private showCached(id: number): void {
     const cached = this.pages.get(id);
     this.pageUrls = cached?.urls ?? [];
-    this.diagnostics = cached?.diagnostics ?? [];
+    this.diagnostics =
+      this.tabDiagnostics[id]?.diagnostics ?? cached?.diagnostics ?? [];
+  }
+
+  private setTabDiagnostics(
+    id: number,
+    diagnostics: RenderDiagnostic[],
+    sentSource: string,
+  ): void {
+    this.tabDiagnostics = {
+      ...this.tabDiagnostics,
+      [id]: { diagnostics: [...diagnostics], sentSource },
+    };
+  }
+
+  private clearTabDiagnostics(id: number): void {
+    if (!(id in this.tabDiagnostics)) return;
+    const next = { ...this.tabDiagnostics };
+    delete next[id];
+    this.tabDiagnostics = next;
   }
 
   /** Keeps the tab strip's error underline in step with a tab's diagnostics. */
@@ -2997,8 +3176,15 @@ export class Session {
 
   private dropPages(id: number): void {
     this.markErrors(id, []);
+    this.clearTabDiagnostics(id);
     const cached = this.pages.get(id);
-    if (!cached) return;
+    if (!cached) {
+      if (this.activeId === id) {
+        this.pageUrls = [];
+        this.diagnostics = [];
+      }
+      return;
+    }
     for (const url of cached.urls) URL.revokeObjectURL(url);
     this.pages.delete(id);
     if (this.activeId === id) {
@@ -3831,9 +4017,14 @@ export class Session {
         );
         if (accept) this.diagnostics = result.diagnostics;
       }
+      if (accept) {
+        this.setTabDiagnostics(tabId, result.diagnostics, source);
+      }
       const listed = accept
         ? result.diagnostics
-        : (this.pages.get(tabId)?.diagnostics ?? []);
+        : (this.tabDiagnostics[tabId]?.diagnostics ??
+          this.pages.get(tabId)?.diagnostics ??
+          []);
       await this.swapPages(tabId, result.pages, listed, token);
     } catch (error) {
       if (this.guard.isCurrent(token) && this.activeId === tabId) {

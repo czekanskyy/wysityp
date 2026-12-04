@@ -272,7 +272,7 @@ Extend features 6 and 9 with the page view and problems dock from slice 3 of the
   - [x] Page view model, tokens, icons, and split divider (milestone 1: AC-1 to AC-4, part of AC-26)
   - [x] A4 sheets and vertical right rail view bar (milestone 2: AC-5 to AC-14, part of AC-26)
   - [x] Floating selection toolbar in page view (milestone 3: AC-15 to AC-18, part of AC-26)
-  - [ ] Problems panel (`Ctrl+J`) and interactive status bar (milestone 4: AC-19 to AC-24, part of AC-26)
+  - [x] Problems panel (`Ctrl+J`) and interactive status bar (milestone 4: AC-19 to AC-24, part of AC-26)
   - [ ] Floating error box and final polish (milestone 5: AC-25, AC-26)
 - [ ] Verify it: `/check verify page view and problems panel`
 - [ ] Test it: `/test page view and problems panel`

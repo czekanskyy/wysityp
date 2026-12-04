@@ -1832,7 +1832,7 @@ export function editorDiagnostics(
 }
 
 /** A loose note's diagnostic names the file, while the tab key is absolute. */
-function diagnosticApplies(file: string, notePath: string): boolean {
+export function diagnosticApplies(file: string, notePath: string): boolean {
   if (file === "") return true;
   const left = file.replaceAll("\\", "/");
   const right = notePath.replaceAll("\\", "/");

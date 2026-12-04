@@ -1629,14 +1629,28 @@ nav.sidebar .tree-row:focus-visible,
   }
 }
 
-/* The counts are the prototype's problems button without its chevron: weight 500, gap 5, a 2 px lead and a 4 px tail. */
+/* Interactive problems button in the status bar (spec 0012, AC-20). */
+.status .pb-btn {
+  margin-left: 2px;
+  padding-right: 4px;
+  gap: 5px;
+  font-weight: 500;
+}
+
+.status .pb-btn[aria-expanded="true"] {
+  background: var(--color-pressed);
+}
+
+.status .pb-btn > .icon:last-child {
+  color: var(--color-text-muted);
+}
+
 .status .err-cnt,
 .status .warn-cnt,
 .status .ok-cnt {
+  display: inline-flex;
+  align-items: center;
   gap: 5px;
-  margin-left: 2px;
-  padding-right: 4px;
-  font-weight: 500;
 }
 
 .status .err-cnt {
@@ -2297,4 +2311,253 @@ nav.sidebar .tree-row:focus-visible,
   height: 16px;
   margin: 0 3px;
   background: var(--color-border);
+}
+
+/* ---------- Problems dock and panel (spec 0012, AC-19 to AC-24) ---------- */
+.dock {
+  flex: none;
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+}
+
+.problems {
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  background: var(--color-bg);
+  font-size: 12.5px;
+  color: var(--color-text);
+  transition:
+    height 0.18s ease-out,
+    visibility 0s 0.18s;
+}
+
+.dock.pb-open .problems {
+  height: var(--pb-h, 200px);
+  visibility: visible;
+  border-top: 1px solid var(--color-border);
+  transition: height 0.18s ease-out;
+}
+
+.dock.dragging .problems {
+  transition: none;
+}
+
+.pb-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 5px;
+  z-index: 3;
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.pb-resize::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 2px;
+  background: transparent;
+  transition: background 0.12s 0.1s;
+}
+
+.pb-resize:hover::after,
+.pb-resize.drag::after,
+.pb-resize:focus-visible::after {
+  background: var(--color-accent);
+}
+
+.pb-h {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.pb-h .t {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pb-h .cnt {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-h .cnt.on {
+  background: var(--color-danger);
+  color: var(--color-on-danger);
+}
+
+.pb-h .cnt.warn {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.pb-h .sc {
+  color: var(--color-text-faint);
+  font-size: 12px;
+}
+
+.pb-h .grow {
+  flex: 1;
+}
+
+.pb-list {
+  flex: none;
+  box-sizing: border-box;
+  height: calc(var(--pb-h, 200px) - 33px);
+  overflow: auto;
+  padding: 4px 0 8px;
+}
+
+.pb-file,
+.pb-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 24px;
+  padding: 0 14px 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pb-file:hover,
+.pb-row:hover {
+  background: var(--color-hover);
+}
+
+.pb-file:focus-visible,
+.pb-row:focus-visible {
+  outline: 1px solid var(--color-focus-ring);
+  outline-offset: -1px;
+  box-shadow: none;
+}
+
+.pb-file > .icon {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.pb-file > .icon:first-child {
+  transition: transform 0.12s;
+}
+
+.pb-grp.closed .pb-file > .icon:first-child {
+  transform: rotate(-90deg);
+}
+
+.pb-file .nm {
+  flex: none;
+  font-weight: 600;
+}
+
+.pb-file .p {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-text-faint);
+  font-size: 11.5px;
+}
+
+.pb-file .pb-n {
+  margin-left: auto;
+  flex: none;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-row {
+  padding-left: 34px;
+}
+
+.pb-row > .icon {
+  flex: none;
+  color: var(--color-danger);
+}
+
+.pb-row.warning > .icon {
+  color: var(--color-warning);
+}
+
+.pb-row .pb-msg {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pb-row .loc {
+  flex: none;
+  color: var(--color-text-faint);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-none {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  color: var(--color-text-muted);
+}
+
+.pb-none .icon {
+  flex: none;
+  color: var(--color-success);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ed-gutter::after,
+  .pg-sheet,
+  .problems,
+  .pb-resize::after,
+  .pb-file > .icon:first-child {
+    transition: none;
+  }
+
+  .float-tb {
+    animation: none;
+  }
 }

@@ -523,5 +523,16 @@
   "pv_round": "Zaokrąglone rogi strony",
   "pv_page_of": "Strona {current} z {total}",
   "float_tb_label": "Formatuj zaznaczenie",
-  "float_tb_edit_source": "Edytuj źródło"
+  "float_tb_edit_source": "Edytuj źródło",
+  "toggle_problems": "Pokaż lub zwiń panel problemów",
+  "pb_title": "Problemy",
+  "pb_expand": "Rozwiń panel problemów",
+  "pb_collapse": "Zwiń panel problemów",
+  "pb_close": "Zamknij panel problemów",
+  "pb_resize_label": "Wysokość panelu problemów",
+  "pb_resize_title": "Przeciągnij, aby zmienić wysokość",
+  "pb_scope": "w otwartych notatkach ({count})",
+  "pb_empty_open": "Brak problemów w otwartych notatkach.",
+  "pb_empty_none": "Brak otwartych notatek.",
+  "pb_included_file": "Ten problem pochodzi z dołączonego pliku: {file}."
 }

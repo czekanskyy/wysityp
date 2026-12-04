@@ -196,16 +196,21 @@ describe("root row count", () => {
 });
 
 describe("status bar counts", () => {
-  // The prototype problems button: weight 500, gap 5, margin 2, padding right 4.
-  it("draws the error, warning, and clean marks like the prototype button", () => {
-    const rule =
+  // Spec 0012 AC-20: margin/padding/weight live on .pb-btn; inner count spans are inline-flex with 5 px gap.
+  it("draws the problems button and inner error, warning, and clean marks", () => {
+    const btn = /\.status \.pb-btn \{([^}]*)\}/.exec(shell)?.[1] ?? "";
+    expect(btn).toContain("gap: 5px");
+    expect(btn).toContain("margin-left: 2px");
+    expect(btn).toContain("padding-right: 4px");
+    expect(btn).toContain("font-weight: 500");
+
+    const spans =
       /\.status \.err-cnt,\s*\.status \.warn-cnt,\s*\.status \.ok-cnt \{([^}]*)\}/.exec(
         shell,
       )?.[1] ?? "";
-    expect(rule).toContain("gap: 5px");
-    expect(rule).toContain("margin-left: 2px");
-    expect(rule).toContain("padding-right: 4px");
-    expect(rule).toContain("font-weight: 500");
+    expect(spans).toContain("display: inline-flex");
+    expect(spans).toContain("align-items: center");
+    expect(spans).toContain("gap: 5px");
   });
 });
 

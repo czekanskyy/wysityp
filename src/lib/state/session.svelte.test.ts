@@ -2710,3 +2710,199 @@ describe("data safety around closing, reopening, and leaving (spec 0011)", () =>
     });
   });
 });
+
+describe("problems panel and Ctrl+J (spec 0012 M4)", () => {
+  const CTRL_J = { key: "j", code: "KeyJ", ctrlKey: true };
+
+  // covers: spec 0012 AC-19
+  it("toggles problems on Ctrl+J and blocks WebView2 Downloads across startVisible and overlays", async () => {
+    const session = await start();
+    // No tab open -> startVisible is true: preventDefault fires without toggling.
+    const onStart = chord(CTRL_J);
+    session.onWindowKey(onStart);
+    expect(onStart.defaultPrevented).toBe(true);
+    expect(session.problemsOpen).toBe(false);
+
+    // Open a note so startVisible becomes false.
+    api.openNote.mockResolvedValue({
+      path: "a.typ",
+      text: "= A\n",
+      fingerprint: { size: 4, modified: 1 },
+      draft: false,
+      template: false,
+    });
+    api.renderNote.mockResolvedValue({
+      revision: 1,
+      pages: [],
+      diagnostics: [],
+    });
+    await session.openNote("a.typ");
+    await settle();
+    expect(session.startVisible).toBe(false);
+
+    const open = chord(CTRL_J);
+    session.onWindowKey(open);
+    expect(open.defaultPrevented).toBe(true);
+    expect(session.problemsOpen).toBe(true);
+
+    // Settings open: preventDefault fires without toggling.
+    session.openSettings();
+    const inSettings = chord(CTRL_J);
+    session.onWindowKey(inSettings);
+    expect(inSettings.defaultPrevented).toBe(true);
+    expect(session.problemsOpen).toBe(true);
+
+    // While recordingKeys is true, the recorder owns Ctrl+J.
+    session.recordingKeys = true;
+    const recording = chord(CTRL_J);
+    session.onWindowKey(recording);
+    expect(recording.defaultPrevented).toBe(false);
+    session.recordingKeys = false;
+    session.closeSettings();
+
+    // Palette open: preventDefault fires without toggling.
+    session.openPalette("commands");
+    const inPalette = chord(CTRL_J);
+    session.onWindowKey(inPalette);
+    expect(inPalette.defaultPrevented).toBe(true);
+    expect(session.problemsOpen).toBe(true);
+    session.closePalette();
+
+    // Back in normal editor: toggles closed.
+    const close = chord(CTRL_J);
+    session.onWindowKey(close);
+    expect(close.defaultPrevented).toBe(true);
+    expect(session.problemsOpen).toBe(false);
+  });
+
+  // covers: spec 0012 AC-20, AC-23
+  it("stores tabDiagnostics on first-compile failure and aggregates counts across tabs", async () => {
+    const errA = {
+      severity: "error",
+      file: "a.typ",
+      start: 4,
+      end: 8,
+      message: "bad a",
+      hints: [],
+    };
+    const warnB = {
+      severity: "warning",
+      file: "b.typ",
+      start: 0,
+      end: 2,
+      message: "warn b",
+      hints: [],
+    };
+    api.openNote.mockImplementation(async (path: string) => ({
+      path,
+      text: path === "a.typ" ? "= A\n#bad\n" : "= B\n#warn\n",
+      fingerprint: { size: 10, modified: 1 },
+      draft: false,
+      template: false,
+    }));
+    api.renderNote.mockImplementation(
+      async (path: string, _source: string, revision: number) => ({
+        revision,
+        pages: [],
+        diagnostics: path === "a.typ" ? [errA] : [warnB],
+      }),
+    );
+
+    const session = await start();
+    await session.openNote("a.typ");
+    await settle();
+    const tabA = session.tabs[0]!.id;
+    expect(session.tabDiagnostics[tabA]).toEqual({
+      diagnostics: [errA],
+      sentSource: "= A\n#bad\n",
+    });
+    expect(session.diagnosticCounts).toEqual({ errors: 1, warnings: 0 });
+
+    await session.openNote("b.typ");
+    await settle();
+    const tabB = session.tabs[1]!.id;
+    expect(session.tabDiagnostics[tabB]).toEqual({
+      diagnostics: [warnB],
+      sentSource: "= B\n#warn\n",
+    });
+    expect(session.diagnosticCounts).toEqual({ errors: 1, warnings: 1 });
+
+    await session.closeTab(tabA);
+    await settle();
+    expect(session.tabDiagnostics[tabA]).toBeUndefined();
+    expect(session.diagnosticCounts).toEqual({ errors: 0, warnings: 1 });
+  });
+
+  // covers: spec 0012 AC-24
+  it("jumps across tabs, switches from page to split, opens workspace includes, and toasts unreachable includes", async () => {
+    api.releaseWorkspacePaths.mockImplementation(
+      async (keys: string[]) => keys,
+    );
+    api.adoptOpenPaths.mockImplementation(async (keys: string[]) => keys);
+    api.openWorkspace.mockResolvedValue({ root_name: "Notes", notes: [] });
+    api.listTree.mockResolvedValue([
+      { name: "a.typ", path: "a.typ", kind: "note", children: [] },
+      { name: "inc.typ", path: "inc.typ", kind: "note", children: [] },
+    ]);
+    api.openNote.mockImplementation(async (path: string) => {
+      if (path === "missing.typ") throw new Error("not found");
+      return {
+        path,
+        text: path === "a.typ" ? "= A\n#foo\n" : "= Inc\n#bar\n",
+        fingerprint: { size: 10, modified: 1 },
+        draft: false,
+        template: false,
+      };
+    });
+    api.renderNote.mockImplementation(
+      async (_path: string, _source: string, revision: number) => ({
+        revision,
+        pages: [],
+        diagnostics: [],
+      }),
+    );
+
+    const session = await start();
+    await session.openFolder();
+    await session.openNote("a.typ");
+    await settle();
+    const tabA = session.activeId;
+
+    // Switch to page (rendered) view, then jump to a main-file diagnostic -> switches to split.
+    session.setView("rendered");
+    await session.jumpToTabDiagnostic(tabA, {
+      severity: "error",
+      file: "a.typ",
+      start: 4,
+      end: 8,
+      message: "unknown",
+      hints: [],
+    });
+    expect(session.viewMode).toBe("split");
+
+    // Workspace-reachable included file opens and switches to split.
+    session.setView("rendered");
+    await session.jumpToTabDiagnostic(tabA, {
+      severity: "error",
+      file: "inc.typ",
+      start: 6,
+      end: 10,
+      message: "bad inc",
+      hints: [],
+    });
+    expect(session.viewMode).toBe("split");
+    expect(session.active?.key).toBe("inc.typ");
+
+    // Unreachable included file shows an info toast naming the file.
+    await session.jumpToTabDiagnostic(tabA, {
+      severity: "error",
+      file: "missing.typ",
+      start: 0,
+      end: 1,
+      message: "bad pkg",
+      hints: [],
+    });
+    expect(session.toasts.at(-1)?.type).toBe("info");
+    expect(session.toasts.at(-1)?.text).toContain("missing.typ");
+  });
+});

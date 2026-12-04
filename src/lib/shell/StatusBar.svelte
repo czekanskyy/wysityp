@@ -13,6 +13,11 @@
   const tab = $derived(session.active);
   const counts = $derived(session.diagnosticCounts);
   const saveWord = $derived(copy[save]);
+  const pbKeys = $derived(session.shortcutFor("toggle-problems"));
+  const problemsTitle = $derived.by(() => {
+    const base = session.problemsOpen ? copy.pbCollapse : copy.pbExpand;
+    return pbKeys.length > 0 ? `${base} (${pbKeys.join("+")})` : base;
+  });
 
   let words = $state(0);
   let countedTab = -1;
@@ -58,17 +63,27 @@
   <span class="si">{copy.caret(session.caret.line, session.caret.column)}</span>
   <span class="si">{copy.words(words)}</span>
   <span class="si">{copy.typst(session.settings?.typst_version ?? "")}</span>
-  {#if counts.errors > 0}
-    <span class="si err-cnt">
-      <Icon id="error" size="sm" />{copy.errors(counts.errors)}
-    </span>
-  {/if}
-  {#if counts.warnings > 0}
-    <span class="si warn-cnt">
-      <Icon id="warning" size="sm" />{copy.warnings(counts.warnings)}
-    </span>
-  {/if}
-  {#if counts.errors === 0 && counts.warnings === 0}
-    <span class="si ok-cnt"><Icon id="check" size="sm" />{copy.clean}</span>
-  {/if}
+  <button
+    type="button"
+    class="pb-btn"
+    aria-expanded={session.problemsOpen}
+    aria-controls="problems-panel"
+    title={problemsTitle}
+    onclick={() => session.toggleProblems()}
+  >
+    {#if counts.errors > 0}
+      <span class="err-cnt">
+        <Icon id="error" size="sm" />{copy.errors(counts.errors)}
+      </span>
+    {/if}
+    {#if counts.warnings > 0}
+      <span class="warn-cnt">
+        <Icon id="warning" size="sm" />{copy.warnings(counts.warnings)}
+      </span>
+    {/if}
+    {#if counts.errors === 0 && counts.warnings === 0}
+      <span class="ok-cnt"><Icon id="check" size="sm" />{copy.clean}</span>
+    {/if}
+    <Icon id={session.problemsOpen ? "chevronDown" : "chevronUp"} size="sm" />
+  </button>
 </footer>

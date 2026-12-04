@@ -72,6 +72,9 @@ describe("action registry", () => {
         key({ ctrlKey: true, altKey: true, code: "KeyB", key: "b" }),
       ),
     ).toBe("toggle-sidebar");
+    expect(windowActionId(key({ ctrlKey: true, code: "KeyJ", key: "j" }))).toBe(
+      "toggle-problems",
+    );
   });
 
   // covers: AC-27 (spec 0010)
