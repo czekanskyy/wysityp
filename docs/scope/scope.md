@@ -30,7 +30,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 22 | Search screen | Release 1 | planned |
 | 23 | Tabs, loose notes and welcome page | Release 1 | in-progress |
 | 24 | Settings modal and settings keys | Release 1 | done |
-| 25 | Fixed style shell | Release 1 | in-progress |
+| 25 | Fixed style shell | Release 1 | done |
 | 13 | Smart suggestions for Typst and math | Release 2 | planned |
 | 14 | Visual geometry and diagrams | Release 3 | planned |
 | 15 | Markdown import | Release 4 | planned |
@@ -234,7 +234,7 @@ Replace the small appearance dialog with the large settings modal from the appro
 - [x] Verify it: `/check verify settings modal and settings keys`
 - [x] Test it: `/test settings modal and settings keys`
 
-### 25. Fixed style shell · in-progress
+### 25. Fixed style shell · done
 Restyle the shell you already have to the fixed style of the approved design (`design/prototype/HANDOFF.md`, sections 5 to 8 and step 2 of section 18): the sidebar, the top panel with tabs and the toolbar, the status bar, toasts, dialog chrome, and the start page. The toolbar gains its overflow menu, the compact and full layouts, and the plain wrap and insert actions that need no dialog. Settings gains the controls for `toolbar`, `status_bar`, and `preview_tabs`. The page view, the float style, palette modes, tags, and insert dialogs come in later slices.
 **Done when:** a student sees the sidebar, tabs, toolbar, status bar, toasts, dialogs, and start page drawn as the prototype draws them, in Polish and English, in light and dark, and at a narrow window. The toolbar folds into its more menu instead of wrapping, and the three new settings change the shell at once and stay after a restart. No control promises an action the app does not have.
 **Spec:** [0011. Fixed style shell](../specs/0011-fixed-style-shell/index.md) (four owner decisions open: recent folders, greeting, language in the sidebar, duplicate and Show in Explorer)
@@ -247,7 +247,7 @@ Restyle the shell you already have to the fixed style of the approved design (`d
   - [x] Toolbar with overflow, compact and full, the new actions and chords (milestone 6: AC-22 to AC-28, AC-42)
   - [x] Status bar with the `status_bar` switch (milestone 7: AC-29, AC-30, the status bar part of AC-37)
   - [x] Start page and welcome page (milestone 8: AC-5, AC-34 to AC-36, AC-38, AC-39, AC-41)
-- [ ] Verify it: `/check verify fixed style shell`
+- [x] Verify it: `/check verify fixed style shell`
 - [x] Test it: `/test fixed style shell`
 
 ## Release 2: Faster typing
