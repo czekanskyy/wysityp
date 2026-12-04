@@ -206,8 +206,61 @@
   });
 </script>
 
-<span class="menu-wrap">
-  {#if at === undefined}
+{#snippet menuBox()}
+  <div
+    class={["menu", menuClass, { wide }]}
+    role="menu"
+    aria-label={label}
+    tabindex="-1"
+    style:top="{topPx}px"
+    style:left="{leftPx}px"
+    style:visibility={placed ? "visible" : "hidden"}
+    bind:this={menuEl}
+    onkeydown={onMenuKey}
+  >
+    {#each entries as entry, index (index)}
+      {#if isItem(entry)}
+        <button
+          type="button"
+          class="menu-item"
+          class:danger={entry.danger}
+          role={entry.check === undefined ? "menuitem" : "menuitemcheckbox"}
+          aria-checked={entry.check === undefined
+            ? undefined
+            : entry.check
+              ? "true"
+              : "false"}
+          title={entry.label}
+          disabled={entry.disabled}
+          aria-disabled={entry.disabled ? "true" : undefined}
+          onclick={() => run(entry)}
+        >
+          {#if checkColumn}
+            <span class="menu-check" aria-hidden="true">
+              {#if entry.check}<Icon id="check" size="sm" />{/if}
+            </span>
+          {/if}
+          {#if iconColumn}
+            <span class="menu-ic" aria-hidden="true">
+              {#if entry.icon}<Icon id={entry.icon} size="sm" />{/if}
+            </span>
+          {/if}
+          <span class="one-line">{entry.label}</span>
+          {#if entry.shortcut?.length}
+            <Kbd keys={entry.shortcut} />
+          {/if}
+        </button>
+      {:else if isHeader(entry)}
+        <div class="menu-head" role="presentation">{entry.header}</div>
+      {:else}
+        <div class="menu-sep" role="separator"></div>
+      {/if}
+    {/each}
+  </div>
+{/snippet}
+
+{#if at === undefined}
+  <span class="menu-wrap">
     <button
       type="button"
       class={triggerClass ??
@@ -230,57 +283,10 @@
         <Icon id="chevronDown" size="sm" />
       {/if}
     </button>
-  {/if}
-  {#if open}
-    <div
-      class={["menu", menuClass, { wide }]}
-      role="menu"
-      aria-label={label}
-      tabindex="-1"
-      style:top="{topPx}px"
-      style:left="{leftPx}px"
-      style:visibility={placed ? "visible" : "hidden"}
-      bind:this={menuEl}
-      onkeydown={onMenuKey}
-    >
-      {#each entries as entry, index (index)}
-        {#if isItem(entry)}
-          <button
-            type="button"
-            class="menu-item"
-            class:danger={entry.danger}
-            role={entry.check === undefined ? "menuitem" : "menuitemcheckbox"}
-            aria-checked={entry.check === undefined
-              ? undefined
-              : entry.check
-                ? "true"
-                : "false"}
-            title={entry.label}
-            disabled={entry.disabled}
-            aria-disabled={entry.disabled ? "true" : undefined}
-            onclick={() => run(entry)}
-          >
-            {#if checkColumn}
-              <span class="menu-check" aria-hidden="true">
-                {#if entry.check}<Icon id="check" size="sm" />{/if}
-              </span>
-            {/if}
-            {#if iconColumn}
-              <span class="menu-ic" aria-hidden="true">
-                {#if entry.icon}<Icon id={entry.icon} size="sm" />{/if}
-              </span>
-            {/if}
-            <span class="one-line">{entry.label}</span>
-            {#if entry.shortcut?.length}
-              <Kbd keys={entry.shortcut} />
-            {/if}
-          </button>
-        {:else if isHeader(entry)}
-          <div class="menu-head" role="presentation">{entry.header}</div>
-        {:else}
-          <div class="menu-sep" role="separator"></div>
-        {/if}
-      {/each}
-    </div>
-  {/if}
-</span>
+    {#if open}
+      {@render menuBox()}
+    {/if}
+  </span>
+{:else if open}
+  {@render menuBox()}
+{/if}

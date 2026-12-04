@@ -293,6 +293,9 @@ describe("the strip's own buttons", () => {
     expect(
       document.querySelector('.tab-act [aria-haspopup="menu"]'),
     ).not.toBeNull();
+    expect(
+      [...document.querySelector(".tabs")!.children].map((el) => el.className),
+    ).toEqual(["tabs-scroll", "tab-act"]);
   });
 
   it("draws both buttons at the 28 px size, not the 20 px sidebar size", () => {

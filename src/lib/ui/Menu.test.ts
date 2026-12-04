@@ -72,6 +72,7 @@ describe("menus are drawn in the top layer", () => {
     });
     await settle();
     const menu = menuEl()!;
+    expect(document.querySelector(".menu-wrap")).toBeNull();
     expect(menu.getAttribute("popover")).toBe("manual");
     expect(shown).toEqual([menu]);
     key(window, "Escape");
@@ -86,5 +87,6 @@ describe("the trigger", () => {
     mounted.unmount();
     mounted = render(Menu, { label: "Karta", entries, at: null });
     expect(document.querySelector("button[aria-haspopup]")).toBeNull();
+    expect(document.querySelector(".menu-wrap")).toBeNull();
   });
 });
