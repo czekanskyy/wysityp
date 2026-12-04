@@ -631,8 +631,18 @@ export class Session {
         return m.st_words_many({ count });
       },
       typst: (version: string) => m.st_typst({ version }),
-      errors: (count: number) => m.st_errors({ count }),
-      warnings: (count: number) => m.st_warnings({ count }),
+      errors: (count: number) => {
+        const form = wordForm(count, locale);
+        if (form === "one") return m.st_errors_one({ count });
+        if (form === "few") return m.st_errors_few({ count });
+        return m.st_errors_many({ count });
+      },
+      warnings: (count: number) => {
+        const form = wordForm(count, locale);
+        if (form === "one") return m.st_warnings_one({ count });
+        if (form === "few") return m.st_warnings_few({ count });
+        return m.st_warnings_many({ count });
+      },
     };
   }
 

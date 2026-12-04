@@ -186,6 +186,20 @@ describe("root row count", () => {
   });
 });
 
+describe("status bar counts", () => {
+  // The prototype problems button: weight 500, gap 5, margin 2, padding right 4.
+  it("draws the error, warning, and clean marks like the prototype button", () => {
+    const rule =
+      /\.status \.err-cnt,\s*\.status \.warn-cnt,\s*\.status \.ok-cnt \{([^}]*)\}/.exec(
+        shell,
+      )?.[1] ?? "";
+    expect(rule).toContain("gap: 5px");
+    expect(rule).toContain("margin-left: 2px");
+    expect(rule).toContain("padding-right: 4px");
+    expect(rule).toContain("font-weight: 500");
+  });
+});
+
 describe("icons", () => {
   it("draws the shared icons, including the formatting toolbar", () => {
     expect(Object.keys(icons).sort()).toEqual([...iconIds].sort());

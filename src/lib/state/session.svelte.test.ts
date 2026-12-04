@@ -1596,11 +1596,9 @@ describe("the status bar (spec 0011 M7)", () => {
     });
     session.diagnostics = [item("error"), item("error"), item("warning")];
     flushSync();
-    expect(root()?.querySelector(".err-cnt")?.textContent).toContain(
-      "Błędy: 2",
-    );
+    expect(root()?.querySelector(".err-cnt")?.textContent).toContain("2 błędy");
     expect(root()?.querySelector(".warn-cnt")?.textContent).toContain(
-      "Ostrzeżenia: 1",
+      "1 ostrzeżenie",
     );
     expect(root()?.querySelector(".ok-cnt")).toBeNull();
     stage.unmount();
@@ -1656,6 +1654,34 @@ describe("the status bar (spec 0011 M7)", () => {
       "2 words",
     ]);
     expect(en.statusCopy.caret(2, 3)).toBe("Ln 2, Col 3");
+  });
+
+  // covers: AC-29
+  it("counts problems as 1 błąd, 2 błędy, 5 błędów, and in English", async () => {
+    const pl = await start(settings());
+    expect([0, 1, 2, 5, 12, 22].map((n) => pl.statusCopy.errors(n))).toEqual([
+      "0 błędów",
+      "1 błąd",
+      "2 błędy",
+      "5 błędów",
+      "12 błędów",
+      "22 błędy",
+    ]);
+    expect([1, 2, 5].map((n) => pl.statusCopy.warnings(n))).toEqual([
+      "1 ostrzeżenie",
+      "2 ostrzeżenia",
+      "5 ostrzeżeń",
+    ]);
+    stop?.();
+    const en = await start(settings({ locale: "en" }));
+    expect([1, 2].map((n) => en.statusCopy.errors(n))).toEqual([
+      "1 error",
+      "2 errors",
+    ]);
+    expect([1, 2].map((n) => en.statusCopy.warnings(n))).toEqual([
+      "1 warning",
+      "2 warnings",
+    ]);
   });
 });
 

@@ -1629,6 +1629,16 @@ nav.sidebar .tree-row:focus-visible,
   }
 }
 
+/* The counts are the prototype's problems button without its chevron: weight 500, gap 5, a 2 px lead and a 4 px tail. */
+.status .err-cnt,
+.status .warn-cnt,
+.status .ok-cnt {
+  gap: 5px;
+  margin-left: 2px;
+  padding-right: 4px;
+  font-weight: 500;
+}
+
 .status .err-cnt {
   color: var(--color-danger);
 }
