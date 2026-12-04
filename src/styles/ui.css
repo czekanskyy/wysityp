@@ -24,7 +24,7 @@ button.btn {
 button.btn.sm {
   height: var(--control-sm);
   padding: 0 var(--space-2);
-  font-size: 13px;
+  font-size: 12px;
 }
 
 button.btn.primary {

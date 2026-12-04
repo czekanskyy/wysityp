@@ -169,6 +169,14 @@ describe("view switch", () => {
   });
 });
 
+describe("small button", () => {
+  // The prototype .btn.sm is 12 px text (the PDF button, the Settings buttons).
+  it("sets the sm button text to 12 px", () => {
+    const rule = /^button\.btn\.sm \{([^}]*)\}/m.exec(ui)?.[1] ?? "";
+    expect(rule).toContain("font-size: 12px");
+  });
+});
+
 describe("icons", () => {
   it("draws the shared icons, including the formatting toolbar", () => {
     expect(Object.keys(icons).sort()).toEqual([...iconIds].sort());
