@@ -17,6 +17,7 @@
   import { fileName } from "../tabs";
   import EditorToolbar from "./EditorToolbar.svelte";
   import PageViewBar from "./PageViewBar.svelte";
+  import SelectionToolbar from "./SelectionToolbar.svelte";
   import StatusBar from "./StatusBar.svelte";
   import TabStrip from "./TabStrip.svelte";
   import TopBar from "./TopBar.svelte";
@@ -219,6 +220,9 @@
     updateSize();
     let frame = 0;
     const onScroll = () => {
+      if (session.selectionToolbar !== null) {
+        session.dismissSelectionToolbar();
+      }
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(updatePageNumber);
     };
@@ -557,6 +561,16 @@
           onMenuClose={() => session.editor?.focus()}
         />
       </div>
+    {/if}
+    {#if session.viewMode === "rendered" && session.selectionToolbar}
+      <SelectionToolbar
+        selection={session.selectionToolbar}
+        copy={session.selectionToolbarCopy}
+        shortcutFor={(id) => session.shortcutFor(id)}
+        onFormat={(action) => session.runEditorFormat(action)}
+        onEditSource={() => void session.editSelectionInSource()}
+        onClose={() => session.dismissSelectionToolbar()}
+      />
     {/if}
   </div>
   {#if session.statusBarOn}

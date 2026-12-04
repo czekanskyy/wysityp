@@ -521,5 +521,7 @@
   "pv_zoom_menu": "Powiększenie",
   "pv_outside": "Tło wokół strony w kolorze strony",
   "pv_round": "Zaokrąglone rogi strony",
-  "pv_page_of": "Strona {current} z {total}"
+  "pv_page_of": "Strona {current} z {total}",
+  "float_tb_label": "Formatuj zaznaczenie",
+  "float_tb_edit_source": "Edytuj źródło"
 }

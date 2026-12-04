@@ -54,6 +54,7 @@ import {
   type EditorCaret,
   type EditorHandle,
   type EditorOptions,
+  type EditorSelectionRect,
   type EditorShared,
 } from "../editor";
 import { createAppEditorServices } from "../editorServices";
@@ -302,6 +303,8 @@ export class Session {
   colorMenuOpen = $state(false);
   /** The live editor's caret, for the paragraph menu label (AC-22). */
   caret = $state.raw<EditorCaret>({ line: 1, column: 1, lineText: "" });
+  /** Non-empty selection in page view, driving the floating toolbar (spec 0012, AC-15). */
+  selectionToolbar = $state.raw<EditorSelectionRect | null>(null);
 
   private pendingStartupError = "";
   private started = false;
@@ -314,7 +317,7 @@ export class Session {
   private gate: Promise<void> = Promise.resolve();
   private renameBusy = false;
   private newNoteFolder: string | null = null;
-  private pendingJump: number | null = null;
+  private pendingJump: { anchor: number; head: number } | null = null;
   private persistTimer: ReturnType<typeof setTimeout> | undefined;
   // EditorState breaks if a Svelte proxy wraps it. The page cache and the
   // leave set are not read by the template; the visible fields are $state.
@@ -350,6 +353,13 @@ export class Session {
         return;
       }
       this.caret = caret;
+    },
+    onSelection: (selection) => {
+      if (this.viewMode !== "rendered") {
+        if (this.selectionToolbar !== null) this.selectionToolbar = null;
+        return;
+      }
+      this.selectionToolbar = selection;
     },
   };
   private readonly scheduleRender: () => void;
@@ -629,6 +639,21 @@ export class Session {
       round: m.pv_round(),
       pageOf: (current: number, total: number) =>
         m.pv_page_of({ current, total }),
+    };
+  }
+
+  get selectionToolbarCopy() {
+    void this.locale;
+    return {
+      label: m.float_tb_label(),
+      editSource: m.float_tb_edit_source(),
+      bold: m.bold(),
+      italic: m.italic(),
+      underline: m.underline(),
+      highlight: m.fmt_highlight(),
+      code: m.inline_code(),
+      inlineMath: m.inline_math(),
+      link: m.insert_link(),
     };
   }
 
@@ -1212,9 +1237,12 @@ export class Session {
     } else if (tabId && saved) {
       this.editorStates.delete(tabId);
     }
+    this.selectionToolbar = null;
     if (this.pendingJump !== null) {
-      editor.setSelection(this.pendingJump);
+      const jump = this.pendingJump;
       this.pendingJump = null;
+      editor.requestMeasure();
+      editor.setSelection(jump.anchor, jump.head);
     } else if (!restored) {
       const title = blankTitleSelection(initial);
       if (title) editor.setSelection(title.anchor, title.head);
@@ -1224,6 +1252,7 @@ export class Session {
     this.focusEditor();
     void this.runRender();
     return () => {
+      this.selectionToolbar = null;
       // Svelte runs this teardown with the old activeId and tab list. When a
       // switch or close already loaded another tab (or none) into the editor,
       // a snapshot here would write this document into the stale list and
@@ -1640,14 +1669,52 @@ export class Session {
     return this.saveActive();
   }
 
+  dismissSelectionToolbar(): void {
+    this.selectionToolbar = null;
+  }
+
+  async editSelectionInSource(): Promise<void> {
+    const sel = this.selectionToolbar;
+    const place = this.editor?.getPlace();
+    const anchor = sel?.anchor ?? place?.anchor;
+    const head = sel?.head ?? place?.head;
+    this.selectionToolbar = null;
+    if (anchor === undefined || head === undefined) return;
+    this.pendingJump = { anchor, head };
+    if (this.viewMode !== "split") {
+      this.viewMode = "split";
+      this.editor?.setRendered(false);
+    }
+    await tick();
+    const jump = this.pendingJump;
+    if (!jump || !this.editor) return;
+    this.pendingJump = null;
+    this.editor.requestMeasure();
+    this.editor.setSelection(jump.anchor, jump.head);
+    this.editor.focus();
+  }
+
+  private async applyPendingJump(jump: {
+    anchor: number;
+    head: number;
+  }): Promise<void> {
+    await tick();
+    const editor = this.editor;
+    if (!editor) return;
+    editor.requestMeasure();
+    editor.setSelection(jump.anchor, jump.head);
+    editor.focus();
+  }
+
   setView(next: NoteView): void {
     if (next === this.viewMode) return;
+    this.selectionToolbar = null;
     this.viewMode = next;
     this.editor?.setRendered(next === "rendered");
     if (this.pendingJump !== null && this.editor) {
-      this.editor.setSelection(this.pendingJump);
-      this.editor.focus();
+      const jump = this.pendingJump;
       this.pendingJump = null;
+      void this.applyPendingJump(jump);
     }
   }
 
@@ -1663,12 +1730,14 @@ export class Session {
       return;
     }
     const source = this.editor?.getText() ?? tab.text;
-    const position = byteOffsetToUtf16(source, diagnostic.start);
+    const start = byteOffsetToUtf16(source, diagnostic.start);
+    const end = byteOffsetToUtf16(source, diagnostic.end);
+    const head = end > start ? end : start;
     if (!this.editor) {
-      this.pendingJump = position;
+      this.pendingJump = { anchor: start, head };
       return;
     }
-    this.editor.setSelection(position);
+    this.editor.setSelection(start, head);
     this.editor.focus();
   }
 
@@ -1832,6 +1901,7 @@ export class Session {
   runEditorFormat(action: FormatAction): void {
     const editor = this.editor;
     if (!editor) return;
+    this.selectionToolbar = null;
     if (action === "color") {
       this.colorMenuOpen = true;
       return;

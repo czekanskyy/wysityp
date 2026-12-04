@@ -521,5 +521,7 @@
   "pv_zoom_menu": "Zoom",
   "pv_outside": "Match backdrop to page colour",
   "pv_round": "Rounded page corners",
-  "pv_page_of": "Page {current} of {total}"
+  "pv_page_of": "Page {current} of {total}",
+  "float_tb_label": "Format selection",
+  "float_tb_edit_source": "Edit source"
 }

@@ -163,6 +163,24 @@ export type EditorShared = {
   onFormat?: (action: FormatAction) => boolean;
   /** The caret moved or the text changed. */
   onCaret?: (caret: EditorCaret) => void;
+  /** Non-empty user selection in rendered mode, or null when collapsed/suppressed. */
+  onSelection?: (selection: EditorSelectionRect | null) => void;
+};
+
+/** Viewport rect around the current selection, in screen pixels. */
+export type SelectionBox = {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+};
+
+export type EditorSelectionRect = {
+  anchor: number;
+  head: number;
+  from: number;
+  to: number;
+  rect: SelectionBox;
 };
 
 /** Where the main caret is: 1 based line and column, and that line's text. */
@@ -1240,6 +1258,9 @@ export function createEditor(
   const live = liveFrom(options);
   let notifying = true;
   let applyingPaint = false;
+  let suppressSelection = false;
+  let pointerDragging = false;
+  let selectionRaf = 0;
   const blobUrls = new Map<string, string>();
 
   const batcher = new MathBatcher(
@@ -1389,10 +1410,10 @@ export function createEditor(
     }),
     dispatchTransactions(transactions, editorView) {
       editorView.update(transactions);
-      if (
-        notifying &&
-        transactions.some((transaction) => transaction.docChanged)
-      ) {
+      const docChanged = transactions.some(
+        (transaction) => transaction.docChanged,
+      );
+      if (notifying && docChanged) {
         onChange(editorView.state.doc.toString());
       }
       if (
@@ -1403,10 +1424,147 @@ export function createEditor(
       ) {
         live.onCaret(caretOf(editorView.state));
       }
+      if (live.onSelection) {
+        if (suppressSelection || docChanged) {
+          cancelAnimationFrame(selectionRaf);
+          selectionRaf = 0;
+          live.onSelection(null);
+        } else if (
+          transactions.some(
+            (transaction) =>
+              transaction.selection !== undefined ||
+              transaction.effects.some((effect) =>
+                effect.is(setRenderedEffect),
+              ),
+          )
+        ) {
+          const page = editorView.state.field(pageField, false);
+          if (!page?.rendered || editorView.state.selection.main.empty) {
+            cancelAnimationFrame(selectionRaf);
+            selectionRaf = 0;
+            live.onSelection(null);
+          } else if (!pointerDragging) {
+            scheduleSelectionEmit();
+          }
+        }
+      }
       if (!applyingPaint) collectMath(editorView.state);
     },
   });
   collectMath(view.state);
+
+  function selectionRectOf(from: number, to: number): SelectionBox | null {
+    const domSelection = window.getSelection();
+    if (
+      domSelection &&
+      domSelection.rangeCount > 0 &&
+      !domSelection.isCollapsed
+    ) {
+      const range = domSelection.getRangeAt(0);
+      if (
+        view.contentDOM.contains(range.startContainer) &&
+        view.contentDOM.contains(range.endContainer)
+      ) {
+        const box = range.getBoundingClientRect();
+        if (box.width > 0 || box.height > 0) {
+          return {
+            top: box.top,
+            bottom: box.bottom,
+            left: box.left,
+            right: box.right,
+          };
+        }
+      }
+    }
+    const start = view.coordsAtPos(from);
+    const end = view.coordsAtPos(to);
+    if (start && end) {
+      return {
+        top: Math.min(start.top, end.top),
+        bottom: Math.max(start.bottom, end.bottom),
+        left: Math.min(start.left, end.left),
+        right: Math.max(start.right, end.right),
+      };
+    }
+    const single = start ?? end;
+    if (single) {
+      return {
+        top: single.top,
+        bottom: single.bottom,
+        left: single.left,
+        right: single.right,
+      };
+    }
+    return null;
+  }
+
+  function emitSelectionNow() {
+    if (!live.onSelection) return;
+    const page = view.state.field(pageField, false);
+    if (!page?.rendered || !view.hasFocus) {
+      live.onSelection(null);
+      return;
+    }
+    const range = view.state.selection.main;
+    if (range.empty) {
+      live.onSelection(null);
+      return;
+    }
+    const rect = selectionRectOf(range.from, range.to);
+    if (!rect) {
+      live.onSelection(null);
+      return;
+    }
+    live.onSelection({
+      anchor: range.anchor,
+      head: range.head,
+      from: range.from,
+      to: range.to,
+      rect,
+    });
+  }
+
+  function scheduleSelectionEmit() {
+    cancelAnimationFrame(selectionRaf);
+    selectionRaf = requestAnimationFrame(() => {
+      selectionRaf = 0;
+      if (!view.dom.isConnected || pointerDragging) return;
+      emitSelectionNow();
+    });
+  }
+
+  function clearSelectionNotice() {
+    cancelAnimationFrame(selectionRaf);
+    selectionRaf = 0;
+    live.onSelection?.(null);
+  }
+
+  function onPointerUp() {
+    pointerDragging = false;
+    window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerUp);
+    if (!view.dom.isConnected || !live.onSelection) return;
+    const page = view.state.field(pageField, false);
+    if (!page?.rendered || view.state.selection.main.empty) return;
+    scheduleSelectionEmit();
+  }
+
+  function onPointerDown(event: PointerEvent) {
+    if (event.button !== 0) return;
+    pointerDragging = true;
+    clearSelectionNotice();
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+  }
+
+  function onContentBlur(event: FocusEvent) {
+    const next = event.relatedTarget;
+    if (next instanceof Element && next.closest(".float-tb")) return;
+    clearSelectionNotice();
+  }
+
+  view.dom.addEventListener("pointerdown", onPointerDown);
+  view.contentDOM.addEventListener("blur", onContentBlur);
 
   function clamp(position: number): number {
     return Math.max(0, Math.min(position, view.state.doc.length));
@@ -1421,6 +1579,16 @@ export function createEditor(
     }
   }
 
+  function withoutSelectionEmit(run: () => void) {
+    suppressSelection = true;
+    try {
+      run();
+    } finally {
+      suppressSelection = false;
+    }
+    clearSelectionNotice();
+  }
+
   return {
     getText: () => view.state.doc.toString(),
     getPlace: () => {
@@ -1433,17 +1601,21 @@ export function createEditor(
       };
     },
     setText: (text) => {
-      withoutNotice(() => {
-        view.dispatch({
-          changes: { from: 0, to: view.state.doc.length, insert: text },
-          selection: { anchor: 0 },
+      withoutSelectionEmit(() => {
+        withoutNotice(() => {
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: text },
+            selection: { anchor: 0 },
+          });
         });
       });
     },
     restorePlace: (place) => {
       const anchor = clamp(place.anchor);
       const head = clamp(place.head);
-      view.dispatch({ selection: { anchor, head } });
+      withoutSelectionEmit(() => {
+        view.dispatch({ selection: { anchor, head } });
+      });
       view.requestMeasure();
       const applyScroll = () => {
         view.scrollDOM.scrollTop = place.scrollTop;
@@ -1455,9 +1627,11 @@ export function createEditor(
     setSelection: (position, head) => {
       const anchor = clamp(position);
       const headPos = clamp(head ?? position);
-      view.dispatch({
-        selection: { anchor, head: headPos },
-        effects: EditorView.scrollIntoView(headPos, { y: "nearest" }),
+      withoutSelectionEmit(() => {
+        view.dispatch({
+          selection: { anchor, head: headPos },
+          effects: EditorView.scrollIntoView(headPos, { y: "nearest" }),
+        });
       });
     },
     focus: () => view.focus(),
@@ -1468,6 +1642,12 @@ export function createEditor(
     },
     requestMeasure: () => view.requestMeasure(),
     destroy: () => {
+      cancelAnimationFrame(selectionRaf);
+      selectionRaf = 0;
+      view.dom.removeEventListener("pointerdown", onPointerDown);
+      view.contentDOM.removeEventListener("blur", onContentBlur);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
       for (const url of blobUrls.values()) URL.revokeObjectURL(url);
       blobUrls.clear();
       for (const record of imageLoader.snapshot().values()) {
@@ -1488,8 +1668,10 @@ export function createEditor(
             ],
           }).state
         : state;
-      withoutNotice(() => {
-        view.setState(next);
+      withoutSelectionEmit(() => {
+        withoutNotice(() => {
+          view.setState(next);
+        });
       });
       live.onCaret?.(caretOf(view.state));
       collectMath(view.state);
