@@ -50,7 +50,7 @@ Render `session.pageUrls` SVGs in `page` view and require switching to `split` o
 
 Option 1 is the only choice that satisfies both the approved visual design in `design/prototype/` and the core invariants of `AGENTS.md` and spec 0002. Options 2 and 3 would either discard the shipped CodeMirror rendered editor or reintroduce a fake JavaScript Typst renderer that `HANDOFF.md` forbids.
 
-Scaling the `page` view A4 sheet via CSS variables (`--pz`) instead of CSS `zoom` follows the lesson already recorded in spec 0010 (line 232): CodeMirror's DOM measurements stay exact when no ancestor applies CSS `zoom`. Meanwhile `.vtb`, `.problems`, `.float-tb`, and `.diag-box` are chrome and safely join `--ui-zoom` in `settings.css`, with pointer drag handles (`.ed-gutter`, `.pb-resize`) and fixed popups (`.float-tb`) dividing by `currentCSSZoom` just like `App.svelte` and `Menu.svelte`.
+Scaling the `page` view A4 sheet via CSS variables (`--pz`) instead of CSS `zoom` follows the lesson already recorded in spec 0010 (line 232): CodeMirror's DOM measurements stay exact when no ancestor applies CSS `zoom` (replacing `zoom: var(--editor-render-scale, 1)` on `.cm-math-formula` as well). Meanwhile `.rail` (hosting `.vtb`), `.problems`, `.float-tb`, and `.diag-box` are chrome and safely join `--ui-zoom` in `settings.css`, with pointer drag handles (`.ed-gutter`, `.pb-resize`) and fixed popups (`.float-tb`) dividing by `currentCSSZoom` just like `App.svelte` and `Menu.svelte`.
 
 Omitting `.vtb` pin buttons, autohide, and AI buttons ("Zapytaj", "Napraw") obeys the "no dead controls" rule from `ORCHESTRATOR_PROMPT.md` and keeps slice boundaries clean: slice 4 owns float style and all four pins together, and the AI assistant awaits explicit owner approval.
 
