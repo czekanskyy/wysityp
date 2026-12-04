@@ -512,5 +512,14 @@
   "welcome_open_note": "Otwórz notatkę…",
   "welcome_keys": "{palette} paleta poleceń · {sheet} skróty · {settings} ustawienia",
   "split_resize_label": "Proporcje kodu i podglądu",
-  "split_resize_title": "Przeciągnij, aby zmienić proporcje. Podwójne kliknięcie przywraca pół na pół."
+  "split_resize_title": "Przeciągnij, aby zmienić proporcje. Podwójne kliknięcie przywraca pół na pół.",
+  "pv_toolbar_label": "Widok strony",
+  "pv_fit_width": "Strona na pełną szerokość",
+  "pv_fit_page": "Pokaż całą stronę",
+  "pv_zoom_in": "Powiększ (Ctrl+kółko)",
+  "pv_zoom_out": "Pomniejsz (Ctrl+kółko)",
+  "pv_zoom_menu": "Powiększenie",
+  "pv_outside": "Tło wokół strony w kolorze strony",
+  "pv_round": "Zaokrąglone rogi strony",
+  "pv_page_of": "Strona {current} z {total}"
 }

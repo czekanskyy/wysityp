@@ -92,6 +92,8 @@ export interface EditorHandle {
   restorePlace(place: EditorPlace): void;
   setSelection(position: number, head?: number): void;
   focus(): void;
+  focusAtEnd(): void;
+  requestMeasure(): void;
   destroy(): void;
   getState(): EditorState;
   setState(state: EditorState): void;
@@ -330,8 +332,8 @@ class TextChip extends WidgetType {
     }
     if (this.title) chip.title = this.title;
     if (this.box && this.box.width > 0 && this.box.height > 0) {
-      chip.style.minWidth = `${this.box.width}px`;
-      chip.style.minHeight = `${this.box.height}px`;
+      chip.style.minWidth = `calc(${this.box.width}px * var(--editor-render-scale, 1) * var(--pz, 1))`;
+      chip.style.minHeight = `calc(${this.box.height}px * var(--editor-render-scale, 1) * var(--pz, 1))`;
       chip.style.display = "inline-block";
     }
     return chip;
@@ -389,10 +391,10 @@ class FormulaWidget extends WidgetType {
     image.draggable = false;
     const width = Math.max(1, this.widthPx);
     const height = Math.max(1, this.heightPx);
-    image.style.width = `${width}px`;
-    image.style.height = `${height}px`;
+    image.style.width = `calc(${width}px * var(--editor-render-scale, 1) * var(--pz, 1))`;
+    image.style.height = `calc(${height}px * var(--editor-render-scale, 1) * var(--pz, 1))`;
     if (!this.block) {
-      image.style.verticalAlign = `${this.baselinePx - height}px`;
+      image.style.verticalAlign = `calc(${this.baselinePx - height}px * var(--editor-render-scale, 1) * var(--pz, 1))`;
     }
     host.appendChild(image);
     return host;
@@ -436,8 +438,8 @@ class MathPreviewWidget extends WidgetType {
       image.src = this.url;
       image.alt = "";
       image.draggable = false;
-      image.style.width = `${Math.max(1, this.widthPx)}px`;
-      image.style.height = `${Math.max(1, this.heightPx)}px`;
+      image.style.width = `calc(${Math.max(1, this.widthPx)}px * var(--editor-render-scale, 1) * var(--pz, 1))`;
+      image.style.height = `calc(${Math.max(1, this.heightPx)}px * var(--editor-render-scale, 1) * var(--pz, 1))`;
       host.appendChild(image);
       return host;
     }
@@ -478,7 +480,9 @@ class PictureWidget extends WidgetType {
     image.src = this.url;
     image.alt = "";
     image.draggable = false;
-    if (this.width > 0) image.style.width = `${Math.min(this.width, 720)}px`;
+    if (this.width > 0) {
+      image.style.width = `calc(${Math.min(this.width, 720)}px * var(--pz, 1))`;
+    }
     image.style.maxWidth = "100%";
     image.style.height = "auto";
     host.appendChild(image);
@@ -1457,6 +1461,12 @@ export function createEditor(
       });
     },
     focus: () => view.focus(),
+    focusAtEnd: () => {
+      const end = view.state.doc.length;
+      view.dispatch({ selection: { anchor: end } });
+      view.focus();
+    },
+    requestMeasure: () => view.requestMeasure(),
     destroy: () => {
       for (const url of blobUrls.values()) URL.revokeObjectURL(url);
       blobUrls.clear();

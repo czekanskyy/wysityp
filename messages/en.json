@@ -512,5 +512,14 @@
   "welcome_open_note": "Open note…",
   "welcome_keys": "{palette} command palette · {sheet} shortcuts · {settings} settings",
   "split_resize_label": "Source and preview split ratio",
-  "split_resize_title": "Drag to resize the split. Double click restores half and half."
+  "split_resize_title": "Drag to resize the split. Double click restores half and half.",
+  "pv_toolbar_label": "Page view",
+  "pv_fit_width": "Fit page width",
+  "pv_fit_page": "Fit whole page",
+  "pv_zoom_in": "Zoom in (Ctrl+wheel)",
+  "pv_zoom_out": "Zoom out (Ctrl+wheel)",
+  "pv_zoom_menu": "Zoom",
+  "pv_outside": "Match backdrop to page colour",
+  "pv_round": "Rounded page corners",
+  "pv_page_of": "Page {current} of {total}"
 }

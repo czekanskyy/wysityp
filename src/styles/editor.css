@@ -75,7 +75,7 @@
 }
 
 .cm-editor.cm-rendered .cm-scroller {
-  font-size: var(--editor-render-size, 17px);
+  font-size: calc(var(--editor-render-size, 17px) * var(--pz, 1));
   font-variant-ligatures: normal;
   line-height: var(--editor-line-height, 1.65);
   background: var(--page-bg);
@@ -124,33 +124,33 @@
 }
 
 .cm-editor.cm-rendered .cm-h1 {
-  font-size: calc(var(--editor-render-size, 17px) * 30 / 17);
+  font-size: calc(var(--editor-render-size, 17px) * 30 / 17 * var(--pz, 1));
   line-height: 1.25;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .cm-editor.cm-rendered .cm-h2 {
-  font-size: calc(var(--editor-render-size, 17px) * 24 / 17);
+  font-size: calc(var(--editor-render-size, 17px) * 24 / 17 * var(--pz, 1));
   line-height: 1.25;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .cm-editor.cm-rendered .cm-h3 {
-  font-size: calc(var(--editor-render-size, 17px) * 20 / 17);
+  font-size: calc(var(--editor-render-size, 17px) * 20 / 17 * var(--pz, 1));
   line-height: 1.25;
   font-weight: 700;
 }
 
 .cm-editor.cm-rendered .cm-h4 {
-  font-size: var(--editor-render-size, 17px);
+  font-size: calc(var(--editor-render-size, 17px) * var(--pz, 1));
   line-height: 1.4;
   font-weight: 700;
 }
 
 .cm-editor.cm-rendered .cm-h5 {
-  font-size: calc(var(--editor-render-size, 17px) * 15 / 17);
+  font-size: calc(var(--editor-render-size, 17px) * 15 / 17 * var(--pz, 1));
   line-height: 1.45;
   font-weight: 700;
 }
@@ -160,7 +160,7 @@
 .cm-editor.cm-rendered .cm-enum,
 .cm-editor.cm-rendered .cm-term,
 .cm-editor.cm-rendered .cm-quote {
-  font-size: var(--editor-render-size, 17px);
+  font-size: calc(var(--editor-render-size, 17px) * var(--pz, 1));
   line-height: var(--editor-line-height, 1.65);
   font-weight: 400;
 }
@@ -189,40 +189,40 @@
 }
 
 .cm-editor.cm-rendered .cm-line.cm-quote-line {
-  box-shadow: inset 3px 0 0 var(--color-border-strong);
-  padding-left: var(--space-3);
+  box-shadow: inset calc(3px * var(--pz, 1)) 0 0 var(--color-border-strong);
+  padding-left: calc(var(--space-3) * var(--pz, 1));
 }
 
 .cm-editor.cm-rendered .cm-line.cm-depth-1 {
-  padding-left: 1.5rem;
+  padding-left: calc(1.5rem * var(--pz, 1));
 }
 
 .cm-editor.cm-rendered .cm-line.cm-depth-2 {
-  padding-left: 3rem;
+  padding-left: calc(3rem * var(--pz, 1));
 }
 
 .cm-editor.cm-rendered .cm-line.cm-depth-3 {
-  padding-left: 4.5rem;
+  padding-left: calc(4.5rem * var(--pz, 1));
 }
 
 .cm-editor.cm-rendered .cm-line.cm-depth-4 {
-  padding-left: 6rem;
+  padding-left: calc(6rem * var(--pz, 1));
 }
 
 .cm-editor.cm-rendered .cm-line.cm-depth-5 {
-  padding-left: 7.5rem;
+  padding-left: calc(7.5rem * var(--pz, 1));
 }
 
 .cm-editor.cm-rendered .cm-line.cm-depth-6 {
-  padding-left: 9rem;
+  padding-left: calc(9rem * var(--pz, 1));
 }
 
 .cm-editor.cm-rendered .cm-line.cm-depth-7 {
-  padding-left: 10.5rem;
+  padding-left: calc(10.5rem * var(--pz, 1));
 }
 
 .cm-editor.cm-rendered .cm-line.cm-depth-8 {
-  padding-left: 12rem;
+  padding-left: calc(12rem * var(--pz, 1));
 }
 
 .cm-math-chip,
@@ -244,19 +244,15 @@
 
 .cm-math-block {
   display: block;
-  margin: var(--space-2) 0;
-  padding: var(--space-2) var(--space-3);
+  margin: calc(var(--space-2) * var(--pz, 1)) 0;
+  padding: calc(var(--space-2) * var(--pz, 1))
+    calc(var(--space-3) * var(--pz, 1));
 }
 
 .cm-math-formula {
   display: inline-block;
   line-height: 0;
   vertical-align: baseline;
-}
-
-/* The formula images are drawn for 17px text. Other page sizes scale them. */
-.cm-editor.cm-rendered .cm-math-formula {
-  zoom: var(--editor-render-scale, 1);
 }
 
 .cm-math-formula img {
@@ -266,7 +262,7 @@
 .cm-math-formula-block {
   display: flex;
   justify-content: center;
-  margin: var(--space-2) 0;
+  margin: calc(var(--space-2) * var(--pz, 1)) 0;
 }
 
 .cm-math-preview {
@@ -304,12 +300,14 @@
 
 .cm-raw-block {
   display: block;
-  padding: var(--space-2) var(--space-3);
+  padding: calc(var(--space-2) * var(--pz, 1))
+    calc(var(--space-3) * var(--pz, 1));
   white-space: pre-wrap;
 }
 
 .cm-editor.cm-rendered .cm-line.cm-raw-line {
   font-family: var(--editor-source-font, "JetBrains Mono", Consolas, monospace);
+  font-size: calc(var(--editor-source-size, 13px) * var(--pz, 1));
   background: var(--page-code-bg);
 }
 
@@ -344,28 +342,37 @@
 
 .cm-error-note {
   display: block;
-  margin-top: var(--space-1);
+  margin-top: calc(var(--space-1) * var(--pz, 1));
   color: var(--color-danger);
-  font-size: 14px;
+  font-size: calc(14px * var(--pz, 1));
   line-height: 1.4;
   white-space: pre-wrap;
 }
 
 .cm-quote-attr {
   display: block;
-  margin-top: var(--space-1);
+  margin-top: calc(var(--space-1) * var(--pz, 1));
   color: var(--page-muted);
   font-family: var(--editor-render-font, Inter, "Segoe UI", sans-serif);
-  font-size: calc(var(--editor-render-size, 17px) * 15 / 17);
+  font-size: calc(var(--editor-render-size, 17px) * 15 / 17 * var(--pz, 1));
 }
 
-.editor-pane.page-mode {
-  background: var(--page-bg);
-  color: var(--page-text);
-}
-
-.editor-pane.page-mode .editor-host {
-  border: none;
+/* Page view (spec 0012, AC-7): CodeMirror grows inside the A4 sheet so
+   .pg-scroll is the single vertical scrollbar. */
+.pg-sheet .editor-host {
+  flex: none;
   background: transparent;
-  border-radius: 0;
+  overflow: visible;
+}
+
+.pg-sheet .editor-host .cm-editor,
+.pg-sheet .editor-host .cm-scroller {
+  height: auto;
+  overflow: visible;
+}
+
+.pg-sheet .editor-host .cm-editor.cm-rendered .cm-content {
+  max-width: none;
+  margin-inline: 0;
+  padding: 0;
 }

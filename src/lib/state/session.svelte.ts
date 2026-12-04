@@ -84,7 +84,15 @@ import {
 import { START_RECENT_LIMIT, welcomeRecents } from "../recents";
 import { keysLine, type KeysPart } from "../startPage";
 import { saveShown, wordForm, type SaveShown } from "../statusbar";
-import { clampSplitRatio, SPLIT_DEFAULT } from "../pageView";
+import {
+  clampManualZoom,
+  clampSplitRatio,
+  defaultPageView,
+  nextZoomStep,
+  SPLIT_DEFAULT,
+  type PageViewState,
+  type ViewZoomState,
+} from "../pageView";
 import {
   childrenOf,
   clampSidebarWidth,
@@ -278,6 +286,8 @@ export class Session {
   sidebarWidth = $state(SIDEBAR_START);
   /** The source/preview split ratio for this session only (spec 0012). */
   splitRatio = $state(SPLIT_DEFAULT);
+  /** Page view zoom, fit, backdrop, and corner settings for this session only (spec 0012). */
+  pageView = $state<PageViewState>(defaultPageView());
   newNoteOpen = $state(false);
   highlight = $state(0);
   tabs = $state<TabModel[]>([]);
@@ -609,6 +619,16 @@ export class Session {
     return {
       splitResizeLabel: m.split_resize_label(),
       splitResizeTitle: m.split_resize_title(),
+      toolbarLabel: m.pv_toolbar_label(),
+      fitWidth: m.pv_fit_width(),
+      fitPage: m.pv_fit_page(),
+      zoomIn: m.pv_zoom_in(),
+      zoomOut: m.pv_zoom_out(),
+      zoomMenu: m.pv_zoom_menu(),
+      outside: m.pv_outside(),
+      round: m.pv_round(),
+      pageOf: (current: number, total: number) =>
+        m.pv_page_of({ current, total }),
     };
   }
 
@@ -1569,6 +1589,42 @@ export class Session {
 
   setSplitRatio(ratio: number, widthPx: number): void {
     this.splitRatio = clampSplitRatio(ratio, widthPx);
+  }
+
+  /** Active view's zoom/fit state ("split" or "page"). */
+  get activePageView(): ViewZoomState {
+    return this.viewMode === "rendered"
+      ? this.pageView.page
+      : this.pageView.split;
+  }
+
+  setPageFit(fit: "width" | "page", currentZoom: number): void {
+    const entry = this.activePageView;
+    if (entry.fit === fit) {
+      entry.fit = null;
+      entry.zoom = clampManualZoom(currentZoom);
+    } else {
+      entry.fit = fit;
+    }
+  }
+
+  setPageZoom(zoom: number): void {
+    const entry = this.activePageView;
+    entry.fit = null;
+    entry.zoom = clampManualZoom(zoom);
+  }
+
+  stepPageZoom(currentZoom: number, direction: 1 | -1): void {
+    const next = nextZoomStep(currentZoom, direction);
+    if (next !== null) this.setPageZoom(next);
+  }
+
+  togglePageOutside(): void {
+    this.pageView.outside = this.pageView.outside === "page" ? "theme" : "page";
+  }
+
+  togglePageRound(): void {
+    this.pageView.round = !this.pageView.round;
   }
 
   saveActive(): Promise<void> {
