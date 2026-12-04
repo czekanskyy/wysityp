@@ -11,6 +11,7 @@ const hoisted = vi.hoisted(() => ({
     listTemplates: vi.fn(),
     listGlobalRecents: vi.fn(),
     listRecentNotes: vi.fn(),
+    createBlankNote: vi.fn(),
     createFromTemplate: vi.fn(),
     restoreSession: vi.fn(),
     restoreDrafts: vi.fn(),
@@ -1210,6 +1211,77 @@ describe("the folder, Luźne pliki, and Szkice (spec 0011)", () => {
     await settle();
     expect(api.renameEntry).toHaveBeenCalledWith("a.typ", "c.typ");
     expect(session.sidebarRename).toBeNull();
+    stage.unmount();
+  });
+
+  // covers: AC-6, AC-13
+  it("creates folders and notes from the root row in the root even when a subfolder is chosen", async () => {
+    const { session, stage } = await inFolder();
+    api.listTree.mockResolvedValue([
+      folderNode("math"),
+      noteNode("a.typ"),
+      noteNode("b.typ"),
+    ]);
+    await session.openFolder();
+    await settle();
+    session.chooseFolder("math");
+
+    const menuAction = (icon: string) => {
+      const entry = session.folderMenu.find(
+        (item) => "onclick" in item && item.icon === icon,
+      );
+      if (entry && "onclick" in entry) entry.onclick();
+    };
+
+    api.createFolder.mockResolvedValue("Nowy folder");
+    const root = session.sidebarRoots.find((entry) => entry.id === "folder")!;
+    root.actions?.find((action) => action.icon === "folderPlus")?.onclick();
+    await settle();
+    expect(api.createFolder).toHaveBeenLastCalledWith("", "Nowy folder");
+
+    menuAction("folderPlus");
+    await settle();
+    expect(api.createFolder).toHaveBeenLastCalledWith("", "Nowy folder");
+
+    // Root actions open the dialog targeting root, and cancel clears the override.
+    api.listTemplates.mockResolvedValue({
+      shipped: ["lecture"],
+      yours: [],
+      folder_ready: true,
+    });
+    api.createBlankNote.mockResolvedValue(file("unsaved.typ", "= \n"));
+    api.createFromTemplate.mockResolvedValue(
+      file("unsaved2.typ", "= Wykład\n"),
+    );
+
+    root.actions?.find((action) => action.icon === "plus")?.onclick();
+    await settle();
+    session.highlight = 0;
+    await session.confirmNewNote();
+    await settle();
+    expect(api.createBlankNote).toHaveBeenLastCalledWith("");
+
+    menuAction("plus");
+    await settle();
+    session.highlight = 1;
+    await session.confirmNewNote();
+    await settle();
+    expect(api.createFromTemplate).toHaveBeenLastCalledWith(
+      "",
+      "shipped",
+      "lecture",
+    );
+
+    // Cancelling a root-started dialog restores the chosen subfolder for plain requests.
+    root.actions?.find((action) => action.icon === "plus")?.onclick();
+    await settle();
+    session.closeNewNote();
+    await session.requestNewNote();
+    await settle();
+    session.highlight = 0;
+    await session.confirmNewNote();
+    await settle();
+    expect(api.createBlankNote).toHaveBeenLastCalledWith("math");
     stage.unmount();
   });
 });

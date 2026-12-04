@@ -300,6 +300,7 @@ export class Session {
   private saveChain: Promise<void> = Promise.resolve();
   private gate: Promise<void> = Promise.resolve();
   private renameBusy = false;
+  private newNoteFolder: string | null = null;
   private pendingJump: number | null = null;
   private persistTimer: ReturnType<typeof setTimeout> | undefined;
   // EditorState breaks if a Svelte proxy wraps it. The page cache and the
@@ -1000,12 +1001,12 @@ export class Session {
         {
           label: labels.newNote,
           icon: "plus",
-          onclick: () => void this.requestNewNote(),
+          onclick: () => void this.requestNewNote(""),
         },
         {
           label: labels.newFolder,
           icon: "folderPlus",
-          onclick: () => void this.newFolder(),
+          onclick: () => void this.newFolder(""),
         },
         {
           label: m.sb_collapse_all(),
@@ -1044,12 +1045,12 @@ export class Session {
       {
         label: labels.newNote,
         icon: "plus",
-        onclick: () => void this.requestNewNote(),
+        onclick: () => void this.requestNewNote(""),
       },
       {
         label: labels.newFolder,
         icon: "folderPlus",
-        onclick: () => void this.newFolder(),
+        onclick: () => void this.newFolder(""),
       },
       {
         label: m.menu_collapse_all(),
@@ -1213,13 +1214,14 @@ export class Session {
     return tabTitle(tab.kind, tab.key, this.labels.untitled);
   }
 
-  requestNewNote(): Promise<void> {
+  requestNewNote(folder?: string): Promise<void> {
     return this.run(async () => {
       if (this.newNoteOpen) return;
       if (!this.rootName) {
         await this.createDraft();
         return;
       }
+      this.newNoteFolder = folder ?? null;
       await this.refreshTemplates();
       this.highlight = 0;
       this.newNoteOpen = true;
@@ -1228,6 +1230,7 @@ export class Session {
 
   closeNewNote(): void {
     this.newNoteOpen = false;
+    this.newNoteFolder = null;
   }
 
   moveHighlight(delta: number): void {
@@ -1240,12 +1243,14 @@ export class Session {
     return this.run(async () => {
       const choice = this.choices[this.highlight];
       if (!choice) return;
+      const target = this.newNoteFolder ?? this.selectedFolder;
       this.newNoteOpen = false;
-      if (choice.kind === "blank") await this.createBlankNote();
+      this.newNoteFolder = null;
+      if (choice.kind === "blank") await this.createBlankNote(target);
       else if (choice.kind === "shipped") {
-        await this.createFromTemplate("shipped", choice.stem);
+        await this.createFromTemplate("shipped", choice.stem, target);
       } else {
-        await this.createFromTemplate("user", choice.stem);
+        await this.createFromTemplate("user", choice.stem, target);
       }
     });
   }
@@ -1255,6 +1260,7 @@ export class Session {
       const choice = this.choices[index];
       if (!choice || choice.kind === "blank") return;
       this.newNoteOpen = false;
+      this.newNoteFolder = null;
       if (choice.kind === "shipped")
         await this.copyShippedTemplate(choice.stem);
       else await this.editYourTemplate(choice.stem);
@@ -2098,8 +2104,8 @@ export class Session {
    * New folder (AC-13): the first free "Nowy folder" name among the siblings
    * in the tree, made through `create_folder`, then renamed in place.
    */
-  newFolder(): Promise<void> {
-    return this.run(() => this.newFolderNow());
+  newFolder(parent?: string): Promise<void> {
+    return this.run(() => this.newFolderNow(parent));
   }
 
   /** Open a Luźne pliki or Szkice row, or a note of the tree (AC-8). */
@@ -3044,20 +3050,17 @@ export class Session {
     this.persist();
   }
 
-  private async createBlankNote(): Promise<void> {
+  private async createBlankNote(folder = this.selectedFolder): Promise<void> {
     if (!this.rootName) {
       await this.createDraft();
       return;
     }
     await this.flushActive(false);
     try {
-      const note = await api.createBlankNote(this.selectedFolder);
+      const note = await api.createBlankNote(folder);
       await this.refreshTree();
-      if (
-        this.selectedFolder &&
-        !this.openFolders.includes(this.selectedFolder)
-      ) {
-        this.openFolders = [...this.openFolders, this.selectedFolder];
+      if (folder && !this.openFolders.includes(folder)) {
+        this.openFolders = [...this.openFolders, folder];
       }
       await this.addTab("note", note.path, note.text);
     } catch (error) {
@@ -3065,17 +3068,20 @@ export class Session {
     }
   }
 
-  private async createFromTemplate(kind: string, name: string): Promise<void> {
+  private async createFromTemplate(
+    kind: string,
+    name: string,
+    folder = this.selectedFolder,
+  ): Promise<void> {
     if (!this.rootName || this.templatePending) return;
     this.templatePending = true;
     try {
       await this.flushActive(false);
-      const note = await api.createFromTemplate(
-        this.selectedFolder,
-        kind,
-        name,
-      );
+      const note = await api.createFromTemplate(folder, kind, name);
       await this.refreshTree();
+      if (folder && !this.openFolders.includes(folder)) {
+        this.openFolders = [...this.openFolders, folder];
+      }
       await this.addTab(
         "note",
         note.path,
@@ -3345,11 +3351,14 @@ export class Session {
     }
   }
 
-  private async newFolderNow(): Promise<void> {
+  private async newFolderNow(explicitParent?: string): Promise<void> {
     if (!this.rootName) return;
-    const parent = this.findTreeNode(this.selectedFolder)
-      ? this.selectedFolder
-      : "";
+    const parent =
+      explicitParent !== undefined
+        ? explicitParent
+        : this.findTreeNode(this.selectedFolder)
+          ? this.selectedFolder
+          : "";
     const name = freeFolderName(
       childrenOf(this.tree, parent).map((node) => node.name),
       m.new_folder(),
