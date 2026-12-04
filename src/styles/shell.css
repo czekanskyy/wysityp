@@ -742,6 +742,11 @@ button.ibtn.xs {
   color: var(--color-text);
 }
 
+/* The root row's count is muted like its name; tree row counts stay faint. */
+.sb button.root-btn .badge {
+  color: var(--color-text-muted);
+}
+
 .sb button.root-btn:focus-visible,
 nav.sidebar .tree-row:focus-visible,
 .sb button.res:focus-visible {

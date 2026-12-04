@@ -177,6 +177,15 @@ describe("small button", () => {
   });
 });
 
+describe("root row count", () => {
+  // The prototype root row count is muted text; tree row counts are faint.
+  it("colours the root row count muted", () => {
+    const rule =
+      /\.sb button\.root-btn \.badge \{([^}]*)\}/.exec(shell)?.[1] ?? "";
+    expect(rule).toContain("color: var(--color-text-muted)");
+  });
+});
+
 describe("icons", () => {
   it("draws the shared icons, including the formatting toolbar", () => {
     expect(Object.keys(icons).sort()).toEqual([...iconIds].sort());
