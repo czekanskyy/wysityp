@@ -33,6 +33,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 25 | Fixed style shell | Release 1 | done |
 | 26 | Recent folders | Release 1 | planned |
 | 27 | Duplicate and Show in Explorer | Release 1 | planned |
+| 28 | Page view and problems panel | Release 1 | planned |
 | 13 | Smart suggestions for Typst and math | Release 2 | planned |
 | 14 | Visual geometry and diagrams | Release 3 | planned |
 | 15 | Markdown import | Release 4 | planned |
@@ -261,6 +262,20 @@ Remember recently opened note folders in Rust settings and offer them on the wel
 Add Duplikuj (Duplicate) and Pokaż w Eksploratorze (Show in Explorer) to the sidebar row menu, backed by Rust commands checked through `access.rs` so the page never chooses disk paths.
 **Done when:** a student can duplicate a note beside the original with a safe numbered name or highlight a note or folder in Windows Explorer from its row menu.
 - [ ] Design it (spec): `/architect duplicate and show in explorer`
+
+### 28. Page view and problems panel
+Extend features 6 and 9 with the page view and problems dock from slice 3 of the approved design (`design/prototype/HANDOFF.md`, sections 6 and 18): a draggable split divider, A4 sheets with fit width, fit page, and zoom, the vertical right rail view bar with a slanted page counter, a floating selection toolbar in page view, a collapsible problems panel (`Ctrl+J`) with clickable status bar counts, and a floating error box over the page. CodeMirror stays the single live document. Pins, autohide, float style, palette modes, deco, tags, search and replace, insert dialogs, and AI buttons wait for later slices so no dead control appears.
+**Done when:** a student can resize the split pane, zoom or fit A4 sheets from the right rail, format a page selection or jump to source, read errors and warnings in the problems panel or error box, and jump straight to the right line and column, in Polish and English, in light and dark, and at a narrow window.
+**Spec:** [0012. Page view and problems panel](../specs/0012-page-view/index.md)
+- [x] Design it (spec): `/architect page view and problems panel`
+- [ ] Build it: `/develop page view and problems panel`
+  - [ ] Page view model, tokens, icons, and split divider (milestone 1: AC-1 to AC-4, part of AC-26)
+  - [ ] A4 sheets and vertical right rail view bar (milestone 2: AC-5 to AC-14, part of AC-26)
+  - [ ] Floating selection toolbar in page view (milestone 3: AC-15 to AC-18, part of AC-26)
+  - [ ] Problems panel (`Ctrl+J`) and interactive status bar (milestone 4: AC-19 to AC-24, part of AC-26)
+  - [ ] Floating error box and final polish (milestone 5: AC-25, AC-26)
+- [ ] Verify it: `/check verify page view and problems panel`
+- [ ] Test it: `/test page view and problems panel`
 
 ## Release 2: Faster typing
 
