@@ -1,15 +1,5 @@
 import type { AppLocale } from "./locale";
 
-// Count local calendar days from 1 January. UTC date parts keep a daylight
-// saving change from moving the index. 1 January is 0.
-export function greetingIndex(date: Date): number {
-  const year = date.getFullYear();
-  const start = Date.UTC(year, 0, 1);
-  const today = Date.UTC(year, date.getMonth(), date.getDate());
-  const days = Math.round((today - start) / 86_400_000);
-  return ((days % 7) + 7) % 7;
-}
-
 /**
  * Which greeting the start page opens with. "Dzień dobry" runs from 5:00 to
  * 17:59, "Dobry wieczór" from 18:00 to 4:59 (spec 0011, AC-35).

@@ -139,9 +139,6 @@ export const api = {
   async setFonts(sourceFont: string, renderFont: string) {
     return unwrap(await commands.setFonts(sourceFont, renderFont));
   },
-  async greetingName() {
-    return unwrap(await commands.greetingName());
-  },
   async createDraft() {
     return unwrap(await commands.createDraft());
   },

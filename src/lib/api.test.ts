@@ -38,7 +38,6 @@ vi.mock("../bindings", () => ({
     clearPackageCache: vi.fn(),
     chooseDraftsDir: vi.fn(),
     readSettingsFile: vi.fn(),
-    greetingName: vi.fn(),
   },
 }));
 
@@ -94,13 +93,6 @@ describe("workspace api", () => {
       text: "= note\n",
     });
     expect(mocked.createBlankNote).toHaveBeenCalledWith("lab");
-  });
-
-  it("asks Rust for the greeting name and hands the word back", async () => {
-    mocked.greetingName.mockResolvedValue("Ada" as never);
-
-    await expect(api.greetingName()).resolves.toBe("Ada");
-    expect(mocked.greetingName).toHaveBeenCalledTimes(1);
   });
 
   it("creates a folder and returns its path from the root", async () => {

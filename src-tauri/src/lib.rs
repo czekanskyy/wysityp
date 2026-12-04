@@ -96,7 +96,6 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::read_settings_file,
         commands::list_packages,
         commands::clear_package_cache,
-        commands::greeting_name,
         commands::create_draft,
         commands::open_loose_file,
         commands::save_draft_as,

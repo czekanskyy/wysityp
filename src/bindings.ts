@@ -68,13 +68,6 @@ export const commands = {
 	/**  Delete the Typst download cache, never the `@local` packages. */
 	clearPackageCache: () => typedError<CacheCleared, string>(__TAURI_INVOKE("clear_package_cache")),
 	/**
-	 *  The spoken greeting word, or an empty string. Never an error on the page.
-	 * 
-	 *  A saved `display_name` wins. Otherwise the account display name is
-	 *  read. The raw strings stay here. Nothing is written and nothing is logged.
-	 */
-	greetingName: () => typedError<string, string>(__TAURI_INVOKE("greeting_name")),
-	/**
 	 *  A draft in the app data `drafts` folder. The tab title stays "Untitled"
 	 *  until Save As moves the file.
 	 */

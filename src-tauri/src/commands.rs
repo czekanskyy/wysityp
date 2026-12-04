@@ -1087,26 +1087,6 @@ pub struct SettingsFileText {
     pub text: String,
 }
 
-/// The spoken greeting word, or an empty string. Never an error on the page.
-///
-/// A saved `display_name` wins. Otherwise the account display name is
-/// read. The raw strings stay here. Nothing is written and nothing is logged.
-#[tauri::command]
-#[specta::specta]
-pub fn greeting_name(state: State<'_, AppState>) -> Result<String, String> {
-    let saved = settings_file(&state)
-        .ok()
-        .and_then(|path| settings::saved_display_name(&path))
-        .and_then(|raw| settings::spoken_word(&raw));
-    if let Some(word) = saved {
-        return Ok(word);
-    }
-    Ok(match whoami::realname() {
-        Ok(name) => settings::spoken_word(&name).unwrap_or_default(),
-        Err(_) => String::new(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
