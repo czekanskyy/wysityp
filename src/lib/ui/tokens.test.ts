@@ -22,6 +22,10 @@ const shell = readFileSync(
   new URL("../../styles/shell.css", import.meta.url),
   "utf8",
 );
+const editor = readFileSync(
+  new URL("../../styles/editor.css", import.meta.url),
+  "utf8",
+);
 const exportTokens = readFileSync(
   new URL("../../../design/claude-design/papier/tokens.css", import.meta.url),
   "utf8",
@@ -237,5 +241,35 @@ describe("match segments", () => {
       { text: "Nowa", hit: false },
     ]);
     expect(matchSegments("Nowa", " ")).toEqual([{ text: "Nowa", hit: false }]);
+  });
+});
+
+describe("editor contrast", () => {
+  it("uses interface theme colours in source mode and page colours only when rendered", () => {
+    const baseRule = /^\.cm-editor \{([^}]*)\}/m.exec(editor)?.[1] ?? "";
+    expect(baseRule).toContain("color: var(--color-text)");
+    expect(baseRule).not.toContain("var(--page-text)");
+
+    const gutterRule =
+      /^\.cm-editor \.cm-gutters \{([^}]*)\}/m.exec(editor)?.[1] ?? "";
+    expect(gutterRule).toContain("background: var(--color-bg)");
+    expect(gutterRule).toContain("color: var(--color-text-faint)");
+
+    const sourceCursorRule =
+      /\.cm-editor \.cm-cursor,\s*\.cm-editor \.cm-dropCursor \{([^}]*)\}/.exec(
+        editor,
+      )?.[1] ?? "";
+    expect(sourceCursorRule).toContain("border-left-color: var(--color-text)");
+
+    const renderedRule =
+      /^\.cm-editor\.cm-rendered \{([^}]*)\}/m.exec(editor)?.[1] ?? "";
+    expect(renderedRule).toContain("background: var(--page-bg)");
+    expect(renderedRule).toContain("color: var(--page-text)");
+
+    const renderedCursorRule =
+      /\.cm-editor\.cm-rendered \.cm-cursor,\s*\.cm-editor\.cm-rendered \.cm-dropCursor \{([^}]*)\}/.exec(
+        editor,
+      )?.[1] ?? "";
+    expect(renderedCursorRule).toContain("border-left-color: var(--page-text)");
   });
 });

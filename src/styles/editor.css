@@ -15,7 +15,7 @@
 
 .cm-editor {
   height: 100%;
-  color: var(--page-text);
+  color: var(--color-text);
   background: transparent;
   font-family: var(--editor-source-font, "JetBrains Mono", Consolas, monospace);
 }
@@ -25,6 +25,38 @@
   font-size: var(--editor-source-size, 13px);
   font-variant-ligatures: var(--editor-ligatures, none);
   line-height: 1.55;
+}
+
+.cm-editor .cm-content {
+  caret-color: var(--color-text);
+}
+
+.cm-editor .cm-cursor,
+.cm-editor .cm-dropCursor {
+  border-left-color: var(--color-text);
+}
+
+.cm-editor .cm-gutters {
+  background: var(--color-bg);
+  color: var(--color-text-faint);
+  border-right: 1px solid var(--color-border);
+}
+
+.cm-editor .cm-activeLine {
+  background: var(--color-hover);
+}
+
+.cm-editor .cm-activeLineGutter {
+  background: var(--color-hover);
+  color: var(--color-text-muted);
+}
+
+.cm-editor .cm-selectionBackground,
+.cm-editor.cm-focused
+  > .cm-scroller
+  > .cm-selectionLayer
+  .cm-selectionBackground {
+  background: var(--color-selection);
 }
 
 /* Settings: line numbers off, set as a class by the prefs. Wrapping is a
@@ -63,6 +95,11 @@
   margin-inline: auto;
   padding: var(--space-8) var(--space-6);
   caret-color: var(--page-text);
+}
+
+.cm-editor.cm-rendered .cm-cursor,
+.cm-editor.cm-rendered .cm-dropCursor {
+  border-left-color: var(--page-text);
 }
 
 .cm-editor.cm-rendered .cm-line {
