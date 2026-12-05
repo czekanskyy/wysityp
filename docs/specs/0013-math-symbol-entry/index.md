@@ -334,6 +334,18 @@ Milestone 1 (symbol data and insertion core), small choices made while building 
 - Besides the catalog compile test, a Rust test compiles every name in `list_symbols` inside `$ $` with no error or warning, so AC-11's "every listed name compiles" is checked on every build too.
 - `EditorHandle.insertSymbol` takes `{ name, glyph }` (`SymbolText` in `insert.ts`), so `insert.ts` and the editor do not import the data module. A `SymbolEntry` fits it.
 
+Milestone 2 (symbol picker and entry points):
+
+- `--font-math` is declared in `src/styles/shell.css` under `:root`, not in `tokens.css`. Spec 0004 AC-1 and `tokens.test.ts` keep font families out of `tokens.css`. The stack is the one in *Measurements and tokens*.
+- The app has no `--font-ui` or `--font-mono` tokens. The tab buttons use `font: inherit` at 500 12px, and the cell names and detail values use the JetBrains Mono stack the app already writes out elsewhere.
+- `toggleSymbols()` is left out. `perform("insert-symbol")` opens or closes, and nothing else needs a toggle.
+- The dialog does not open over settings, the new note dialog, or the delete confirm (`canOpenSymbols`), so two modals never stack. The palette is closed first, and `perform` returns `true` the way `new-note` does, so the palette does not take focus back.
+- Hover selects on `mousemove`, and only when the pointer really moved. A cell that scrolls under a still pointer during arrow keys does not steal the selection.
+- The tab buttons keep Enter, Space, and the arrows for themselves. The grid keys run from the search box and the grid.
+- `pushRecentSymbol` and `recentSymbols` in `src/lib/symbols.ts` hold the recent list rules (newest first, no duplicates, 14 at most) as pure functions. In this milestone `session.recentSymbols` lives only in memory and resets on restart. Milestone 3 swaps in `record_recent_symbol`.
+- The ⋯ entry reads "Symbol…", because it opens a dialog. The toolbar tooltip is `tip(label, shortcutFor("insert-symbol"))`.
+- Closing the dialog calls the session's `focusEditor()` (focus now and again on the next frame), so the editor wins over the dialog's opener restore.
+
 ## Rationale
 
 Reasoning and options: see [rationale.md](rationale.md).

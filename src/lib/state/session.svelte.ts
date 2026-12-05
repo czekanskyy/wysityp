@@ -97,6 +97,7 @@ import {
   type ViewZoomState,
 } from "../pageView";
 import { diagnosticApplies } from "../spans";
+import { pushRecentSymbol, type SymbolEntry } from "../symbols";
 import {
   childrenOf,
   clampSidebarWidth,
@@ -304,6 +305,10 @@ export class Session {
   /** Per-tab diagnostics and the exact source sent to Typst (spec 0012, AC-23). */
   tabDiagnostics = $state.raw<Record<number, TabDiagnostics>>({});
   newNoteOpen = $state(false);
+  /** The symbol dialog is open (spec 0013, AC-1). */
+  symbolsOpen = $state(false);
+  /** Recent symbol names, newest first. Memory only until milestone 3. */
+  recentSymbols = $state.raw<string[]>([]);
   highlight = $state(0);
   tabs = $state<TabModel[]>([]);
   activeId = $state(0);
@@ -1356,6 +1361,49 @@ export class Session {
     this.newNoteFolder = null;
   }
 
+  /**
+   * The symbol dialog opens only over a note in the editor (spec 0013,
+   * AC-1): never on the start or welcome page, and never over another
+   * dialog or the settings modal.
+   */
+  get canOpenSymbols(): boolean {
+    return (
+      this.editor !== undefined &&
+      !this.startVisible &&
+      !this.newNoteOpen &&
+      !this.settingsOpen &&
+      this.pendingDelete === ""
+    );
+  }
+
+  openSymbols(): void {
+    if (this.symbolsOpen || !this.canOpenSymbols) return;
+    this.selectionToolbar = null;
+    this.colorMenuOpen = false;
+    this.symbolsOpen = true;
+  }
+
+  /** Closes the dialog. The editor gets focus back with its selection (AC-6). */
+  closeSymbols(): void {
+    if (!this.symbolsOpen) return;
+    this.symbolsOpen = false;
+    this.focusEditor();
+  }
+
+  /**
+   * Inserts one symbol from the dialog (spec 0013, AC-6, AC-8 to AC-10),
+   * closes the dialog, and puts the name first in the recent list.
+   */
+  insertSymbol(entry: SymbolEntry): void {
+    if (!this.symbolsOpen) return;
+    const editor = this.editor;
+    if (editor) {
+      editor.insertSymbol(entry);
+      this.recentSymbols = pushRecentSymbol(this.recentSymbols, entry.name);
+    }
+    this.closeSymbols();
+  }
+
   moveHighlight(delta: number): void {
     const count = this.choices.length;
     if (count === 0) return;
@@ -2248,6 +2296,16 @@ export class Session {
       case "language-en":
         void this.changeLocale("en");
         return false;
+      case "insert-symbol":
+        if (this.symbolsOpen) {
+          this.closeSymbols();
+          return false;
+        }
+        if (!this.canOpenSymbols) return false;
+        // The palette steps aside without taking focus back to the editor.
+        this.palette = "closed";
+        this.openSymbols();
+        return true;
       case "insert-image":
         if (this.editor && canInsertImage(this.editor)) {
           runImage(this.editor);
@@ -2523,6 +2581,20 @@ export class Session {
       } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         this.moveHighlight(event.key === "ArrowDown" ? 1 : -1);
+      }
+      return;
+    }
+    if (this.symbolsOpen) {
+      // The symbol dialog owns the keyboard (spec 0013, AC-7). Its arrows,
+      // Enter, and Esc are its own. Only its shortcut closes it here, and
+      // Ctrl+J is still swallowed so WebView2 never opens Downloads.
+      if (action === "insert-symbol") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.closeSymbols();
+      } else if (action === "toggle-problems") {
+        event.preventDefault();
+        event.stopPropagation();
       }
       return;
     }

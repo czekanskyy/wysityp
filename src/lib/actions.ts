@@ -53,6 +53,7 @@ export type LabelKey =
   | "insert_link"
   | "insert_table"
   | "insert_image"
+  | "insert_symbol"
   | "body_text"
   | "heading_1"
   | "heading_2"
@@ -337,6 +338,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     labelKey: "insert_image",
     group: "format",
     icon: "image",
+  },
+  {
+    // Window owned: it opens the symbol dialog (spec 0013, AC-14).
+    id: "insert-symbol",
+    labelKey: "insert_symbol",
+    group: "format",
+    icon: "symbol",
+    key: "Ctrl+Alt+M",
   },
   {
     id: "settings",

@@ -144,6 +144,8 @@ function setup(over: Record<string, unknown> = {}) {
     applySwatch: vi.fn(),
     setView: vi.fn(),
     setSetting: vi.fn(async () => {}),
+    perform: vi.fn(() => true),
+    symbolsOpen: false,
     ...over,
   });
   mounted = render(EditorToolbar, {
@@ -543,8 +545,24 @@ describe("overflow in the component", () => {
     const soon = [
       ...menu.querySelectorAll<HTMLButtonElement>(".menu-item"),
     ].filter((el) => el.getAttribute("title")?.includes(m.coming_soon()));
-    expect(soon).toHaveLength(3);
+    expect(soon).toHaveLength(2);
     for (const item of soon) expect(item.disabled).toBe(true);
+  });
+
+  // covers: spec 0013 AC-1
+  it("opens the symbol dialog from its ⋯ entry", async () => {
+    const { session } = setup({ toolbarMode: "full" });
+    midWidth = 100;
+    await settle();
+    const menu = await openMore();
+    const item = [
+      ...menu.querySelectorAll<HTMLButtonElement>(".menu-item"),
+    ].find((el) => el.getAttribute("title")?.startsWith(m.symbol()))!;
+    expect(item.disabled).toBe(false);
+    expect(item.getAttribute("title")).not.toContain(m.coming_soon());
+    item.click();
+    await settle();
+    expect(session.perform).toHaveBeenCalledWith("insert-symbol");
   });
 
   it("rechecks when the language changes the widths", async () => {
@@ -636,10 +654,10 @@ describe("format buttons", () => {
     expect(button(m.italic()).title).toBe(`${m.italic()} (Ctrl+J)`);
   });
 
-  it("draws symbol, shape, and blocks disabled with the coming soon tooltip", async () => {
+  it("draws shape and blocks disabled with the coming soon tooltip", async () => {
     const { session } = setup({ toolbarMode: "full" });
     await settle();
-    for (const label of [m.symbol(), m.shape()]) {
+    for (const label of [m.shape()]) {
       const el = button(label);
       expect(el.disabled).toBe(true);
       expect(el.getAttribute("aria-disabled")).toBe("true");
@@ -652,6 +670,33 @@ describe("format buttons", () => {
     expect(blocks.title).toContain(m.coming_soon());
     blocks.click();
     expect(session.runEditorFormat).not.toHaveBeenCalled();
+  });
+
+  // covers: spec 0013 AC-1, AC-14
+  it("enables the symbol button with its shortcut, and opens the dialog", async () => {
+    const { session } = setup({ toolbarMode: "full" });
+    await settle();
+    const el = button(m.symbol());
+    expect(el.disabled).toBe(false);
+    expect(el.title).toBe(`${m.symbol()} (Ctrl+Alt+M)`);
+    expect(el.title).not.toContain(m.coming_soon());
+    el.click();
+    expect(session.perform).toHaveBeenCalledWith("insert-symbol");
+  });
+
+  // covers: spec 0013 AC-14
+  it("shows the symbol label alone when its chord is cleared or follows a new one", async () => {
+    const cleared = setup({
+      toolbarMode: "full",
+      shortcutFor: (id: string) =>
+        id === "insert-symbol" ? [] : shortcutOf(id),
+    });
+    await settle();
+    expect(button(m.symbol()).title).toBe(m.symbol());
+    cleared.session.shortcutFor = (id: string) =>
+      id === "insert-symbol" ? ["Ctrl", "Shift", "Y"] : shortcutOf(id);
+    await settle();
+    expect(button(m.symbol()).title).toBe(`${m.symbol()} (Ctrl+Shift+Y)`);
   });
 
   it("disables image when the editor cannot insert one, and runs it when it can", async () => {

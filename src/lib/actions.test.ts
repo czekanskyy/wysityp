@@ -17,6 +17,7 @@ import {
 } from "./actions";
 import { fuzzyScore, rankByFuzzy } from "./ui/fold";
 import { formatShortcut } from "./toolbarActions";
+import { checkCombo } from "./shortcuts";
 
 const key = (
   extra: Partial<{
@@ -303,5 +304,70 @@ describe("go to note", () => {
     expect(items[1]?.id).toBe(
       `path:${encodeURIComponent("C:/Desk/loose.typ")}`,
     );
+  });
+});
+
+// covers: spec 0013 AC-14
+describe("the insert-symbol action", () => {
+  const ctrlAltM = key({ ctrlKey: true, altKey: true, code: "KeyM", key: "m" });
+
+  it("is a window action on Ctrl+Alt+M in the format group", () => {
+    const spec = ACTION_SPECS.find((entry) => entry.id === "insert-symbol");
+    expect(spec).toMatchObject({
+      labelKey: "insert_symbol",
+      group: "format",
+      icon: "symbol",
+      key: "Ctrl+Alt+M",
+    });
+    expect(spec?.editor).toBeUndefined();
+    expect(spec?.keyless).toBeUndefined();
+    expect(DEFAULT_BINDINGS["insert-symbol"]).toBe("Ctrl+Alt+M");
+    expect(windowActionId(ctrlAltM)).toBe("insert-symbol");
+    expect(editorKeyTable().has("Ctrl+Alt+M")).toBe(false);
+  });
+
+  it("collides with no default and is not a reserved chord", () => {
+    const owners = Object.entries(DEFAULT_BINDINGS).filter(
+      ([, combo]) => combo === "Ctrl+Alt+M",
+    );
+    expect(owners).toEqual([["insert-symbol", "Ctrl+Alt+M"]]);
+    expect(checkCombo("Ctrl+Alt+M")).toBe("ok");
+    expect(DEFAULT_BINDINGS["save-as"]).toBe("Ctrl+Shift+S");
+  });
+
+  it("follows a keys override and stops when cleared", () => {
+    const moved = bindingsFor({ "insert-symbol": "Ctrl+Shift+Y" });
+    expect(windowActionId(ctrlAltM, moved)).toBe(null);
+    expect(
+      windowActionId(
+        key({ ctrlKey: true, shiftKey: true, code: "KeyY", key: "Y" }),
+        moved,
+      ),
+    ).toBe("insert-symbol");
+    const cleared = bindingsFor({ "insert-symbol": "" });
+    expect(windowActionId(ctrlAltM, cleared)).toBe(null);
+    expect(
+      shortcutRows(cleared).some((row) => row.id === "insert-symbol"),
+    ).toBe(false);
+  });
+
+  it("shows in the palette and on the shortcut sheet", () => {
+    const labels = new Proxy({} as Record<LabelKey, string>, {
+      get: (_, name) => String(name),
+    });
+    const groups = new Proxy({} as Record<ActionGroup, string>, {
+      get: (_, name) => String(name),
+    });
+    const item = paletteCommands(labels, groups).find(
+      (entry) => entry.id === "insert-symbol",
+    );
+    expect(item).toMatchObject({
+      label: "insert_symbol",
+      icon: "symbol",
+      group: "format",
+      shortcut: ["Ctrl", "Alt", "M"],
+    });
+    const row = shortcutRows().find((entry) => entry.id === "insert-symbol");
+    expect(row?.shortcut).toEqual(["Ctrl", "Alt", "M"]);
   });
 });

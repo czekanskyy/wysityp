@@ -171,7 +171,7 @@
   };
 
   /** Drawn and disabled until a later slice builds them (AC-28). */
-  const SOON_TOOLS = ["blocks", "symbol", "shape"] as const;
+  const SOON_TOOLS = ["blocks", "shape"] as const;
   type SoonTool = (typeof SOON_TOOLS)[number];
   const SOON: ReadonlySet<ToolId> = new Set<ToolId>(SOON_TOOLS);
   function isSoon(tool: ToolId): tool is SoonTool {
@@ -255,6 +255,10 @@
     if (!editor || !canInsertImage(editor)) return;
     runImage(editor);
     editor.focus();
+  }
+
+  function openSymbols() {
+    session.perform("insert-symbol");
   }
 
   function setView(value: string) {
@@ -348,6 +352,16 @@
     if (isSoon(tool)) {
       return [
         { label: soonTip(label), icon, disabled: true, onclick: () => {} },
+      ];
+    }
+    if (tool === "symbol") {
+      return [
+        {
+          label: `${label}…`,
+          icon,
+          shortcut: session.shortcutFor("insert-symbol"),
+          onclick: openSymbols,
+        },
       ];
     }
     if (tool === "image") {
@@ -517,6 +531,15 @@
       disabled
       tip={soonTip(label)}
     />
+  {:else if tool === "symbol"}
+    <IconButton
+      icon="symbol"
+      {label}
+      size="sm"
+      shortcut={session.shortcutFor("insert-symbol")}
+      tip={tip(label, session.shortcutFor("insert-symbol"))}
+      onclick={openSymbols}
+    />
   {:else if tool === "color"}
     <span class="tb-anchor" bind:this={colorWrap}>
       <IconButton
@@ -621,7 +644,7 @@
             menuClass="more-menu"
             returnFocus={false}
             onClose={() => {
-              if (!session.colorMenuOpen) focusEditor();
+              if (!session.colorMenuOpen && !session.symbolsOpen) focusEditor();
             }}
           >
             {#snippet trigger()}

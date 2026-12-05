@@ -54,6 +54,7 @@ export function actionCopy(): ActionCopy {
     insert_link: m.insert_link(),
     insert_table: m.insert_table(),
     insert_image: m.insert_image(),
+    insert_symbol: m.insert_symbol(),
     body_text: m.body_text(),
     heading_1: m.heading_1(),
     heading_2: m.heading_2(),

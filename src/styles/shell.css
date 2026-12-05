@@ -435,6 +435,231 @@ dialog.dlg.sheet .palette-query {
   gap: 6px;
 }
 
+/* The symbol picker (spec 0013, AC-2): search, tabs, a 7 column grid, and a
+   184 px detail panel. Sizes come from the prototype's Symbols block. The
+   math font is a shell token, not a tokens.css one: spec 0004 keeps font
+   families out of tokens.css. */
+:root {
+  --font-math: "Cambria Math", "Segoe UI Symbol", math, serif;
+}
+
+dialog.dlg.sym {
+  width: min(640px, calc(100vw - 32px));
+}
+
+dialog.dlg.sym .dlg-body {
+  display: block;
+  padding: 0;
+}
+
+.sym-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 8px;
+}
+
+.sym-find {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-faint);
+}
+
+.sym-find:focus-within {
+  border-color: var(--color-focus-ring);
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+
+input.sym-search {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  box-shadow: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+input.sym-search::placeholder {
+  color: var(--color-text-faint);
+}
+
+.sym-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 14px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sym-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.sym-tabs button {
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sym-tabs button:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.sym-tabs button[aria-selected="true"] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-text);
+}
+
+.sym-tabs button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.sym-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 184px;
+  height: 330px;
+  min-height: 0;
+}
+
+.sym-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  align-content: start;
+  min-height: 0;
+  padding: 10px;
+  overflow: auto;
+}
+
+.sym-grid:focus {
+  outline: none;
+}
+
+.sym-cell {
+  display: grid;
+  place-items: center;
+  gap: 1px;
+  min-width: 0;
+  height: 54px;
+  padding: 4px 2px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sym-cell:hover {
+  background: var(--color-hover);
+}
+
+.sym-cell[aria-selected="true"] {
+  background: var(--color-accent-soft);
+  border-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
+}
+
+.sym-cell .g {
+  color: var(--color-math);
+  font: 21px/1 var(--font-math);
+}
+
+.sym-cell .n {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color-text-faint);
+  font:
+    10px "JetBrains Mono",
+    Consolas,
+    monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sym-det {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  overflow: auto;
+  background: var(--color-bg);
+  border-left: 1px solid var(--color-border);
+}
+
+.sym-det .big {
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 84px;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-math);
+  font: 44px/1 var(--font-math);
+}
+
+.sym-det .nm {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sym-det dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.sym-det dt {
+  color: var(--color-text-muted);
+}
+
+.sym-det dd {
+  margin: 0;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  word-break: break-all;
+}
+
+dialog.dlg .sym-det-empty {
+  margin: auto;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+dialog.dlg .sym-empty {
+  grid-column: 1 / -1;
+  padding: 30px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
 /* The palette's match mark: the letters that matched the query. */
 .palette-option mark {
   background: transparent;

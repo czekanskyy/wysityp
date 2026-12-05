@@ -3278,3 +3278,198 @@ describe("problems panel and Ctrl+J (spec 0012 M4)", () => {
     expect(session.pageView.round).toBe(false);
   });
 });
+
+describe("the symbol dialog (spec 0013, milestone 2)", () => {
+  const CTRL_ALT_M = { key: "m", code: "KeyM", ctrlKey: true, altKey: true };
+  const ALPHA = {
+    name: "alpha",
+    glyph: "α",
+    category: "greek" as const,
+    pl: [],
+    en: [],
+    latex: "alpha",
+  };
+  const ARROW = {
+    name: "arrow.r",
+    glyph: "→",
+    category: "arr" as const,
+    pl: [],
+    en: [],
+    latex: "rightarrow",
+  };
+
+  /** A stand-in editor: every method is a spy. */
+  function fakeEditor() {
+    const spies: Record<string | symbol, ReturnType<typeof vi.fn>> = {};
+    return new Proxy(spies, {
+      get: (target, prop) => (target[prop] ??= vi.fn()),
+    }) as unknown as NonNullable<Session["editor"]> &
+      Record<string, ReturnType<typeof vi.fn>>;
+  }
+
+  async function withNote() {
+    api.openNote.mockResolvedValue({
+      path: "a.typ",
+      text: "= A\n",
+      fingerprint: { size: 4, modified: 1 },
+      draft: false,
+      template: false,
+    });
+    api.renderNote.mockResolvedValue({
+      revision: 1,
+      pages: [],
+      diagnostics: [],
+    });
+    const session = await start();
+    await session.openNote("a.typ");
+    await settle();
+    const editor = fakeEditor();
+    session.editor = editor;
+    return { session, editor };
+  }
+
+  // covers: AC-1, AC-14
+  it("opens on Ctrl+Alt+M only while a note is in the editor", async () => {
+    const session = await start();
+    const idle = chord(CTRL_ALT_M);
+    session.onWindowKey(idle);
+    expect(session.symbolsOpen).toBe(false);
+    expect(session.canOpenSymbols).toBe(false);
+    expect(session.perform("insert-symbol")).toBe(false);
+    expect(session.symbolsOpen).toBe(false);
+  });
+
+  // covers: AC-1, AC-14
+  it("opens from the shortcut, lists the action, and closes on it again", async () => {
+    const { session, editor } = await withNote();
+    expect(session.shortcutFor("insert-symbol")).toEqual(["Ctrl", "Alt", "M"]);
+    expect(session.commands.some((cmd) => cmd.id === "insert-symbol")).toBe(
+      true,
+    );
+    expect(
+      session.shortcutEntries.some((entry) => entry.id === "insert-symbol"),
+    ).toBe(true);
+
+    const open = chord(CTRL_ALT_M);
+    session.onWindowKey(open);
+    expect(open.defaultPrevented).toBe(true);
+    expect(session.symbolsOpen).toBe(true);
+
+    const again = chord(CTRL_ALT_M);
+    session.onWindowKey(again);
+    expect(again.defaultPrevented).toBe(true);
+    expect(session.symbolsOpen).toBe(false);
+    expect(editor.focus).toHaveBeenCalled();
+  });
+
+  // covers: AC-1
+  it("runs from the palette, which hands the focus to the dialog", async () => {
+    const { session } = await withNote();
+    session.palette = "commands";
+    expect(session.perform("insert-symbol")).toBe(true);
+    expect(session.palette).toBe("closed");
+    expect(session.symbolsOpen).toBe(true);
+  });
+
+  // covers: AC-7
+  it("owns the keyboard while open: no save, no other shortcut, Ctrl+J swallowed", async () => {
+    const { session } = await withNote();
+    session.perform("insert-symbol");
+    expect(session.symbolsOpen).toBe(true);
+    const problems = session.problemsOpen;
+
+    const save = chord({ key: "s", code: "KeyS", ctrlKey: true });
+    session.onWindowKey(save);
+    expect(api.saveNote).not.toHaveBeenCalled();
+
+    const palette = chord({ key: "p", code: "KeyP", ctrlKey: true });
+    session.onWindowKey(palette);
+    expect(palette.defaultPrevented).toBe(false);
+    expect(session.palette).toBe("closed");
+
+    const newNote = chord({ key: "n", code: "KeyN", ctrlKey: true });
+    session.onWindowKey(newNote);
+    expect(newNote.defaultPrevented).toBe(false);
+    expect(session.newNoteOpen).toBe(false);
+
+    const settingsKey = chord(CTRL_COMMA);
+    session.onWindowKey(settingsKey);
+    expect(session.settingsOpen).toBe(false);
+
+    const ctrlJ = chord({ key: "j", code: "KeyJ", ctrlKey: true });
+    session.onWindowKey(ctrlJ);
+    expect(ctrlJ.defaultPrevented).toBe(true);
+    expect(session.problemsOpen).toBe(problems);
+
+    expect(session.symbolsOpen).toBe(true);
+  });
+
+  // covers: AC-6, D9
+  it("inserts through the editor, keeps recents in memory, and closes", async () => {
+    const { session, editor } = await withNote();
+    session.insertSymbol(ALPHA);
+    expect(editor.insertSymbol).not.toHaveBeenCalled();
+
+    session.perform("insert-symbol");
+    session.insertSymbol(ALPHA);
+    expect(editor.insertSymbol).toHaveBeenCalledWith(ALPHA);
+    expect(session.symbolsOpen).toBe(false);
+    expect(editor.focus).toHaveBeenCalled();
+
+    session.perform("insert-symbol");
+    session.insertSymbol(ARROW);
+    session.perform("insert-symbol");
+    session.insertSymbol(ALPHA);
+    expect(session.recentSymbols).toEqual(["alpha", "arrow.r"]);
+    expect(api.setSetting).not.toHaveBeenCalled();
+  });
+
+  // covers: AC-14
+  it("follows a keys override and stops on a cleared chord", async () => {
+    const { session } = await withNote();
+    api.setKeys.mockResolvedValue(
+      settings({ keys: { "insert-symbol": "Ctrl+Shift+Y" } }),
+    );
+    await session.setKeys({ "insert-symbol": "Ctrl+Shift+Y" });
+    expect(session.shortcutFor("insert-symbol")).toEqual([
+      "Ctrl",
+      "Shift",
+      "Y",
+    ]);
+    const old = chord(CTRL_ALT_M);
+    session.onWindowKey(old);
+    expect(session.symbolsOpen).toBe(false);
+    const moved = chord({
+      key: "Y",
+      code: "KeyY",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    session.onWindowKey(moved);
+    expect(session.symbolsOpen).toBe(true);
+    session.closeSymbols();
+
+    api.setKeys.mockResolvedValue(settings({ keys: { "insert-symbol": "" } }));
+    await session.setKeys({ "insert-symbol": "" });
+    expect(session.shortcutFor("insert-symbol")).toEqual([]);
+    session.onWindowKey(chord(CTRL_ALT_M));
+    expect(session.symbolsOpen).toBe(false);
+  });
+
+  // covers: AC-1
+  it("stays shut over settings, the new note dialog, and a delete confirm", async () => {
+    const { session } = await withNote();
+    session.settingsOpen = true;
+    expect(session.canOpenSymbols).toBe(false);
+    session.settingsOpen = false;
+    session.newNoteOpen = true;
+    expect(session.perform("insert-symbol")).toBe(false);
+    session.newNoteOpen = false;
+    session.pendingDelete = "a.typ";
+    session.openSymbols();
+    expect(session.symbolsOpen).toBe(false);
+    session.pendingDelete = "";
+    session.openSymbols();
+    expect(session.symbolsOpen).toBe(true);
+  });
+});

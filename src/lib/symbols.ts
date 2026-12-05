@@ -167,3 +167,32 @@ export function codePointLabel(glyph: string): string {
     )
     .join(" ");
 }
+
+/** At most 14 recent symbols, newest first (spec 0013, D9). */
+export const RECENT_SYMBOLS_LIMIT = 14;
+
+/** The recent list after one insertion: the name first, no duplicates, capped. */
+export function pushRecentSymbol(
+  recent: readonly string[],
+  name: string,
+  limit: number = RECENT_SYMBOLS_LIMIT,
+): string[] {
+  return [name, ...recent.filter((item) => item !== name)].slice(
+    0,
+    Math.max(0, limit),
+  );
+}
+
+/** The Ostatnie tab: recent names in their order. Names the list lacks are skipped. */
+export function recentSymbols(
+  entries: readonly SymbolEntry[],
+  names: readonly string[],
+): SymbolEntry[] {
+  const byName = new Map(entries.map((entry) => [entry.name, entry]));
+  const out: SymbolEntry[] = [];
+  for (const name of names) {
+    const entry = byName.get(name);
+    if (entry) out.push(entry);
+  }
+  return out;
+}

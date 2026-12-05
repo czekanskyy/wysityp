@@ -13,6 +13,9 @@ import {
   categorySymbols,
   codePointLabel,
   joinCatalog,
+  pushRecentSymbol,
+  recentSymbols,
+  RECENT_SYMBOLS_LIMIT,
   searchSymbols,
 } from "./symbols";
 
@@ -303,5 +306,31 @@ describe("loadSymbols", () => {
     searchSymbols(entries, "alpha");
     categorySymbols(entries, "greek");
     expect(listSymbols).not.toHaveBeenCalled();
+  });
+});
+
+// covers: spec 0013 AC-3 (Ostatnie from memory), D9
+describe("recent symbols in memory", () => {
+  it("puts the name first, drops its older copy, and caps at 14", () => {
+    expect(RECENT_SYMBOLS_LIMIT).toBe(14);
+    expect(pushRecentSymbol([], "alpha")).toEqual(["alpha"]);
+    expect(pushRecentSymbol(["beta", "alpha", "RR"], "alpha")).toEqual([
+      "alpha",
+      "beta",
+      "RR",
+    ]);
+    const full = Array.from({ length: 14 }, (_, index) => `s${index}`);
+    const next = pushRecentSymbol(full, "alpha");
+    expect(next).toHaveLength(14);
+    expect(next[0]).toBe("alpha");
+    expect(next).not.toContain("s13");
+    expect(full).toHaveLength(14);
+  });
+
+  it("maps names to entries in their order and skips unknown names", () => {
+    expect(
+      names(recentSymbols(entries, ["lt.eq", "retired.name", "alpha"])),
+    ).toEqual(["lt.eq", "alpha"]);
+    expect(recentSymbols(entries, [])).toEqual([]);
   });
 });
