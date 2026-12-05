@@ -149,6 +149,39 @@ describe("classifySpans", () => {
     expect(chips.map((chip) => chip.text)).toEqual(["a+b", " x "]);
   });
 
+  it("finds math after a straight quote in prose, where a quote is only a smart quote", () => {
+    for (const source of [
+      'Powiedział "cena $x$" ok\n',
+      'Ekran 5" i wzór $x$ dalej\n',
+      'Cytat: "a" i "b $x$\n',
+      '#strong["a" $x$]\n',
+      '#link("https://a.pl")["tekst $x$"]\n',
+    ]) {
+      const math = classifySpans(source, 0, source.length).spans.filter(
+        (span) => span.kind === "math",
+      );
+      expect(
+        math.map((span) => source.slice(span.from, span.to)),
+        source,
+      ).toEqual(["$x$"]);
+    }
+  });
+
+  it("still reads a string in code as text, not as math or emphasis", () => {
+    for (const source of [
+      '#image("a $b$.png")\n',
+      '#set text(lang: "$x$")\n',
+      '#let s = "a $b$ c"\n',
+      '#"$x$"\n',
+      '#table(\n  columns: 2,\n  "a $b$", [c],\n)\n',
+      '#{\n  let s = "$x$"\n}\n',
+      '#if true [a] else ["b"] + "$x$"\n',
+    ]) {
+      expect(kinds(source), source).not.toContain("math");
+    }
+    expect(kinds('#link("https://a.pl/_x_")[w]\n')).not.toContain("emphasis");
+  });
+
   it("opens math as source when the caret is inside and when an arrow would skip it", () => {
     const source = "Przed $x$ po\n";
     const spans = classifySpans(source, 0, source.length).spans;

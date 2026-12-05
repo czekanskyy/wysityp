@@ -189,6 +189,16 @@ describe("symbolInsertion", () => {
     expect(insertAt('$"a \\" |"$')).toBe('$"a \\" α|"$');
   });
 
+  // covers: AC-8 (spec 0013), review 2026-12-05 minor 1
+  it("sees a formula after a straight quote in prose as math", () => {
+    expect(insertAt('Powiedział "cena $x|$" ok')).toBe(
+      'Powiedział "cena $x alpha|$" ok',
+    );
+    expect(insertAt('Ekran 5" i wzór $x|$ dalej')).toBe(
+      'Ekran 5" i wzór $x alpha|$ dalej',
+    );
+  });
+
   // covers: AC-9 (spec 0013)
   it("puts the glyph in headings and lists", () => {
     expect(insertAt("= Kąt |")).toBe("= Kąt α|");

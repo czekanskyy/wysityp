@@ -302,6 +302,161 @@ function findClosing(
   return -1;
 }
 
+/**
+ * How far an embedded `#` expression has got at one markup or math level:
+ * `start` right after the `#`, `inline` inside a call chain such as
+ * `#link(…)[…]`, `line` in a keyword statement (`#let`, `#set`, …) that runs
+ * to the end of its line.
+ */
+type Expr = "none" | "start" | "inline" | "line";
+
+type ModeFrame =
+  | { kind: "markup" | "content" | "math"; expr: Expr }
+  | { kind: "paren" | "brace" };
+
+export type ScanMode = "markup" | "math" | "code";
+
+const LINE_KEYWORDS = new Set([
+  "let",
+  "set",
+  "show",
+  "import",
+  "include",
+  "if",
+  "for",
+  "while",
+  "context",
+  "return",
+]);
+
+function isTypstIdentStart(ch: string | undefined): boolean {
+  return ch !== undefined && /[\p{L}_]/u.test(ch);
+}
+
+function isTypstIdentContinue(ch: string | undefined): boolean {
+  return ch !== undefined && /[\p{L}\p{N}_-]/u.test(ch);
+}
+
+/**
+ * Follows Typst's markup, math, and code nesting while a scanner walks the
+ * source forward. In markup a straight quote is only a smart quote; a string
+ * exists only in code. The caller handles escapes, comments, raw text,
+ * strings, and `$` itself, and calls `settle` before and `step` after those.
+ */
+export class ModeTracker {
+  private frames: ModeFrame[] = [{ kind: "markup", expr: "none" }];
+
+  private top(): ModeFrame {
+    return this.frames[this.frames.length - 1];
+  }
+
+  mode(): ScanMode {
+    const top = this.top();
+    if (top.kind === "paren" || top.kind === "brace") return "code";
+    if (top.expr !== "none") return "code";
+    return top.kind === "math" ? "math" : "markup";
+  }
+
+  /** True right after a `#` whose expression has not started yet. */
+  afterHash(): boolean {
+    const top = this.top();
+    return "expr" in top && top.expr === "start";
+  }
+
+  /** Ends an embedded expression that the character at `index` does not continue. */
+  settle(source: string, index: number): void {
+    const top = this.top();
+    if (!("expr" in top)) return;
+    const ch = source[index];
+    if (top.expr === "start") {
+      if (ch === '"') top.expr = "inline";
+      else if (
+        ch !== "(" &&
+        ch !== "{" &&
+        ch !== "[" &&
+        !isTypstIdentStart(ch)
+      ) {
+        top.expr = "none";
+      }
+    } else if (top.expr === "inline") {
+      if (ch === "(" || ch === "[") return;
+      if (ch === "." && isTypstIdentStart(source[index + 1])) return;
+      top.expr = "none";
+    }
+  }
+
+  /**
+   * Handles a structural character at `index` and returns the index after
+   * what it read, or `index` when the character means nothing here.
+   */
+  step(source: string, index: number): number {
+    const top = this.top();
+    const ch = source[index];
+    if (top.kind === "paren" || top.kind === "brace") {
+      if (ch === "(" || ch === "{" || ch === "[") return this.open(ch, index);
+      if (
+        (ch === ")" && top.kind === "paren") ||
+        (ch === "}" && top.kind === "brace")
+      ) {
+        this.frames.pop();
+        return index + 1;
+      }
+      return index;
+    }
+    if (top.expr === "start" || top.expr === "inline") {
+      if (isTypstIdentStart(ch) || ch === ".") {
+        let end = index + 1;
+        while (isTypstIdentContinue(source[end])) end += 1;
+        if (top.expr === "start") {
+          top.expr = LINE_KEYWORDS.has(source.slice(index, end))
+            ? "line"
+            : "inline";
+        }
+        return end;
+      }
+      top.expr = "inline";
+      return this.open(ch, index);
+    }
+    if (top.expr === "line") {
+      if (ch === "\n") {
+        top.expr = "none";
+        return index + 1;
+      }
+      if (ch === "(" || ch === "{" || ch === "[") return this.open(ch, index);
+      return index;
+    }
+    if (ch === "#") {
+      top.expr = "start";
+      return index + 1;
+    }
+    if (top.kind === "math") return index;
+    if (ch === "[") return this.open(ch, index);
+    if (ch === "]" && top.kind === "content") {
+      this.frames.pop();
+      return index + 1;
+    }
+    return index;
+  }
+
+  /** A `$` opened math (only scanners that walk into math call this). */
+  openMath(): void {
+    this.frames.push({ kind: "math", expr: "none" });
+  }
+
+  /** A `$` closed the math the scanner is in. */
+  closeMath(): void {
+    if (this.top().kind === "math") this.frames.pop();
+  }
+
+  private open(ch: string | undefined, index: number): number {
+    if (ch === "(") this.frames.push({ kind: "paren" });
+    else if (ch === "{") this.frames.push({ kind: "brace" });
+    else if (ch === "[") this.frames.push({ kind: "content", expr: "none" });
+    else return index;
+    return index + 1;
+  }
+}
+
 function scanProtected(
   source: string,
   from: number,
@@ -310,8 +465,10 @@ function scanProtected(
   const protectedRanges: Protected[] = [];
   const math: Span[] = [];
   const raw: Span[] = [];
+  const modes = new ModeTracker();
   let i = from;
   while (i < to) {
+    modes.settle(source, i);
     const code = source.charCodeAt(i);
     if (code === 92) {
       i += 2;
@@ -341,7 +498,7 @@ function scanProtected(
       }
       continue;
     }
-    if (code === 34) {
+    if (code === 34 && modes.mode() === "code") {
       let j = i + 1;
       let closed = false;
       while (j < to) {
@@ -387,7 +544,8 @@ function scanProtected(
       i = spanTo;
       continue;
     }
-    i += 1;
+    const next = modes.step(source, i);
+    i = next > i ? next : i + 1;
   }
   protectedRanges.sort((a, b) => a.from - b.from || a.to - b.to);
   return { protectedRanges, math, raw };

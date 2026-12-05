@@ -357,6 +357,10 @@ Milestone 3 (recent symbols kept across restarts), build side only. The native v
 - A failed boot read leaves the list empty with no message, so the dialog opens on Greckie (D14).
 - Spec 0010's key table now has a `recent_symbols` row pointing here. The `insert-symbol` shortcut row and spec 0010's Symbol chord follow-up stay for `/sync`.
 
+Review fixes (`docs/reviews/2026-12-05-feat-math-symbol-entry.md`):
+
+- The span scanner in `src/lib/spans.ts` follows Typst's markup, math, and code nesting (`ModeTracker`). A straight `"` opens a string only in code (a call's arguments, a `#let` or `#set` line, a `#{ }` block, `#"…"`). In markup it is a smart quote, so a formula after a quote in prose is math again, for the render and for the insertion rule.
+
 ## Rationale
 
 Reasoning and options: see [rationale.md](rationale.md).
