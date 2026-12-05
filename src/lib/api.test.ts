@@ -37,6 +37,8 @@ vi.mock("../bindings", () => ({
     listPackages: vi.fn(),
     clearPackageCache: vi.fn(),
     listSymbols: vi.fn(),
+    listRecentSymbols: vi.fn(),
+    recordRecentSymbol: vi.fn(),
     chooseDraftsDir: vi.fn(),
     readSettingsFile: vi.fn(),
   },
@@ -483,6 +485,45 @@ describe("appearance api", () => {
 
     await expect(api.listSymbols()).resolves.toEqual(listed);
     expect(mocked.listSymbols).toHaveBeenCalledWith();
+  });
+
+  // covers: AC-13 (spec 0013)
+  it("reads the recent symbols through Rust with no path sent", async () => {
+    mocked.listRecentSymbols.mockResolvedValue({
+      status: "ok",
+      data: ["lt.eq", "alpha"],
+    } as never);
+    await expect(api.listRecentSymbols()).resolves.toEqual(["lt.eq", "alpha"]);
+    expect(mocked.listRecentSymbols).toHaveBeenCalledWith();
+
+    mocked.listRecentSymbols.mockResolvedValue({
+      status: "error",
+      error: "settings file is broken: expected an object",
+    } as never);
+    await expect(api.listRecentSymbols()).rejects.toThrow(
+      "settings file is broken",
+    );
+  });
+
+  // covers: AC-13 (spec 0013)
+  it("records one symbol by name and throws a refusal with its words", async () => {
+    mocked.recordRecentSymbol.mockResolvedValue({
+      status: "ok",
+      data: ["alpha", "lt.eq"],
+    } as never);
+    await expect(api.recordRecentSymbol("alpha")).resolves.toEqual([
+      "alpha",
+      "lt.eq",
+    ]);
+    expect(mocked.recordRecentSymbol).toHaveBeenCalledWith("alpha");
+
+    mocked.recordRecentSymbol.mockResolvedValue({
+      status: "error",
+      error: "invalid value for setting: recent_symbols",
+    } as never);
+    await expect(api.recordRecentSymbol("not.a.symbol")).rejects.toThrow(
+      "invalid value for setting: recent_symbols",
+    );
   });
   // covers: AC-33, AC-34 (spec 0010)
   it("asks Rust to pick the drafts folder and sends no path", async () => {

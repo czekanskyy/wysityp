@@ -250,7 +250,7 @@ Full math support that feels quick in a lecture: insert math inline or as its ow
   - [x] Symbol picker: the dialog, toolbar button, palette command, and shortcut (spec 0013 milestone 2, AC-1 to AC-7, AC-14)
   - [x] Recent symbols kept across restarts, and the native verification pass (spec 0013 milestone 3, AC-13, AC-15)
 - [ ] Verify it: `/check verify math editing`
-- [ ] Test it: `/test math editing`
+- [x] Test it: `/test math editing`
 
 ### 13. Smart suggestions for Typst and math · needs a decision
 As a student types, offer Typst functions, math symbols, ready made pieces of content, and pointers to headings, labels and figures in their own notes, ranked so the likely thing comes first and the list never gets in the way of fast typing.

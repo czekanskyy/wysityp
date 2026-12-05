@@ -3070,6 +3070,50 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
 
+    // covers: spec 0013 AC-13, a broken settings file is never overwritten by a recording
+    #[test]
+    fn recording_into_a_broken_settings_file_fails_and_leaves_it_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for broken in ["{", "[]", "\"alpha\"", "{\"locale\": 5}"] {
+            std::fs::write(&path, broken).unwrap();
+            let err = record_recent_symbol(&path, "alpha").unwrap_err();
+            assert!(
+                err.to_string().starts_with("settings file is broken"),
+                "{broken}: {err}"
+            );
+            assert_eq!(std::fs::read(&path).unwrap(), broken.as_bytes(), "{broken}");
+            assert!(list_recent_symbols(&path).is_err(), "{broken}");
+            assert_eq!(std::fs::read(&path).unwrap(), broken.as_bytes(), "{broken}");
+        }
+    }
+
+    // covers: spec 0013 AC-13, the first recording creates the file and its folder
+    #[test]
+    fn recording_into_a_missing_config_folder_creates_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wysityp").join("settings.json");
+        assert_eq!(record_recent_symbol(&path, "RR").unwrap(), ["RR"]);
+        let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(stored["recent_symbols"], serde_json::json!(["RR"]));
+        assert_eq!(list_recent_symbols(&path).unwrap(), ["RR"]);
+    }
+
+    // covers: spec 0013 AC-13, names are case sensitive, as Typst's are
+    #[test]
+    fn recent_symbol_names_keep_their_letter_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        record_recent_symbol(&path, "alpha").unwrap();
+        assert_eq!(
+            record_recent_symbol(&path, "Alpha").unwrap(),
+            ["Alpha", "alpha"]
+        );
+        let err = record_recent_symbol(&path, "ALPHA").unwrap_err();
+        assert_eq!(err.to_string(), "invalid value for setting: recent_symbols");
+        assert_eq!(list_recent_symbols(&path).unwrap(), ["Alpha", "alpha"]);
+    }
+
     // covers: spec 0013 AC-13, reading never writes
     #[test]
     fn listing_recent_symbols_never_writes() {

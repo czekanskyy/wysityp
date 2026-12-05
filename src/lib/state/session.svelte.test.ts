@@ -3547,4 +3547,119 @@ describe("the symbol dialog (spec 0013, milestone 2)", () => {
     session.openSymbols();
     expect(session.symbolsOpen).toBe(true);
   });
+
+  // covers: AC-1
+  it("does nothing on the start page even with an editor behind it", async () => {
+    const { session } = await withNote();
+    session.showStart();
+    expect(session.startVisible).toBe(true);
+    session.onWindowKey(chord(CTRL_ALT_M));
+    expect(session.symbolsOpen).toBe(false);
+    expect(session.perform("insert-symbol")).toBe(false);
+    session.backToTabs();
+    expect(session.perform("insert-symbol")).toBe(true);
+    expect(session.symbolsOpen).toBe(true);
+  });
+
+  // covers: AC-1, AC-6
+  it("closes on the palette command too, and gives the editor its focus back", async () => {
+    const { session, editor } = await withNote();
+    session.perform("insert-symbol");
+    expect(session.perform("insert-symbol")).toBe(false);
+    expect(session.symbolsOpen).toBe(false);
+    expect(editor.focus).toHaveBeenCalled();
+    expect(editor.insertSymbol).not.toHaveBeenCalled();
+  });
+
+  // covers: AC-7
+  it("leaves Esc, Enter, and the arrows to the dialog while it is open", async () => {
+    const { session } = await withNote();
+    session.perform("insert-symbol");
+    for (const name of ["Escape", "Enter", "ArrowDown", "ArrowLeft"]) {
+      const event = chord({ key: name });
+      session.onWindowKey(event);
+      expect(event.defaultPrevented, name).toBe(false);
+    }
+    expect(session.symbolsOpen).toBe(true);
+  });
+
+  // covers: AC-6
+  it("closes without recording when the editor went away under the dialog", async () => {
+    const { session } = await withNote();
+    session.perform("insert-symbol");
+    session.editor = undefined;
+    session.insertSymbol(ALPHA);
+    expect(session.symbolsOpen).toBe(false);
+    expect(api.recordRecentSymbol).not.toHaveBeenCalled();
+    expect(session.recentSymbols).toEqual([]);
+  });
+
+  // covers: AC-13
+  it("keeps a newer insertion when the boot read answers late", async () => {
+    let boot!: (names: string[]) => void;
+    api.listRecentSymbols.mockImplementation(
+      () => new Promise<string[]>((resolve) => (boot = resolve)),
+    );
+    api.recordRecentSymbol.mockResolvedValueOnce(["alpha", "lt.eq"]);
+    const { session } = await withNote();
+    session.perform("insert-symbol");
+    session.insertSymbol(ALPHA);
+    await settle();
+    expect(session.recentSymbols).toEqual(["alpha", "lt.eq"]);
+    boot(["lt.eq"]);
+    await settle();
+    expect(session.recentSymbols).toEqual(["alpha", "lt.eq"]);
+  });
+
+  // covers: AC-13
+  it("keeps the recent list in memory when the write is refused at boot and after", async () => {
+    api.listRecentSymbols.mockRejectedValue("settings file is broken");
+    api.recordRecentSymbol.mockRejectedValue("settings file is broken");
+    const { session } = await withNote();
+    expect(session.recentSymbols).toEqual([]);
+    session.perform("insert-symbol");
+    session.insertSymbol(ALPHA);
+    session.perform("insert-symbol");
+    session.insertSymbol(ARROW);
+    session.perform("insert-symbol");
+    session.insertSymbol(ALPHA);
+    await settle();
+    expect(session.recentSymbols).toEqual(["alpha", "arrow.r"]);
+    expect(session.toasts).toEqual([]);
+  });
+
+  // covers: AC-14
+  it("closes on a rebound chord while open and shows it on the palette entry", async () => {
+    const { session } = await withNote();
+    api.setKeys.mockResolvedValue(
+      settings({ keys: { "insert-symbol": "Ctrl+Shift+Y" } }),
+    );
+    await session.setKeys({ "insert-symbol": "Ctrl+Shift+Y" });
+    const entry = session.commands.find((cmd) => cmd.id === "insert-symbol");
+    expect(entry).toBeDefined();
+    expect(
+      session.shortcutEntries.find((item) => item.id === "insert-symbol"),
+    ).toBeDefined();
+    session.perform("insert-symbol");
+    const moved = chord({
+      key: "Y",
+      code: "KeyY",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    session.onWindowKey(moved);
+    expect(moved.defaultPrevented).toBe(true);
+    expect(session.symbolsOpen).toBe(false);
+  });
+
+  // covers: AC-14
+  it("leaves Ctrl+Shift+S as Save as", async () => {
+    const { session } = await withNote();
+    expect(session.shortcutFor("save-as")).toEqual(["Ctrl", "Shift", "S"]);
+    expect(session.shortcutFor("insert-symbol")).not.toEqual([
+      "Ctrl",
+      "Shift",
+      "S",
+    ]);
+  });
 });

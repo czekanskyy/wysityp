@@ -230,6 +230,78 @@ describe("searchSymbols", () => {
   });
 
   // covers: AC-5 (spec 0013)
+  it("matches a glyph by its exact letter case only", () => {
+    const greek = joinCatalog([
+      { name: "sigma", glyph: "σ" },
+      { name: "Sigma", glyph: "Σ" },
+    ]);
+    expect(names(searchSymbols(greek, "Σ"))).toEqual(["Sigma"]);
+    expect(names(searchSymbols(greek, "σ"))).toEqual(["sigma"]);
+  });
+
+  // covers: AC-5 (spec 0013), build note on letter case
+  it("ranks the exact name with the same letter case before the other case", () => {
+    expect(names(searchSymbols(entries, "Alpha")).slice(0, 2)).toEqual([
+      "Alpha",
+      "alpha",
+    ]);
+    expect(names(searchSymbols(entries, "alpha")).slice(0, 2)).toEqual([
+      "alpha",
+      "Alpha",
+    ]);
+  });
+
+  // covers: AC-5 (spec 0013)
+  it("ignores spaces around the query and the case of a LaTeX name", () => {
+    expect(searchSymbols(entries, "  alpha  ")[0].name).toBe("alpha");
+    expect(searchSymbols(entries, " α ")[0].name).toBe("alpha");
+    expect(searchSymbols(entries, "\\LEQ")[0].name).toBe("lt.eq");
+  });
+
+  // covers: AC-5 (spec 0013)
+  it("folds Polish letters in the query and in the catalog words alike", () => {
+    const folded = joinCatalog([{ name: "zzz", glyph: "1" }], {
+      categories: [...SYMBOL_CATEGORIES],
+      symbols: [{ name: "zzz", category: "misc", pl: ["żółć łąka"], en: [] }],
+    });
+    for (const query of ["żółć", "zolc", "ŻÓŁĆ", "zolc łą"]) {
+      expect(names(searchSymbols(folded, query)), query).toEqual(["zzz"]);
+    }
+    expect(names(searchSymbols(folded, "łąka"))).toEqual([]);
+  });
+
+  // covers: AC-5 (spec 0013)
+  it("finds a word by its start only, not by a word in its middle", () => {
+    const words = joinCatalog([{ name: "zzz", glyph: "1" }], {
+      categories: [...SYMBOL_CATEGORIES],
+      symbols: [
+        {
+          name: "zzz",
+          category: "rel",
+          pl: ["mniejsze lub równe"],
+          en: ["less or equal"],
+        },
+      ],
+    });
+    expect(names(searchSymbols(words, "mniejsze lub"))).toEqual(["zzz"]);
+    expect(names(searchSymbols(words, "less"))).toEqual(["zzz"]);
+    expect(searchSymbols(words, "rowne")).toEqual([]);
+    expect(searchSymbols(words, "equal")).toEqual([]);
+  });
+
+  // covers: AC-5 (spec 0013)
+  it("matches a LaTeX name by its start, with at most one leading backslash", () => {
+    expect(names(searchSymbols(entries, "\\le"))).toContain("lt.eq");
+    expect(searchSymbols(entries, "\\\\leq")).toEqual([]);
+  });
+
+  // covers: AC-5 (spec 0013)
+  it("returns nothing for a zero or negative limit", () => {
+    expect(searchSymbols(entries, "alpha", 0)).toEqual([]);
+    expect(searchSymbols(entries, "alpha", -3)).toEqual([]);
+  });
+
+  // covers: AC-5 (spec 0013)
   it("caps the results at 140", () => {
     const many = joinCatalog(
       Array.from({ length: 300 }, (_, index) => ({

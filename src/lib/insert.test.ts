@@ -195,6 +195,69 @@ describe("symbolInsertion", () => {
     expect(insertAt("- punkt |")).toBe("- punkt α|");
   });
 
+  // covers: AC-9 (spec 0013)
+  it("puts the glyph in on either side of a formula, not only inside it", () => {
+    expect(insertAt("|$x$")).toBe("α|$x$");
+    expect(insertAt("$x$|")).toBe("$x$α|");
+    expect(insertAt("$x$| po")).toBe("$x$α| po");
+  });
+
+  // covers: AC-9 (spec 0013)
+  it("puts the glyph in a raw span even when it holds dollars", () => {
+    expect(insertAt("`$x|$`")).toBe("`$xα|$`");
+    expect(insertAt("```\n$x|$\n```")).toBe("```\n$xα|$\n```");
+  });
+
+  // covers: AC-9 (spec 0013)
+  it("treats escaped dollars as text", () => {
+    expect(insertAt("\\$x|\\$")).toBe("\\$xα|\\$");
+  });
+
+  // covers: AC-9 (spec 0013), Consequences: code expressions get the glyph
+  it("puts the glyph in a code expression", () => {
+    expect(insertAt("#let x = |")).toBe("#let x = α|");
+  });
+
+  // covers: AC-8 (spec 0013)
+  it("finds the right formula when a line holds two", () => {
+    expect(insertAt("$a$ i $b|$")).toBe("$a$ i $b alpha|$");
+    expect(insertAt("$a|$ i $b$")).toBe("$a alpha|$ i $b$");
+    expect(insertAt("$a$ i | $b$")).toBe("$a$ i α| $b$");
+  });
+
+  // covers: AC-8 (spec 0013)
+  it("keeps the name a separate word before a call and after an attachment", () => {
+    expect(insertAt("$x^|(2)$")).toBe("$x^alpha |(2)$");
+    expect(insertAt("$x|+ 1$")).toBe("$x alpha |+ 1$");
+    expect(insertAt("$x|\t$")).toBe("$x alpha|\t$");
+  });
+
+  // covers: AC-8 (spec 0013)
+  it("replaces the whole body of a formula with the bare name", () => {
+    expect(insertAt("$[x]$")).toBe("$alpha|$");
+    expect(insertAt("$ [x + y] $")).toBe("$ alpha| $");
+  });
+
+  // covers: AC-8, AC-9, AC-10 (spec 0013)
+  it("works the same in a CRLF note and leaves its line breaks alone", () => {
+    expect(insertAt("$x|\r\n$")).toBe("$x alpha|\r\n$");
+    expect(insertAt("$\r\n  x|\r\n$")).toBe("$\r\n  x alpha|\r\n$");
+    expect(insertAt("$\r\n  |\r\n$")).toBe("$\r\n  alpha|\r\n$");
+    expect(insertAt("Kąt |\r\nDalej $y$\r\n")).toBe("Kąt α|\r\nDalej $y$\r\n");
+  });
+
+  // covers: AC-8 (spec 0013)
+  it("lands the caret after a glyph made of two code units or two code points", () => {
+    expect(insertAt("Zbiór |", { name: "AA", glyph: "𝔸" })).toBe("Zbiór 𝔸|");
+    expect(insertAt("a |b", { name: "inter.serif", glyph: "∩︀" })).toBe("a ∩︀|b");
+  });
+
+  // covers: AC-8 (spec 0013)
+  it("adds a space after a letter outside Latin, but not after a lone symbol", () => {
+    expect(insertAt("$β|$")).toBe("$β alpha|$");
+    expect(insertAt("$→|$")).toBe("$→alpha|$");
+  });
+
   // covers: AC-10 (spec 0013)
   it("never adds whitespace next to a dollar and leaves the rest untouched", () => {
     const source = "Przed $x$ i $ y $ po";

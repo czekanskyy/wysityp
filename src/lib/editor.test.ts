@@ -443,6 +443,21 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
     expect(ed.getText()).toBe(doc);
   });
 
+  // covers: spec 0013 AC-8, AC-10
+  it("replaces a selection in block math of a CRLF note with one undo step", () => {
+    const doc = "Wzór:\r\n$\r\n  x + y\r\n$\r\n";
+    const { handle: ed } = mountEditor(doc, { rendered: true });
+    const text = ed.getText();
+    const from = text.indexOf("y");
+    ed.setSelection(from, from + 1);
+    ed.insertSymbol({ name: "lt.eq", glyph: "≤" });
+    expect(ed.getText()).toBe(text.replace("x + y", "x + lt.eq"));
+    expect(ed.getPlace().head).toBe(from + "lt.eq".length);
+    expect(ed.getText().split("\n")).toHaveLength(text.split("\n").length);
+    ed.undo();
+    expect(ed.getText()).toBe(text);
+  });
+
   // covers: spec 0012 AC-7
   it("scales rendered typography and math widgets linearly via --pz with no CSS zoom on .cm-math-formula", async () => {
     const editorCss = readFileSync("src/styles/editor.css", "utf8");

@@ -24,6 +24,7 @@ vi.mock("../symbols", async (importOriginal) => ({
 
 import { SYMBOL_CATALOG, joinCatalog, type SymbolEntry } from "../symbols";
 import {
+  accessibleName,
   installBrowserGaps,
   key,
   reactive,
@@ -513,5 +514,257 @@ describe("keyboard and insertion", () => {
     expect(selectedTab()).toBe(m.sym_cat_recent());
     expect(cellNames()).toEqual(["beta"]);
     expect(hoisted.load).toHaveBeenCalledTimes(1);
+  });
+});
+
+// covers: spec 0013 AC-2, AC-6 (accessibility of the dialog)
+describe("dialog accessibility", () => {
+  it("is a modal dialog named by its title", async () => {
+    await open();
+    const el = dialog();
+    expect(el.getAttribute("role")).toBe("dialog");
+    expect(el.getAttribute("aria-modal")).toBe("true");
+    expect(accessibleName(el)).toBe(m.sym_title());
+  });
+
+  it("names every button, the search box, the tab list, and the grid", async () => {
+    await open();
+    for (const el of dialog().querySelectorAll("button")) {
+      expect(accessibleName(el), el.outerHTML).not.toBe("");
+    }
+    expect(accessibleName(search())).toBe(m.sym_search_label());
+    expect(accessibleName(dialog().querySelector('[role="tablist"]')!)).toBe(
+      m.sym_tabs_label(),
+    );
+    expect(accessibleName(dialog().querySelector('[role="listbox"]')!)).toBe(
+      m.sym_grid_label(),
+    );
+  });
+
+  it("puts every tab in the tab list and every cell in the listbox", async () => {
+    await open();
+    const list = dialog().querySelector('[role="tablist"]')!;
+    expect(tabs().every((tab) => tab.parentElement === list)).toBe(true);
+    const grid = dialog().querySelector('[role="listbox"]')!;
+    expect(cells().length).toBeGreaterThan(0);
+    expect(cells().every((cell) => cell.parentElement === grid)).toBe(true);
+    expect(cells().filter((cell) => cell.tabIndex === 0)).toHaveLength(0);
+    expect(new Set(cells().map((cell) => cell.id)).size).toBe(cells().length);
+  });
+
+  it("hides the large glyph from screen readers, the name says it", async () => {
+    await open();
+    expect(detail().querySelector(".big")?.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+  });
+
+  it("points at no cell when nothing is selected", async () => {
+    await open();
+    await type("zzzz");
+    expect(search().hasAttribute("aria-activedescendant")).toBe(false);
+    expect(detail().textContent?.trim()).toBe(m.sym_detail_empty());
+  });
+
+  it("gives focus back to the control that opened it", async () => {
+    const opener = document.createElement("button");
+    opener.textContent = "Symbol";
+    document.body.append(opener);
+    opener.focus();
+    const session = setup();
+    session.symbolsOpen = true;
+    await settle();
+    expect(document.activeElement).toBe(search());
+    button(m.cancel()).click();
+    await settle();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it("closes on a real Esc press, even with text in the search box", async () => {
+    const session = await open();
+    await type("alpha");
+    const esc = key(search(), "Escape");
+    await settle();
+    expect(esc.defaultPrevented).toBe(true);
+    expect(session.closeSymbols).toHaveBeenCalledTimes(1);
+    expect(session.insertSymbol).not.toHaveBeenCalled();
+    expect(dialog().open).toBe(false);
+    expect(openLayerCount()).toBe(0);
+  });
+
+  it("closes without inserting when the native dialog is cancelled", async () => {
+    const session = await open();
+    const cancel = new Event("cancel", { cancelable: true });
+    dialog().dispatchEvent(cancel);
+    await settle();
+    expect(cancel.defaultPrevented).toBe(true);
+    expect(session.closeSymbols).toHaveBeenCalledTimes(1);
+    expect(session.insertSymbol).not.toHaveBeenCalled();
+  });
+});
+
+// covers: spec 0013 AC-6 (keyboard edges)
+describe("keyboard edges", () => {
+  it("stops at the last cell going right or down", async () => {
+    await open();
+    const last = GREEK.length - 1;
+    for (let i = 0; i < GREEK.length + 3; i += 1) {
+      key(search(), "ArrowRight");
+      await settle();
+    }
+    expect(selectedCell()?.title).toBe(GREEK[last]);
+    key(search(), "ArrowUp");
+    await settle();
+    expect(selectedCell()?.title).toBe(GREEK[last - 7]);
+    key(search(), "ArrowDown");
+    await settle();
+    key(search(), "ArrowDown");
+    await settle();
+    expect(selectedCell()?.title).toBe(GREEK[last]);
+  });
+
+  it("scrolls the selected cell into view", async () => {
+    await open();
+    const seen: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this.getAttribute("title") ?? "");
+    };
+    try {
+      key(search(), "ArrowDown");
+      await settle();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+    expect(seen).toEqual([GREEK[7]]);
+  });
+
+  it("leaves the arrows alone and inserts nothing when no symbol matches", async () => {
+    const session = await open();
+    await type("zzzz");
+    const down = key(search(), "ArrowDown");
+    await settle();
+    expect(down.defaultPrevented).toBe(false);
+    key(search(), "Enter");
+    expect(session.insertSymbol).not.toHaveBeenCalled();
+  });
+
+  it("leaves a chord with Ctrl, Alt, or Meta to the window", async () => {
+    const session = await open();
+    for (const mod of ["ctrlKey", "altKey", "metaKey"] as const) {
+      const enter = key(search(), "Enter", { [mod]: true });
+      const down = key(search(), "ArrowDown", { [mod]: true });
+      expect(enter.defaultPrevented, mod).toBe(false);
+      expect(down.defaultPrevented, mod).toBe(false);
+    }
+    await settle();
+    expect(session.insertSymbol).not.toHaveBeenCalled();
+    expect(selectedCell()?.title).toBe(GREEK[0]);
+  });
+
+  it("lets a focused tab keep Enter and the arrows", async () => {
+    const session = await open();
+    const greekTab = tabs()[1]!;
+    greekTab.focus();
+    const enter = key(greekTab, "Enter");
+    const right = key(greekTab, "ArrowRight");
+    await settle();
+    expect(enter.defaultPrevented).toBe(false);
+    expect(right.defaultPrevented).toBe(false);
+    expect(session.insertSymbol).not.toHaveBeenCalled();
+    expect(selectedCell()?.title).toBe(GREEK[0]);
+  });
+
+  it("moves left and right through the grid once the search box is empty again", async () => {
+    await open();
+    await type("a");
+    await type("");
+    const right = key(search(), "ArrowRight");
+    await settle();
+    expect(right.defaultPrevented).toBe(true);
+    expect(selectedCell()?.title).toBe(GREEK[1]);
+  });
+
+  it("inserts the searched symbol, not the one selected on the tab", async () => {
+    const session = await open();
+    key(search(), "ArrowRight");
+    await settle();
+    await type("leq");
+    key(search(), "Enter");
+    expect(session.insertSymbol.mock.calls[0]![0]).toMatchObject({
+      name: "lt.eq",
+      glyph: "≤",
+    });
+  });
+
+  it("inserts from the Ostatnie tab in recent order", async () => {
+    const session = await open({ recentSymbols: ["arrow.r", "alpha"] });
+    key(search(), "ArrowRight");
+    await settle();
+    key(search(), "Enter");
+    expect(session.insertSymbol.mock.calls[0]![0]).toMatchObject({
+      name: "alpha",
+    });
+  });
+
+  it("skips recent names the engine list does not hold", async () => {
+    await open({ recentSymbols: ["retired.name", "beta"] });
+    expect(selectedTab()).toBe(m.sym_cat_recent());
+    expect(cellNames()).toEqual(["beta"]);
+  });
+});
+
+// covers: spec 0013 AC-4, AC-5 (search edges in the dialog)
+describe("search edges", () => {
+  it("treats a query of spaces as no query and keeps the tab", async () => {
+    await open();
+    await type("   ");
+    expect(selectedTab()).toBe(m.sym_cat_greek());
+    expect(cellNames()).toEqual(GREEK);
+  });
+
+  it("shows the query trimmed in the no match line", async () => {
+    await open();
+    await type("  qqq  ");
+    expect(dialog().querySelector(".sym-empty")?.textContent).toBe(
+      m.sym_empty({ query: "qqq" }),
+    );
+  });
+
+  it("shows the query as text, never as markup", async () => {
+    await open();
+    await type("<b>x</b>");
+    const line = dialog().querySelector(".sym-empty")!;
+    expect(line.querySelector("b")).toBeNull();
+    expect(line.textContent).toContain("<b>x</b>");
+  });
+
+  it("lists every code point of a glyph in the Unicode row", async () => {
+    hoisted.load.mockResolvedValue(
+      joinCatalog([{ name: "inter.serif", glyph: "∩︀" }]),
+    );
+    await open();
+    await type("inter.serif");
+    const rows = [...detail().querySelectorAll("dt")].map((dt) => [
+      dt.textContent,
+      dt.nextElementSibling?.textContent,
+    ]);
+    expect(rows).toContainEqual([m.sym_detail_unicode(), "U+2229 U+FE00"]);
+  });
+
+  it("does not show the recent hint while the list is still loading", async () => {
+    let finish!: (entries: SymbolEntry[]) => void;
+    hoisted.load.mockReturnValue(
+      new Promise<SymbolEntry[]>((resolve) => (finish = resolve)),
+    );
+    await open({ recentSymbols: ["alpha"] });
+    expect(cells()).toHaveLength(0);
+    expect(dialog().querySelector(".sym-empty")).toBeNull();
+    expect(button(m.sym_insert()).disabled).toBe(true);
+    finish(ENTRIES);
+    await settle();
+    expect(cellNames()).toEqual(["alpha"]);
+    expect(button(m.sym_insert()).disabled).toBe(false);
   });
 });
