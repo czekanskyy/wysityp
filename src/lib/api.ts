@@ -130,6 +130,12 @@ export const api = {
   async listSymbols() {
     return unwrap(await commands.listSymbols());
   },
+  async listRecentSymbols() {
+    return unwrap(await commands.listRecentSymbols());
+  },
+  async recordRecentSymbol(name: string) {
+    return unwrap(await commands.recordRecentSymbol(name));
+  },
   async chooseDraftsDir() {
     return unwrap(await commands.chooseDraftsDir());
   },

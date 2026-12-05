@@ -307,8 +307,13 @@ export class Session {
   newNoteOpen = $state(false);
   /** The symbol dialog is open (spec 0013, AC-1). */
   symbolsOpen = $state(false);
-  /** Recent symbol names, newest first. Memory only until milestone 3. */
+  /**
+   * Recent symbol names, newest first (spec 0013, AC-13). Read from the
+   * settings file at boot and replaced by each `record_recent_symbol` answer.
+   */
   recentSymbols = $state.raw<string[]>([]);
+  /** Counts recent symbol reads and writes, so only the newest answer lands. */
+  private recentSymbolsTurn = 0;
   highlight = $state(0);
   tabs = $state<TabModel[]>([]);
   activeId = $state(0);
@@ -1399,9 +1404,38 @@ export class Session {
     const editor = this.editor;
     if (editor) {
       editor.insertSymbol(entry);
-      this.recentSymbols = pushRecentSymbol(this.recentSymbols, entry.name);
+      this.recordRecentSymbol(entry.name);
     }
     this.closeSymbols();
+  }
+
+  /**
+   * Writes the name into `recent_symbols` through Rust (spec 0013, AC-13).
+   * The list shows the name first at once and then takes the list Rust
+   * saved. Recording is best effort, like recent notes: the symbol is
+   * already in the note, so a refused or failed write keeps the list in
+   * memory for this run and reports nothing.
+   */
+  private recordRecentSymbol(name: string): void {
+    this.recentSymbols = pushRecentSymbol(this.recentSymbols, name);
+    const turn = ++this.recentSymbolsTurn;
+    void api.recordRecentSymbol(name).then(
+      (saved) => {
+        if (turn === this.recentSymbolsTurn) this.recentSymbols = saved;
+      },
+      () => undefined,
+    );
+  }
+
+  /** Reads the recent symbols once at boot. A failed read leaves the list empty. */
+  private async loadRecentSymbols(): Promise<void> {
+    const turn = ++this.recentSymbolsTurn;
+    try {
+      const saved = await api.listRecentSymbols();
+      if (turn === this.recentSymbolsTurn) this.recentSymbols = saved;
+    } catch {
+      // An unreadable settings file opens the dialog on Greckie (D14).
+    }
   }
 
   moveHighlight(delta: number): void {
@@ -2709,6 +2743,7 @@ export class Session {
   }
 
   private async boot(): Promise<void> {
+    void this.loadRecentSymbols();
     await this.refreshTemplates();
     await this.refreshRecents();
     await this.refreshDrafts();

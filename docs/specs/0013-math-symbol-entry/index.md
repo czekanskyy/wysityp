@@ -346,6 +346,17 @@ Milestone 2 (symbol picker and entry points):
 - The ⋯ entry reads "Symbol…", because it opens a dialog. The toolbar tooltip is `tip(label, shortcutFor("insert-symbol"))`.
 - Closing the dialog calls the session's `focusEditor()` (focus now and again on the next frame), so the editor wins over the dialog's opener restore.
 
+Milestone 3 (recent symbols kept across restarts), build side only. The native verification pass is a separate run:
+
+- `symbols::is_known(name)` is a plain scan of `list()`. The reader calls it at most for the stored entries, the writer once.
+- `list_recent_symbols` reads the file text itself instead of going through `load_file`, so a missing settings file reads as `[]` and is not created. Reading never writes, even then. A broken JSON file is still an error, as for every other reader.
+- The writer refuses an unknown name with `BadSetting { key: "recent_symbols" }` (the same "invalid value for setting" error `set_setting` uses) before it reads the file, so the file stays byte for byte as it was and a missing file is not created.
+- Later copies of a name are dropped on read too, and a stored list longer than 14 reads as its first 14, as the *Data model sketch* says.
+- The page ignores a failed write, as the API surface table says. This matches how recent notes are recorded (best effort, no message), not the settings modal writers, which show `save_failed`: the symbol is already in the note, and a toast on every insertion over a broken settings file would get in the way. The name still goes first in `session.recentSymbols` for this run.
+- `session.insertSymbol` puts the name first in memory at once, then takes the list `record_recent_symbol` returns. A turn counter makes only the newest answer land, so a slow boot read or an older write never overwrites a newer list. The boot read does not wait in line before templates and recent notes.
+- A failed boot read leaves the list empty with no message, so the dialog opens on Greckie (D14).
+- Spec 0010's key table now has a `recent_symbols` row pointing here. The `insert-symbol` shortcut row and spec 0010's Symbol chord follow-up stay for `/sync`.
+
 ## Rationale
 
 Reasoning and options: see [rationale.md](rationale.md).

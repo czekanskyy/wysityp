@@ -98,6 +98,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::list_packages,
         commands::clear_package_cache,
         commands::list_symbols,
+        commands::list_recent_symbols,
+        commands::record_recent_symbol,
         commands::create_draft,
         commands::open_loose_file,
         commands::save_draft_as,

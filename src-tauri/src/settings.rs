@@ -7,6 +7,7 @@ use specta::Type;
 
 use crate::error::{AppError, AppResult};
 use crate::files;
+use crate::symbols;
 
 mod keys;
 
@@ -995,6 +996,69 @@ pub fn list_global_recent(settings_path: &Path) -> AppResult<Vec<String>> {
         let _ = save_file(settings_path, &stored);
     }
     Ok(kept)
+}
+
+const RECENT_SYMBOLS_KEY: &str = "recent_symbols";
+/// At most this many recent symbols, newest first (spec 0013, D9).
+pub const RECENT_SYMBOLS_LIMIT: usize = 14;
+
+/// Recent symbols as every reader sees them (spec 0013, AC-13). A value that
+/// is not a list, or a list holding anything but strings, reads as empty.
+/// Names the bundled engine does not know (a Typst upgrade can retire one)
+/// are skipped, later copies of a name are dropped, and the list is cut to
+/// [`RECENT_SYMBOLS_LIMIT`].
+fn recent_symbols_from(value: Option<&Value>) -> Vec<String> {
+    let Some(Value::Array(entries)) = value else {
+        return Vec::new();
+    };
+    if !entries.iter().all(Value::is_string) {
+        return Vec::new();
+    }
+    let mut kept: Vec<String> = Vec::new();
+    for name in entries.iter().filter_map(Value::as_str) {
+        if !symbols::is_known(name) || kept.iter().any(|item| item == name) {
+            continue;
+        }
+        kept.push(name.to_string());
+        if kept.len() == RECENT_SYMBOLS_LIMIT {
+            break;
+        }
+    }
+    kept
+}
+
+/// Put one inserted symbol first in `recent_symbols` and return the new
+/// list. A name the bundled engine does not know is refused before the file
+/// is read, so the file stays byte for byte as it was. The list written is
+/// built from what a reader sees, and every other key is kept.
+pub fn record_recent_symbol(settings_path: &Path, name: &str) -> AppResult<Vec<String>> {
+    if !symbols::is_known(name) {
+        return Err(AppError::BadSetting {
+            key: RECENT_SYMBOLS_KEY.to_string(),
+        });
+    }
+    let mut stored = load_file(settings_path)?;
+    let mut names = recent_symbols_from(stored.object.get(RECENT_SYMBOLS_KEY));
+    names.retain(|item| item != name);
+    names.insert(0, name.to_string());
+    names.truncate(RECENT_SYMBOLS_LIMIT);
+    let _ = stored
+        .object
+        .insert(RECENT_SYMBOLS_KEY.to_string(), strings_value(&names));
+    save_file(settings_path, &stored)?;
+    Ok(names)
+}
+
+/// Recent symbols, newest first. Reading never writes: a missing file reads
+/// as empty and is not created, and a bad value stays on disk.
+pub fn list_recent_symbols(settings_path: &Path) -> AppResult<Vec<String>> {
+    let text = match std::fs::read_to_string(settings_path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(AppError::io(settings_path, err)),
+    };
+    let stored = parse_settings(&text)?;
+    Ok(recent_symbols_from(stored.object.get(RECENT_SYMBOLS_KEY)))
 }
 
 /// Paths Rust stored, used to seed the allow list. A broken file yields nothing.
@@ -2839,6 +2903,187 @@ mod tests {
         assert_eq!(change, SettingChange::PdfPaper("A5".to_string()));
         assert!(serde_json::from_str::<SettingChange>(r#"{"key":"wrap","value":"yes"}"#).is_err());
         assert!(serde_json::from_str::<SettingChange>(r#"{"key":"locale","value":"en"}"#).is_err());
+    }
+
+    fn settings_with(dir: &tempfile::TempDir, recent: Value) -> (PathBuf, String) {
+        let path = dir.path().join("settings.json");
+        let body = serde_json::json!({
+            "locale": "pl",
+            "recent_symbols": recent,
+            "from_a_later_version": {"kept": [1, 2]}
+        });
+        let text = format!("{}\n", serde_json::to_string_pretty(&body).unwrap());
+        std::fs::write(&path, &text).unwrap();
+        (path, text)
+    }
+
+    // covers: spec 0013 AC-13, newest first, no repeats, at most 14
+    #[test]
+    fn recording_a_symbol_puts_it_first_without_repeats() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert_eq!(record_recent_symbol(&path, "alpha").unwrap(), ["alpha"]);
+        assert_eq!(
+            record_recent_symbol(&path, "lt.eq").unwrap(),
+            ["lt.eq", "alpha"]
+        );
+        assert_eq!(
+            record_recent_symbol(&path, "alpha").unwrap(),
+            ["alpha", "lt.eq"]
+        );
+        assert_eq!(list_recent_symbols(&path).unwrap(), ["alpha", "lt.eq"]);
+        let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            stored["recent_symbols"],
+            serde_json::json!(["alpha", "lt.eq"])
+        );
+    }
+
+    // covers: spec 0013 AC-13, the list is capped at 14
+    #[test]
+    fn recording_caps_the_recent_symbols_at_fourteen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let names: Vec<&str> = symbols::list()
+            .iter()
+            .take(RECENT_SYMBOLS_LIMIT + 3)
+            .map(|symbol| symbol.name.as_str())
+            .collect();
+        let mut listed = Vec::new();
+        for name in &names {
+            listed = record_recent_symbol(&path, name).unwrap();
+        }
+        assert_eq!(listed.len(), RECENT_SYMBOLS_LIMIT);
+        assert_eq!(listed[0], names[names.len() - 1]);
+        assert!(!listed.iter().any(|name| name == names[0]));
+        assert_eq!(list_recent_symbols(&path).unwrap(), listed);
+    }
+
+    // covers: spec 0013 AC-13, spec 0010 AC-8, a refused name leaves the file as it was
+    #[test]
+    fn an_unknown_symbol_is_refused_and_the_file_is_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, text) = settings_with(&dir, serde_json::json!(["alpha"]));
+        for name in ["not.a.symbol", "", "join", "space"] {
+            let err = record_recent_symbol(&path, name).unwrap_err();
+            assert_eq!(err.to_string(), "invalid value for setting: recent_symbols");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        }
+        // With no file at all a refusal does not create one.
+        let missing = dir.path().join("missing.json");
+        assert!(record_recent_symbol(&missing, "not.a.symbol").is_err());
+        assert!(!missing.exists());
+    }
+
+    // covers: spec 0013 AC-13, spec 0010 AC-9, every write keeps the keys it does not know
+    #[test]
+    fn recording_a_symbol_keeps_the_other_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let body = serde_json::json!({
+            "locale": "en",
+            "theme": "dark",
+            "recent_files": ["C:/notes/a.typ"],
+            "from_a_later_version": {"kept": [1, 2]}
+        });
+        std::fs::write(&path, body.to_string()).unwrap();
+        record_recent_symbol(&path, "alpha").unwrap();
+        let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(stored["locale"], "en");
+        assert_eq!(stored["theme"], "dark");
+        assert_eq!(
+            stored["recent_files"],
+            serde_json::json!(["C:/notes/a.typ"])
+        );
+        assert_eq!(
+            stored["from_a_later_version"],
+            serde_json::json!({"kept": [1, 2]})
+        );
+        assert_eq!(stored["recent_symbols"], serde_json::json!(["alpha"]));
+    }
+
+    // covers: spec 0013 AC-13, a bad value reads as [] and stays on disk
+    #[test]
+    fn a_bad_recent_symbols_value_reads_as_empty_and_stays_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        for bad in [
+            serde_json::json!(5),
+            serde_json::json!(["alpha", 5]),
+            serde_json::json!("alpha"),
+            serde_json::json!({"alpha": true}),
+            serde_json::json!(null),
+        ] {
+            let (path, text) = settings_with(&dir, bad.clone());
+            assert!(list_recent_symbols(&path).unwrap().is_empty(), "{bad}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "{bad}");
+        }
+    }
+
+    // covers: spec 0013 AC-13, the next insertion writes a fresh list from what was read
+    #[test]
+    fn recording_over_a_bad_value_writes_a_fresh_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _) = settings_with(&dir, serde_json::json!(["alpha", 5]));
+        assert_eq!(record_recent_symbol(&path, "lt.eq").unwrap(), ["lt.eq"]);
+        let (path, _) = settings_with(&dir, serde_json::json!(["alpha", "retired.name"]));
+        assert_eq!(
+            record_recent_symbol(&path, "lt.eq").unwrap(),
+            ["lt.eq", "alpha"]
+        );
+        let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            stored["recent_symbols"],
+            serde_json::json!(["lt.eq", "alpha"])
+        );
+        assert_eq!(
+            stored["from_a_later_version"],
+            serde_json::json!({"kept": [1, 2]})
+        );
+    }
+
+    // covers: spec 0013 AC-13, a retired name is skipped on read and the rest kept
+    #[test]
+    fn a_retired_symbol_name_is_skipped_and_the_rest_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, text) = settings_with(
+            &dir,
+            serde_json::json!(["alpha", "retired.name", "alpha", "lt.eq"]),
+        );
+        assert_eq!(list_recent_symbols(&path).unwrap(), ["alpha", "lt.eq"]);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+
+    // covers: spec 0013 AC-13, a list longer than 14 reads as its first 14
+    #[test]
+    fn a_long_recent_symbols_list_reads_as_its_first_fourteen() {
+        let dir = tempfile::tempdir().unwrap();
+        let names: Vec<String> = symbols::list()
+            .iter()
+            .take(RECENT_SYMBOLS_LIMIT + 4)
+            .map(|symbol| symbol.name.clone())
+            .collect();
+        let (path, text) = settings_with(&dir, serde_json::json!(names));
+        assert_eq!(
+            list_recent_symbols(&path).unwrap(),
+            names[..RECENT_SYMBOLS_LIMIT]
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+
+    // covers: spec 0013 AC-13, reading never writes
+    #[test]
+    fn listing_recent_symbols_never_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert!(list_recent_symbols(&path).unwrap().is_empty());
+        assert!(!path.exists());
+        let text = "{\"locale\": \"de\"}";
+        std::fs::write(&path, text).unwrap();
+        assert!(list_recent_symbols(&path).unwrap().is_empty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        std::fs::write(&path, "{").unwrap();
+        assert!(list_recent_symbols(&path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{");
     }
 
     // covers: AC-39, no ai_ key is read or written by any reader or writer

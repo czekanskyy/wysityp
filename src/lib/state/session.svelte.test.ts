@@ -38,6 +38,8 @@ const hoisted = vi.hoisted(() => ({
     openNote: vi.fn(),
     createFolder: vi.fn(),
     renameEntry: vi.fn(),
+    listRecentSymbols: vi.fn(),
+    recordRecentSymbol: vi.fn(),
   },
   close: {
     handler: null as null | ((event: { preventDefault(): void }) => unknown),
@@ -200,6 +202,8 @@ beforeEach(() => {
   api.saveSession.mockResolvedValue(null);
   api.holdClose.mockResolvedValue(undefined);
   api.listDrafts.mockResolvedValue([]);
+  api.listRecentSymbols.mockResolvedValue([]);
+  api.recordRecentSymbol.mockImplementation(async (name: string) => [name]);
   hoisted.close.handler = null;
   hoisted.close.destroy.mockReset();
   fakeSystemTheme(false);
@@ -3404,24 +3408,95 @@ describe("the symbol dialog (spec 0013, milestone 2)", () => {
     expect(session.symbolsOpen).toBe(true);
   });
 
-  // covers: AC-6, D9
-  it("inserts through the editor, keeps recents in memory, and closes", async () => {
+  // covers: AC-6
+  it("inserts through the editor and closes", async () => {
     const { session, editor } = await withNote();
     session.insertSymbol(ALPHA);
     expect(editor.insertSymbol).not.toHaveBeenCalled();
+    expect(api.recordRecentSymbol).not.toHaveBeenCalled();
 
     session.perform("insert-symbol");
     session.insertSymbol(ALPHA);
     expect(editor.insertSymbol).toHaveBeenCalledWith(ALPHA);
     expect(session.symbolsOpen).toBe(false);
     expect(editor.focus).toHaveBeenCalled();
+  });
 
+  // covers: AC-13
+  it("loads the recent symbols once at boot", async () => {
+    api.listRecentSymbols.mockResolvedValue(["lt.eq", "alpha"]);
+    const session = await start();
+    expect(api.listRecentSymbols).toHaveBeenCalledTimes(1);
+    expect(session.recentSymbols).toEqual(["lt.eq", "alpha"]);
+    expect(api.recordRecentSymbol).not.toHaveBeenCalled();
+  });
+
+  // covers: AC-13
+  it("starts with no recent symbols when the read fails", async () => {
+    api.listRecentSymbols.mockRejectedValue("settings file is broken");
+    const session = await start();
+    expect(session.recentSymbols).toEqual([]);
+    expect(session.toasts).toEqual([]);
+  });
+
+  // covers: AC-13, D9
+  it("records each insertion in the settings file and shows what Rust saved", async () => {
+    api.listRecentSymbols.mockResolvedValue(["lt.eq"]);
+    const { session } = await withNote();
+    expect(session.recentSymbols).toEqual(["lt.eq"]);
+
+    api.recordRecentSymbol.mockResolvedValueOnce(["alpha", "lt.eq"]);
+    session.perform("insert-symbol");
+    session.insertSymbol(ALPHA);
+    expect(api.recordRecentSymbol).toHaveBeenCalledWith("alpha");
+    // The name shows first at once, before Rust answers.
+    expect(session.recentSymbols).toEqual(["alpha", "lt.eq"]);
+    await settle();
+    expect(session.recentSymbols).toEqual(["alpha", "lt.eq"]);
+
+    // Rust's list wins over the one kept in memory.
+    api.recordRecentSymbol.mockResolvedValueOnce(["arrow.r", "alpha"]);
+    session.perform("insert-symbol");
+    session.insertSymbol(ARROW);
+    await settle();
+    expect(session.recentSymbols).toEqual(["arrow.r", "alpha"]);
+    expect(api.recordRecentSymbol).toHaveBeenCalledTimes(2);
+    expect(api.setSetting).not.toHaveBeenCalled();
+  });
+
+  // covers: AC-13
+  it("keeps inserting when the write fails, with the list in memory", async () => {
+    const { session, editor } = await withNote();
+    api.recordRecentSymbol.mockRejectedValue(
+      "invalid value for setting: recent_symbols",
+    );
     session.perform("insert-symbol");
     session.insertSymbol(ARROW);
     session.perform("insert-symbol");
     session.insertSymbol(ALPHA);
+    await settle();
+    expect(editor.insertSymbol).toHaveBeenCalledTimes(2);
+    expect(session.symbolsOpen).toBe(false);
     expect(session.recentSymbols).toEqual(["alpha", "arrow.r"]);
-    expect(api.setSetting).not.toHaveBeenCalled();
+    expect(session.toasts).toEqual([]);
+  });
+
+  // covers: AC-13
+  it("lands only the newest answer when two writes cross", async () => {
+    const { session } = await withNote();
+    let first!: (names: string[]) => void;
+    api.recordRecentSymbol.mockImplementationOnce(
+      () => new Promise<string[]>((resolve) => (first = resolve)),
+    );
+    api.recordRecentSymbol.mockResolvedValueOnce(["alpha", "arrow.r"]);
+    session.perform("insert-symbol");
+    session.insertSymbol(ARROW);
+    session.perform("insert-symbol");
+    session.insertSymbol(ALPHA);
+    await settle();
+    first(["arrow.r"]);
+    await settle();
+    expect(session.recentSymbols).toEqual(["alpha", "arrow.r"]);
   });
 
   // covers: AC-14

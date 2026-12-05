@@ -73,6 +73,17 @@ export const commands = {
 	 */
 	listSymbols: () => typedError<SymbolInfo[], string>(__TAURI_INVOKE("list_symbols")),
 	/**
+	 *  Recent symbols, newest first (spec 0013, AC-13). Names the bundled
+	 *  engine does not know are skipped. Never writes the settings file.
+	 */
+	listRecentSymbols: () => typedError<string[], string>(__TAURI_INVOKE("list_recent_symbols")),
+	/**
+	 *  Put one inserted symbol first in the recent list and return the list.
+	 *  A name the bundled engine does not know is refused and the file stays
+	 *  as it was.
+	 */
+	recordRecentSymbol: (name: string) => typedError<string[], string>(__TAURI_INVOKE("record_recent_symbol", { name })),
+	/**
 	 *  A draft in the app data `drafts` folder. The tab title stays "Untitled"
 	 *  until Save As moves the file.
 	 */

@@ -126,6 +126,7 @@ Read rule for every key: the value must have the JSON type shown and pass the ch
 | `ui_style` | string, `fixed`, `float` | `fixed` | later (slice 4) |
 | `top_autohide`, `sb_autohide`, `status_autohide` | bool | `false` | later (slice 4) |
 | `vtb_autohide` | bool | `true` | later (slice 4) |
+| `recent_symbols` | array of strings, known Typst symbol names, at most 14 (spec 0013, AC-13) | `[]` | no |
 
 Out of range numbers read as the default. They are not clamped. `ai_*` keys are not read, not validated, and never written. They only ride along like any unknown key.
 

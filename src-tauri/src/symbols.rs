@@ -32,6 +32,13 @@ pub fn list() -> &'static [SymbolInfo] {
     SYMBOLS.get_or_init(build_list)
 }
 
+/// True when `name` is a full dotted name in [`list`]. The recent symbols
+/// writer and reader use it, so the settings file only ever gains names the
+/// bundled engine knows (spec 0013, AC-13).
+pub fn is_known(name: &str) -> bool {
+    list().iter().any(|symbol| symbol.name == name)
+}
+
 fn build_list() -> Vec<SymbolInfo> {
     let library = Library::builder().build();
     let Some(binding) = library.global.scope().get("sym") else {
@@ -161,6 +168,16 @@ mod tests {
         assert_eq!(glyph_of("lt.eq"), Some("≤"));
         assert_eq!(glyph_of("arrow.r.long"), Some("⟶"));
         assert_eq!(glyph_of("RR"), Some("ℝ"));
+    }
+
+    #[test]
+    fn known_names_are_full_listed_names_only() {
+        assert!(is_known("alpha"));
+        assert!(is_known("lt.eq"));
+        assert!(is_known("arrow.r.long"));
+        for name in ["", "not.a.symbol", "lt.", "join", "space", "Alpha "] {
+            assert!(!is_known(name), "{name:?} should not be known");
+        }
     }
 
     #[test]

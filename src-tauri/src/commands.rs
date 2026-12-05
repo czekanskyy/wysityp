@@ -1008,6 +1008,28 @@ pub async fn list_symbols() -> Result<Vec<SymbolInfo>, String> {
         .map_err(|err| AppError::Message(err.to_string()).to_string())
 }
 
+/// Recent symbols, newest first (spec 0013, AC-13). Names the bundled
+/// engine does not know are skipped. Never writes the settings file.
+#[tauri::command]
+#[specta::specta]
+pub fn list_recent_symbols(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let path = settings_file(&state)?;
+    settings::list_recent_symbols(&path).map_err(String::from)
+}
+
+/// Put one inserted symbol first in the recent list and return the list.
+/// A name the bundled engine does not know is refused and the file stays
+/// as it was.
+#[tauri::command]
+#[specta::specta]
+pub fn record_recent_symbol(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<Vec<String>, String> {
+    let path = settings_file(&state)?;
+    settings::record_recent_symbol(&path, &name).map_err(String::from)
+}
+
 /// Delete the Typst download cache, never the `@local` packages.
 #[tauri::command]
 #[specta::specta]
