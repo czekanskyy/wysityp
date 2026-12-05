@@ -4,8 +4,10 @@ import {
   dollarEdit,
   linkSkeleton,
   mathSkeleton,
+  symbolInsertion,
   tableSkeleton,
 } from "./insert";
+import { classifySpans } from "./spans";
 import type { Span } from "./spans";
 
 function mathSpan(from: number, to: number): Span {
@@ -99,5 +101,116 @@ describe("insert skeletons", () => {
     const link = linkSkeleton("wzór");
     expect(link.text).toBe('#link("https://")[wzór]');
     expect(link.text.slice(link.selectFrom, link.selectTo)).toBe("https://");
+  });
+});
+
+describe("symbolInsertion", () => {
+  const alpha = { name: "alpha", glyph: "α" };
+
+  /** Insert at the `|` (or over the `[...]` selection) with real spans. */
+  function insertAt(marked: string, symbol = alpha): string {
+    let source = marked;
+    let from: number;
+    let to: number;
+    if (marked.includes("[")) {
+      from = marked.indexOf("[");
+      source = source.replace("[", "");
+      to = source.indexOf("]");
+      source = source.replace("]", "");
+    } else {
+      from = marked.indexOf("|");
+      source = source.replace("|", "");
+      to = from;
+    }
+    const spans = classifySpans(source, 0, source.length).spans;
+    const edit = symbolInsertion(source, from, to, spans, symbol);
+    const next =
+      source.slice(0, edit.from) + edit.insert + source.slice(edit.to);
+    return `${next.slice(0, edit.caret)}|${next.slice(edit.caret)}`;
+  }
+
+  // covers: AC-8, AC-9, AC-10 (spec 0013)
+  it.each([
+    ["$|$", "$alpha|$"],
+    ["$x|$", "$x alpha|$"],
+    ["$x |$", "$x alpha|$"],
+    ["$|x$", "$alpha |x$"],
+    ["$x_|$", "$x_alpha|$"],
+    ["$a|(b)$", "$a alpha |(b)$"],
+    ["$(a + b)|$", "$(a + b) alpha|$"],
+    ["$ x | $", "$ x alpha| $"],
+    ["Kąt |", "Kąt α|"],
+    ["`kod |`", "`kod α|`"],
+    ['$"tekst |"$', '$"tekst α|"$'],
+    ["$x|", "$xα|"],
+  ])("turns %s into %s", (before, after) => {
+    expect(insertAt(before)).toBe(after);
+  });
+
+  // covers: AC-8 (spec 0013)
+  it("adds no space before attachments, primes, and closers", () => {
+    for (const next of ["_", "^", "'", ",", ";", ")", "]", "}"]) {
+      expect(insertAt(`$(x|${next}$`)).toBe(`$(x alpha|${next}$`);
+    }
+    expect(insertAt("$x|\n+ 1$")).toBe("$x alpha|\n+ 1$");
+  });
+
+  // covers: AC-8 (spec 0013)
+  it("adds a space after a letter, a digit, a dot, and every closer", () => {
+    for (const prev of ["2", ".", ")", "]", "}", "ż"]) {
+      expect(insertAt(`$${prev}|$`)).toBe(`$${prev} alpha|$`);
+    }
+    for (const prev of ["+", "(", "_", "^", "&"]) {
+      expect(insertAt(`$${prev}|$`)).toBe(`$${prev}alpha|$`);
+    }
+  });
+
+  // covers: AC-8 (spec 0013)
+  it("counts a two unit letter before the caret as a letter", () => {
+    expect(insertAt("$𝔸|$")).toBe("$𝔸 alpha|$");
+  });
+
+  // covers: AC-8 (spec 0013)
+  it("replaces a selection inside math with the name", () => {
+    expect(insertAt("$x + [y]$")).toBe("$x + alpha|$");
+    expect(insertAt("$x[+]y$")).toBe("$x alpha |y$");
+  });
+
+  // covers: AC-9 (spec 0013)
+  it("puts the glyph in when the selection leaves the math span", () => {
+    expect(insertAt("$x[$ po]")).toBe("$xα|");
+    expect(insertAt("[przed $x]$")).toBe("α|$");
+  });
+
+  // covers: AC-9 (spec 0013)
+  it("tells a closed or escaped quote from an open math string", () => {
+    expect(insertAt('$"a" |$')).toBe('$"a" alpha|$');
+    expect(insertAt('$\\" |$')).toBe('$\\" alpha|$');
+    expect(insertAt('$"a \\" |"$')).toBe('$"a \\" α|"$');
+  });
+
+  // covers: AC-9 (spec 0013)
+  it("puts the glyph in headings and lists", () => {
+    expect(insertAt("= Kąt |")).toBe("= Kąt α|");
+    expect(insertAt("- punkt |")).toBe("- punkt α|");
+  });
+
+  // covers: AC-10 (spec 0013)
+  it("never adds whitespace next to a dollar and leaves the rest untouched", () => {
+    const source = "Przed $x$ i $ y $ po";
+    const at = source.indexOf("x") + 1;
+    const spans = classifySpans(source, 0, source.length).spans;
+    const edit = symbolInsertion(source, at, at, spans, {
+      name: "arrow.r",
+      glyph: "→",
+    });
+    expect(edit).toEqual({
+      from: at,
+      to: at,
+      insert: " arrow.r",
+      caret: at + 8,
+    });
+    const next = source.slice(0, at) + edit.insert + source.slice(at);
+    expect(next).toBe("Przed $x arrow.r$ i $ y $ po");
   });
 });

@@ -36,6 +36,7 @@ vi.mock("../bindings", () => ({
     setSetting: vi.fn(),
     listPackages: vi.fn(),
     clearPackageCache: vi.fn(),
+    listSymbols: vi.fn(),
     chooseDraftsDir: vi.fn(),
     readSettingsFile: vi.fn(),
   },
@@ -470,6 +471,18 @@ describe("appearance api", () => {
     } as never);
 
     await expect(api.clearPackageCache()).rejects.toThrow("access denied");
+  });
+
+  // covers: AC-11 (spec 0013)
+  it("lists the Typst symbols Rust reads from the engine", async () => {
+    const listed = [{ name: "alpha", glyph: "α" }];
+    mocked.listSymbols.mockResolvedValue({
+      status: "ok",
+      data: listed,
+    } as never);
+
+    await expect(api.listSymbols()).resolves.toEqual(listed);
+    expect(mocked.listSymbols).toHaveBeenCalledWith();
   });
   // covers: AC-33, AC-34 (spec 0010)
   it("asks Rust to pick the drafts folder and sends no path", async () => {

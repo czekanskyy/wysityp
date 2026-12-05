@@ -41,6 +41,94 @@ export function dollarEdit(
   return { from, to, insert: "$$", selection: from + 1 };
 }
 
+/** What a symbol insertion needs: the Typst name and the glyph. */
+export type SymbolText = { name: string; glyph: string };
+
+export type SymbolInsertion = {
+  from: number;
+  to: number;
+  insert: string;
+  caret: number;
+};
+
+/** The whole character that ends just before `at` (a surrogate pair counts as one). */
+function charBefore(source: string, at: number): string {
+  if (at <= 0) return "";
+  const low = source.charCodeAt(at - 1);
+  if (low >= 0xdc00 && low <= 0xdfff && at >= 2) {
+    const high = source.charCodeAt(at - 2);
+    if (high >= 0xd800 && high <= 0xdbff) return source.slice(at - 2, at);
+  }
+  return source[at - 1];
+}
+
+/** The whole character that starts at `at`, or "" at the end. */
+function charAt(source: string, at: number): string {
+  if (at >= source.length) return "";
+  const point = source.codePointAt(at);
+  return point === undefined ? "" : String.fromCodePoint(point);
+}
+
+/** True when an odd number of unescaped `"` sit between `start` and `at`. */
+function insideMathString(source: string, start: number, at: number): boolean {
+  let open = false;
+  for (let i = start; i < at; i += 1) {
+    const ch = source[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (ch === '"') open = !open;
+  }
+  return open;
+}
+
+function spaceBeforeName(prev: string): boolean {
+  return /^[\p{L}\p{N}.)\]}]$/u.test(prev);
+}
+
+function spaceAfterName(next: string): boolean {
+  if (next === "") return false;
+  if (/^\s$/u.test(next)) return false;
+  return !"$_^',;)]}".includes(next);
+}
+
+/**
+ * What inserting a symbol writes (spec 0013, AC-8 to AC-10).
+ * Inside one closed math span, outside a math string, the Typst name goes in,
+ * with a space only where it would otherwise merge with a neighbour or become
+ * a call. Everywhere else the glyph goes in as is. No space is ever added next
+ * to a `$`, so inline math never turns into block math or back.
+ */
+export function symbolInsertion(
+  source: string,
+  from: number,
+  to: number,
+  spans: Span[],
+  symbol: SymbolText,
+): SymbolInsertion {
+  const math = spans.find(
+    (span) =>
+      span.kind === "math" && span.closed && from > span.from && to < span.to,
+  );
+  const inString =
+    math !== undefined &&
+    (insideMathString(source, math.from + 1, from) ||
+      insideMathString(source, math.from + 1, to));
+  if (!math || inString) {
+    return {
+      from,
+      to,
+      insert: symbol.glyph,
+      caret: from + symbol.glyph.length,
+    };
+  }
+  const before = spaceBeforeName(charBefore(source, from)) ? " " : "";
+  const after = spaceAfterName(charAt(source, to)) ? " " : "";
+  const insert = `${before}${symbol.name}${after}`;
+  return { from, to, insert, caret: from + insert.length };
+}
+
 function clampCount(value: number, max: number): number {
   if (!Number.isFinite(value)) return 1;
   const whole = Math.floor(value);

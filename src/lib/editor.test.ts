@@ -420,6 +420,29 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
     expect(document.activeElement).toBe(content);
   });
 
+  // covers: spec 0013 AC-8, AC-9, AC-10
+  it("inserts a symbol name in math and its glyph in prose as one undo step", () => {
+    const doc = "Kąt $x$ i ";
+    const { handle: ed, host: el } = mountEditor(doc, { rendered: false });
+    const arrow = { name: "arrow.r", glyph: "→" };
+
+    ed.setSelection(doc.indexOf("x") + 1);
+    ed.insertSymbol(arrow);
+    expect(ed.getText()).toBe("Kąt $x arrow.r$ i ");
+    expect(ed.getPlace().head).toBe("Kąt $x arrow.r".length);
+    const content = el.querySelector<HTMLElement>(".cm-content")!;
+    expect(document.activeElement).toBe(content);
+
+    ed.setSelection(ed.getText().length);
+    ed.insertSymbol(arrow);
+    expect(ed.getText()).toBe("Kąt $x arrow.r$ i →");
+
+    ed.undo();
+    expect(ed.getText()).toBe("Kąt $x arrow.r$ i ");
+    ed.undo();
+    expect(ed.getText()).toBe(doc);
+  });
+
   // covers: spec 0012 AC-7
   it("scales rendered typography and math widgets linearly via --pz with no CSS zoom on .cm-math-formula", async () => {
     const editorCss = readFileSync("src/styles/editor.css", "utf8");

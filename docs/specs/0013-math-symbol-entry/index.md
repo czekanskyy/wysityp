@@ -1,7 +1,7 @@
 # 0013. Math symbol entry
 
 **Date**: 2026-12-04
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
@@ -322,6 +322,17 @@ Skateboard: each milestone leaves the app building, tested, and usable, and land
 
 - [ ] After milestone 3, run `/check verify math editing` side by side with `design/prototype/` (Symbol dialog) at `1440 × 900` and `760 px`, in light and dark, in Polish and English.
 - [ ] During `/sync`, add `recent_symbols` to spec 0010's key table and `insert-symbol` to its shortcut table, and close spec 0010's Symbol chord follow-up.
+
+### Build notes
+
+Milestone 1 (symbol data and insertion core), small choices made while building against the real code and Typst 0.15.1:
+
+- `symbols::is_known` is not added yet. Nothing calls it before milestone 3 (`record_recent_symbol`), and an unused function fails `clippy -D warnings`. Milestone 3 adds it next to its first caller.
+- `list_symbols` returns `Result<Vec<SymbolInfo>, String>` like `list_packages`, because it runs on `spawn_blocking` and a join error has to go somewhere. The list itself cannot fail.
+- The glyph match in `searchSymbols` compares the trimmed query as typed, not the folded one, so `Σ` finds `Sigma` and not `sigma`. Among exact name matches, the one with the same letter case ranks first (`alpha` before `Alpha`).
+- A catalog word matches when the folded query starts the whole word entry (`mniejsze lub równe` is found by `mniejsze`, not by `równe`), as AC-5 reads. Entries that should be found by a second word carry it as a second entry.
+- Besides the catalog compile test, a Rust test compiles every name in `list_symbols` inside `$ $` with no error or warning, so AC-11's "every listed name compiles" is checked on every build too.
+- `EditorHandle.insertSymbol` takes `{ name, glyph }` (`SymbolText` in `insert.ts`), so `insert.ts` and the editor do not import the data module. A `SymbolEntry` fits it.
 
 ## Rationale
 

@@ -8,6 +8,7 @@ mod math_render;
 mod media;
 mod packages;
 mod settings;
+mod symbols;
 mod templates;
 mod typst_engine;
 
@@ -96,6 +97,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::read_settings_file,
         commands::list_packages,
         commands::clear_package_cache,
+        commands::list_symbols,
         commands::create_draft,
         commands::open_loose_file,
         commands::save_draft_as,

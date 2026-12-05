@@ -127,6 +127,9 @@ export const api = {
   async clearPackageCache() {
     return unwrap(await commands.clearPackageCache());
   },
+  async listSymbols() {
+    return unwrap(await commands.listSymbols());
+  },
   async chooseDraftsDir() {
     return unwrap(await commands.chooseDraftsDir());
   },

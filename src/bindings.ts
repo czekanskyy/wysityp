@@ -68,6 +68,11 @@ export const commands = {
 	/**  Delete the Typst download cache, never the `@local` packages. */
 	clearPackageCache: () => typedError<CacheCleared, string>(__TAURI_INVOKE("clear_package_cache")),
 	/**
+	 *  Every Typst symbol the bundled engine knows, for the symbol picker
+	 *  (spec 0013, AC-11). The list is built once per app run.
+	 */
+	listSymbols: () => typedError<SymbolInfo[], string>(__TAURI_INVOKE("list_symbols")),
+	/**
 	 *  A draft in the app data `drafts` folder. The tab title stays "Untitled"
 	 *  until Save As moves the file.
 	 */
@@ -298,6 +303,12 @@ export type SettingsFileText = {
 	path: string,
 	exists: boolean,
 	text: string,
+};
+
+/**  One symbol variant: its full dotted Typst name and its glyph. */
+export type SymbolInfo = {
+	name: string,
+	glyph: string,
 };
 
 /**  One template open in the editor. `name` is the file name, including `.typ`. */

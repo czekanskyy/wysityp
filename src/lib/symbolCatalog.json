@@ -1,0 +1,948 @@
+{
+  "categories": ["greek", "ops", "rel", "arr", "sets", "misc"],
+  "symbols": [
+    {
+      "name": "alpha",
+      "category": "greek",
+      "pl": ["alfa"],
+      "en": ["alpha"],
+      "latex": "alpha"
+    },
+    {
+      "name": "beta",
+      "category": "greek",
+      "pl": ["beta"],
+      "en": ["beta"],
+      "latex": "beta"
+    },
+    {
+      "name": "gamma",
+      "category": "greek",
+      "pl": ["gamma"],
+      "en": ["gamma"],
+      "latex": "gamma"
+    },
+    {
+      "name": "delta",
+      "category": "greek",
+      "pl": ["delta"],
+      "en": ["delta"],
+      "latex": "delta"
+    },
+    {
+      "name": "epsilon",
+      "category": "greek",
+      "pl": ["epsilon"],
+      "en": ["epsilon"],
+      "latex": "varepsilon"
+    },
+    {
+      "name": "zeta",
+      "category": "greek",
+      "pl": ["dzeta"],
+      "en": ["zeta"],
+      "latex": "zeta"
+    },
+    {
+      "name": "eta",
+      "category": "greek",
+      "pl": ["eta"],
+      "en": ["eta"],
+      "latex": "eta"
+    },
+    {
+      "name": "theta",
+      "category": "greek",
+      "pl": ["theta"],
+      "en": ["theta"],
+      "latex": "theta"
+    },
+    {
+      "name": "iota",
+      "category": "greek",
+      "pl": ["jota"],
+      "en": ["iota"],
+      "latex": "iota"
+    },
+    {
+      "name": "kappa",
+      "category": "greek",
+      "pl": ["kappa"],
+      "en": ["kappa"],
+      "latex": "kappa"
+    },
+    {
+      "name": "lambda",
+      "category": "greek",
+      "pl": ["lambda"],
+      "en": ["lambda"],
+      "latex": "lambda"
+    },
+    {
+      "name": "mu",
+      "category": "greek",
+      "pl": ["mi"],
+      "en": ["mu"],
+      "latex": "mu"
+    },
+    {
+      "name": "nu",
+      "category": "greek",
+      "pl": ["ni"],
+      "en": ["nu"],
+      "latex": "nu"
+    },
+    {
+      "name": "xi",
+      "category": "greek",
+      "pl": ["ksi"],
+      "en": ["xi"],
+      "latex": "xi"
+    },
+    {
+      "name": "pi",
+      "category": "greek",
+      "pl": ["pi"],
+      "en": ["pi"],
+      "latex": "pi"
+    },
+    {
+      "name": "rho",
+      "category": "greek",
+      "pl": ["ro"],
+      "en": ["rho"],
+      "latex": "rho"
+    },
+    {
+      "name": "sigma",
+      "category": "greek",
+      "pl": ["sigma"],
+      "en": ["sigma"],
+      "latex": "sigma"
+    },
+    {
+      "name": "tau",
+      "category": "greek",
+      "pl": ["tau"],
+      "en": ["tau"],
+      "latex": "tau"
+    },
+    {
+      "name": "upsilon",
+      "category": "greek",
+      "pl": ["ypsilon"],
+      "en": ["upsilon"],
+      "latex": "upsilon"
+    },
+    {
+      "name": "phi",
+      "category": "greek",
+      "pl": ["fi"],
+      "en": ["phi"],
+      "latex": "varphi"
+    },
+    {
+      "name": "chi",
+      "category": "greek",
+      "pl": ["chi"],
+      "en": ["chi"],
+      "latex": "chi"
+    },
+    {
+      "name": "psi",
+      "category": "greek",
+      "pl": ["psi"],
+      "en": ["psi"],
+      "latex": "psi"
+    },
+    {
+      "name": "omega",
+      "category": "greek",
+      "pl": ["omega"],
+      "en": ["omega"],
+      "latex": "omega"
+    },
+    {
+      "name": "epsilon.alt",
+      "category": "greek",
+      "pl": ["epsilon"],
+      "en": ["epsilon"],
+      "latex": "epsilon"
+    },
+    {
+      "name": "theta.alt",
+      "category": "greek",
+      "pl": ["theta"],
+      "en": ["theta"],
+      "latex": "vartheta"
+    },
+    {
+      "name": "phi.alt",
+      "category": "greek",
+      "pl": ["fi"],
+      "en": ["phi"],
+      "latex": "phi"
+    },
+    {
+      "name": "Gamma",
+      "category": "greek",
+      "pl": ["wielka gamma"],
+      "en": ["capital gamma"],
+      "latex": "Gamma"
+    },
+    {
+      "name": "Delta",
+      "category": "greek",
+      "pl": ["wielka delta"],
+      "en": ["capital delta"],
+      "latex": "Delta"
+    },
+    {
+      "name": "Theta",
+      "category": "greek",
+      "pl": ["wielka theta"],
+      "en": ["capital theta"],
+      "latex": "Theta"
+    },
+    {
+      "name": "Lambda",
+      "category": "greek",
+      "pl": ["wielka lambda"],
+      "en": ["capital lambda"],
+      "latex": "Lambda"
+    },
+    {
+      "name": "Xi",
+      "category": "greek",
+      "pl": ["wielkie ksi"],
+      "en": ["capital xi"],
+      "latex": "Xi"
+    },
+    {
+      "name": "Pi",
+      "category": "greek",
+      "pl": ["wielkie pi"],
+      "en": ["capital pi"],
+      "latex": "Pi"
+    },
+    {
+      "name": "Sigma",
+      "category": "greek",
+      "pl": ["wielka sigma"],
+      "en": ["capital sigma"],
+      "latex": "Sigma"
+    },
+    {
+      "name": "Phi",
+      "category": "greek",
+      "pl": ["wielkie fi"],
+      "en": ["capital phi"],
+      "latex": "Phi"
+    },
+    {
+      "name": "Psi",
+      "category": "greek",
+      "pl": ["wielkie psi"],
+      "en": ["capital psi"],
+      "latex": "Psi"
+    },
+    {
+      "name": "Omega",
+      "category": "greek",
+      "pl": ["wielka omega"],
+      "en": ["capital omega"],
+      "latex": "Omega"
+    },
+    {
+      "name": "plus",
+      "category": "ops",
+      "pl": ["plus", "dodawanie"],
+      "en": ["plus", "addition"]
+    },
+    {
+      "name": "minus",
+      "category": "ops",
+      "pl": ["minus", "odejmowanie"],
+      "en": ["minus", "subtraction"]
+    },
+    {
+      "name": "plus.minus",
+      "category": "ops",
+      "pl": ["plus minus"],
+      "en": ["plus minus"],
+      "latex": "pm"
+    },
+    {
+      "name": "minus.plus",
+      "category": "ops",
+      "pl": ["minus plus"],
+      "en": ["minus plus"],
+      "latex": "mp"
+    },
+    {
+      "name": "times",
+      "category": "ops",
+      "pl": ["razy", "mnożenie"],
+      "en": ["times", "multiplication"],
+      "latex": "times"
+    },
+    {
+      "name": "div",
+      "category": "ops",
+      "pl": ["dzielenie"],
+      "en": ["division", "divide"],
+      "latex": "div"
+    },
+    {
+      "name": "dot.op",
+      "category": "ops",
+      "pl": ["kropka", "mnożenie"],
+      "en": ["dot", "multiplication"],
+      "latex": "cdot"
+    },
+    {
+      "name": "compose",
+      "category": "ops",
+      "pl": ["złożenie"],
+      "en": ["composition", "compose"],
+      "latex": "circ"
+    },
+    {
+      "name": "plus.o",
+      "category": "ops",
+      "pl": ["plus w kółku", "suma prosta"],
+      "en": ["circled plus", "direct sum"],
+      "latex": "oplus"
+    },
+    {
+      "name": "times.o",
+      "category": "ops",
+      "pl": ["razy w kółku", "iloczyn tensorowy"],
+      "en": ["circled times", "tensor product"],
+      "latex": "otimes"
+    },
+    {
+      "name": "sum",
+      "category": "ops",
+      "pl": ["suma"],
+      "en": ["sum"],
+      "latex": "sum"
+    },
+    {
+      "name": "product",
+      "category": "ops",
+      "pl": ["iloczyn"],
+      "en": ["product"],
+      "latex": "prod"
+    },
+    {
+      "name": "integral",
+      "category": "ops",
+      "pl": ["całka"],
+      "en": ["integral"],
+      "latex": "int"
+    },
+    {
+      "name": "integral.double",
+      "category": "ops",
+      "pl": ["całka podwójna"],
+      "en": ["double integral"],
+      "latex": "iint"
+    },
+    {
+      "name": "integral.cont",
+      "category": "ops",
+      "pl": ["całka krzywoliniowa"],
+      "en": ["contour integral"],
+      "latex": "oint"
+    },
+    {
+      "name": "prime",
+      "category": "ops",
+      "pl": ["prim"],
+      "en": ["prime"],
+      "latex": "prime"
+    },
+    {
+      "name": "eq",
+      "category": "rel",
+      "pl": ["równe"],
+      "en": ["equal"]
+    },
+    {
+      "name": "eq.not",
+      "category": "rel",
+      "pl": ["różne", "nierówne"],
+      "en": ["not equal"],
+      "latex": "neq"
+    },
+    {
+      "name": "approx",
+      "category": "rel",
+      "pl": ["w przybliżeniu", "około"],
+      "en": ["approximately"],
+      "latex": "approx"
+    },
+    {
+      "name": "equiv",
+      "category": "rel",
+      "pl": ["tożsamościowo równe", "przystaje"],
+      "en": ["equivalent", "identical"],
+      "latex": "equiv"
+    },
+    {
+      "name": "tilde.op",
+      "category": "rel",
+      "pl": ["tylda", "podobne"],
+      "en": ["tilde", "similar"],
+      "latex": "sim"
+    },
+    {
+      "name": "tilde.equiv",
+      "category": "rel",
+      "pl": ["przystające"],
+      "en": ["congruent"],
+      "latex": "cong"
+    },
+    {
+      "name": "lt",
+      "category": "rel",
+      "pl": ["mniejsze"],
+      "en": ["less than"]
+    },
+    {
+      "name": "gt",
+      "category": "rel",
+      "pl": ["większe"],
+      "en": ["greater than"]
+    },
+    {
+      "name": "lt.eq",
+      "category": "rel",
+      "pl": ["mniejsze lub równe"],
+      "en": ["less or equal"],
+      "latex": "leq"
+    },
+    {
+      "name": "gt.eq",
+      "category": "rel",
+      "pl": ["większe lub równe"],
+      "en": ["greater or equal"],
+      "latex": "geq"
+    },
+    {
+      "name": "lt.double",
+      "category": "rel",
+      "pl": ["dużo mniejsze"],
+      "en": ["much less"],
+      "latex": "ll"
+    },
+    {
+      "name": "gt.double",
+      "category": "rel",
+      "pl": ["dużo większe"],
+      "en": ["much greater"],
+      "latex": "gg"
+    },
+    {
+      "name": "prop",
+      "category": "rel",
+      "pl": ["proporcjonalne"],
+      "en": ["proportional"],
+      "latex": "propto"
+    },
+    {
+      "name": "perp",
+      "category": "rel",
+      "pl": ["prostopadłe"],
+      "en": ["perpendicular"],
+      "latex": "perp"
+    },
+    {
+      "name": "parallel",
+      "category": "rel",
+      "pl": ["równoległe"],
+      "en": ["parallel"],
+      "latex": "parallel"
+    },
+    {
+      "name": "divides",
+      "category": "rel",
+      "pl": ["dzieli"],
+      "en": ["divides"],
+      "latex": "mid"
+    },
+    {
+      "name": "prec",
+      "category": "rel",
+      "pl": ["poprzedza"],
+      "en": ["precedes"],
+      "latex": "prec"
+    },
+    {
+      "name": "succ",
+      "category": "rel",
+      "pl": ["następuje"],
+      "en": ["succeeds"],
+      "latex": "succ"
+    },
+    {
+      "name": "arrow.r",
+      "category": "arr",
+      "pl": ["strzałka w prawo"],
+      "en": ["arrow right", "right arrow"],
+      "latex": "rightarrow"
+    },
+    {
+      "name": "arrow.l",
+      "category": "arr",
+      "pl": ["strzałka w lewo"],
+      "en": ["arrow left", "left arrow"],
+      "latex": "leftarrow"
+    },
+    {
+      "name": "arrow.l.r",
+      "category": "arr",
+      "pl": ["strzałka w obie strony"],
+      "en": ["arrow left right", "left right arrow"],
+      "latex": "leftrightarrow"
+    },
+    {
+      "name": "arrow.r.double",
+      "category": "arr",
+      "pl": ["strzałka podwójna w prawo", "implikacja", "wynika"],
+      "en": ["double arrow right", "implies"],
+      "latex": "Rightarrow"
+    },
+    {
+      "name": "arrow.l.double",
+      "category": "arr",
+      "pl": ["strzałka podwójna w lewo"],
+      "en": ["double arrow left"],
+      "latex": "Leftarrow"
+    },
+    {
+      "name": "arrow.l.r.double",
+      "category": "arr",
+      "pl": [
+        "strzałka podwójna w obie strony",
+        "równoważność",
+        "wtedy i tylko wtedy"
+      ],
+      "en": ["double arrow left right", "if and only if", "iff"],
+      "latex": "Leftrightarrow"
+    },
+    {
+      "name": "arrow.r.bar",
+      "category": "arr",
+      "pl": ["strzałka z kreską", "odwzorowanie"],
+      "en": ["maps to", "arrow bar"],
+      "latex": "mapsto"
+    },
+    {
+      "name": "arrow.r.long",
+      "category": "arr",
+      "pl": ["strzałka długa w prawo"],
+      "en": ["long arrow right"],
+      "latex": "longrightarrow"
+    },
+    {
+      "name": "arrow.r.double.long",
+      "category": "arr",
+      "pl": ["strzałka długa podwójna w prawo"],
+      "en": ["long double arrow right"],
+      "latex": "Longrightarrow"
+    },
+    {
+      "name": "arrow.t",
+      "category": "arr",
+      "pl": ["strzałka w górę"],
+      "en": ["arrow up", "up arrow"],
+      "latex": "uparrow"
+    },
+    {
+      "name": "arrow.b",
+      "category": "arr",
+      "pl": ["strzałka w dół"],
+      "en": ["arrow down", "down arrow"],
+      "latex": "downarrow"
+    },
+    {
+      "name": "arrow.t.b",
+      "category": "arr",
+      "pl": ["strzałka w górę i w dół"],
+      "en": ["arrow up down"],
+      "latex": "updownarrow"
+    },
+    {
+      "name": "arrow.r.hook",
+      "category": "arr",
+      "pl": ["strzałka z haczykiem", "włożenie"],
+      "en": ["hook arrow", "inclusion"],
+      "latex": "hookrightarrow"
+    },
+    {
+      "name": "harpoon.rt",
+      "category": "arr",
+      "pl": ["strzałka harpun", "harpun"],
+      "en": ["harpoon"],
+      "latex": "rightharpoonup"
+    },
+    {
+      "name": "arrow.r.squiggly",
+      "category": "arr",
+      "pl": ["strzałka falista"],
+      "en": ["squiggly arrow"],
+      "latex": "rightsquigarrow"
+    },
+    {
+      "name": "arrow.tr",
+      "category": "arr",
+      "pl": ["strzałka w prawo w górę"],
+      "en": ["arrow up right", "north east arrow"],
+      "latex": "nearrow"
+    },
+    {
+      "name": "arrow.br",
+      "category": "arr",
+      "pl": ["strzałka w prawo w dół"],
+      "en": ["arrow down right", "south east arrow"],
+      "latex": "searrow"
+    },
+    {
+      "name": "arrow.r.long.bar",
+      "category": "arr",
+      "pl": ["strzałka długa z kreską", "odwzorowanie"],
+      "en": ["long maps to"],
+      "latex": "longmapsto"
+    },
+    {
+      "name": "in",
+      "category": "sets",
+      "pl": ["należy"],
+      "en": ["element of", "in"],
+      "latex": "in"
+    },
+    {
+      "name": "in.not",
+      "category": "sets",
+      "pl": ["nie należy"],
+      "en": ["not element of", "not in"],
+      "latex": "notin"
+    },
+    {
+      "name": "in.rev",
+      "category": "sets",
+      "pl": ["zawiera element"],
+      "en": ["contains", "owns"],
+      "latex": "ni"
+    },
+    {
+      "name": "subset",
+      "category": "sets",
+      "pl": ["podzbiór", "zawiera się"],
+      "en": ["subset"],
+      "latex": "subset"
+    },
+    {
+      "name": "subset.eq",
+      "category": "sets",
+      "pl": ["podzbiór lub równy", "zawiera się lub równy"],
+      "en": ["subset or equal"],
+      "latex": "subseteq"
+    },
+    {
+      "name": "supset",
+      "category": "sets",
+      "pl": ["nadzbiór"],
+      "en": ["superset"],
+      "latex": "supset"
+    },
+    {
+      "name": "supset.eq",
+      "category": "sets",
+      "pl": ["nadzbiór lub równy"],
+      "en": ["superset or equal"],
+      "latex": "supseteq"
+    },
+    {
+      "name": "union",
+      "category": "sets",
+      "pl": ["suma zbiorów", "unia"],
+      "en": ["union"],
+      "latex": "cup"
+    },
+    {
+      "name": "inter",
+      "category": "sets",
+      "pl": ["iloczyn zbiorów", "przecięcie", "część wspólna"],
+      "en": ["intersection"],
+      "latex": "cap"
+    },
+    {
+      "name": "without",
+      "category": "sets",
+      "pl": ["różnica zbiorów", "bez"],
+      "en": ["set minus", "without"],
+      "latex": "setminus"
+    },
+    {
+      "name": "emptyset",
+      "category": "sets",
+      "pl": ["zbiór pusty"],
+      "en": ["empty set"],
+      "latex": "emptyset"
+    },
+    {
+      "name": "forall",
+      "category": "sets",
+      "pl": ["dla każdego", "kwantyfikator ogólny"],
+      "en": ["for all", "universal quantifier"],
+      "latex": "forall"
+    },
+    {
+      "name": "exists",
+      "category": "sets",
+      "pl": ["istnieje", "kwantyfikator szczegółowy"],
+      "en": ["exists", "existential quantifier"],
+      "latex": "exists"
+    },
+    {
+      "name": "exists.not",
+      "category": "sets",
+      "pl": ["nie istnieje"],
+      "en": ["does not exist", "not exists"],
+      "latex": "nexists"
+    },
+    {
+      "name": "not",
+      "category": "sets",
+      "pl": ["negacja", "nie"],
+      "en": ["not", "negation"],
+      "latex": "neg"
+    },
+    {
+      "name": "and",
+      "category": "sets",
+      "pl": ["koniunkcja", "i"],
+      "en": ["and", "conjunction"],
+      "latex": "land"
+    },
+    {
+      "name": "or",
+      "category": "sets",
+      "pl": ["alternatywa", "lub"],
+      "en": ["or", "disjunction"],
+      "latex": "lor"
+    },
+    {
+      "name": "top",
+      "category": "sets",
+      "pl": ["prawda", "tautologia"],
+      "en": ["top", "true"],
+      "latex": "top"
+    },
+    {
+      "name": "bot",
+      "category": "sets",
+      "pl": ["fałsz", "sprzeczność"],
+      "en": ["bottom", "false"],
+      "latex": "bot"
+    },
+    {
+      "name": "NN",
+      "category": "sets",
+      "pl": ["liczby naturalne", "naturalne"],
+      "en": ["natural numbers"]
+    },
+    {
+      "name": "ZZ",
+      "category": "sets",
+      "pl": ["liczby całkowite", "całkowite"],
+      "en": ["integers"]
+    },
+    {
+      "name": "QQ",
+      "category": "sets",
+      "pl": ["liczby wymierne", "wymierne"],
+      "en": ["rational numbers"]
+    },
+    {
+      "name": "RR",
+      "category": "sets",
+      "pl": ["liczby rzeczywiste", "rzeczywiste"],
+      "en": ["real numbers"]
+    },
+    {
+      "name": "CC",
+      "category": "sets",
+      "pl": ["liczby zespolone", "zespolone"],
+      "en": ["complex numbers"]
+    },
+    {
+      "name": "therefore",
+      "category": "sets",
+      "pl": ["zatem", "więc"],
+      "en": ["therefore"],
+      "latex": "therefore"
+    },
+    {
+      "name": "because",
+      "category": "sets",
+      "pl": ["ponieważ", "bo"],
+      "en": ["because"],
+      "latex": "because"
+    },
+    {
+      "name": "infinity",
+      "category": "misc",
+      "pl": ["nieskończoność"],
+      "en": ["infinity"],
+      "latex": "infty"
+    },
+    {
+      "name": "partial",
+      "category": "misc",
+      "pl": ["pochodna cząstkowa", "pochodna"],
+      "en": ["partial derivative", "partial"],
+      "latex": "partial"
+    },
+    {
+      "name": "nabla",
+      "category": "misc",
+      "pl": ["nabla", "gradient"],
+      "en": ["nabla", "gradient"],
+      "latex": "nabla"
+    },
+    {
+      "name": "planck",
+      "category": "misc",
+      "pl": ["stała plancka", "h kreślone"],
+      "en": ["planck constant", "h bar"],
+      "latex": "hbar"
+    },
+    {
+      "name": "ell",
+      "category": "misc",
+      "pl": ["l pisane"],
+      "en": ["script l", "ell"],
+      "latex": "ell"
+    },
+    {
+      "name": "degree",
+      "category": "misc",
+      "pl": ["stopień", "stopnie"],
+      "en": ["degree"]
+    },
+    {
+      "name": "angle",
+      "category": "misc",
+      "pl": ["kąt"],
+      "en": ["angle"],
+      "latex": "angle"
+    },
+    {
+      "name": "triangle.stroked.t",
+      "category": "misc",
+      "pl": ["trójkąt"],
+      "en": ["triangle"],
+      "latex": "triangle"
+    },
+    {
+      "name": "dots.h",
+      "category": "misc",
+      "pl": ["wielokropek", "kropki poziome"],
+      "en": ["ellipsis", "dots"],
+      "latex": "ldots"
+    },
+    {
+      "name": "dots.h.c",
+      "category": "misc",
+      "pl": ["kropki wyśrodkowane"],
+      "en": ["centered dots", "dots"],
+      "latex": "cdots"
+    },
+    {
+      "name": "dots.v",
+      "category": "misc",
+      "pl": ["kropki pionowe"],
+      "en": ["vertical dots"],
+      "latex": "vdots"
+    },
+    {
+      "name": "dots.down",
+      "category": "misc",
+      "pl": ["kropki ukośne"],
+      "en": ["diagonal dots"],
+      "latex": "ddots"
+    },
+    {
+      "name": "floor.l",
+      "category": "misc",
+      "pl": ["podłoga lewa", "część całkowita"],
+      "en": ["floor left"],
+      "latex": "lfloor"
+    },
+    {
+      "name": "floor.r",
+      "category": "misc",
+      "pl": ["podłoga prawa"],
+      "en": ["floor right"],
+      "latex": "rfloor"
+    },
+    {
+      "name": "ceil.l",
+      "category": "misc",
+      "pl": ["sufit lewy"],
+      "en": ["ceiling left"],
+      "latex": "lceil"
+    },
+    {
+      "name": "ceil.r",
+      "category": "misc",
+      "pl": ["sufit prawy"],
+      "en": ["ceiling right"],
+      "latex": "rceil"
+    },
+    {
+      "name": "chevron.l",
+      "category": "misc",
+      "pl": ["nawias kątowy lewy"],
+      "en": ["left angle bracket", "chevron left"],
+      "latex": "langle"
+    },
+    {
+      "name": "chevron.r",
+      "category": "misc",
+      "pl": ["nawias kątowy prawy"],
+      "en": ["right angle bracket", "chevron right"],
+      "latex": "rangle"
+    },
+    {
+      "name": "bar.v.double",
+      "category": "misc",
+      "pl": ["norma", "podwójna kreska"],
+      "en": ["norm", "double bar"],
+      "latex": "Vert"
+    },
+    {
+      "name": "aleph",
+      "category": "misc",
+      "pl": ["alef"],
+      "en": ["aleph"],
+      "latex": "aleph"
+    },
+    {
+      "name": "permille",
+      "category": "misc",
+      "pl": ["promil"],
+      "en": ["per mille"]
+    },
+    {
+      "name": "qed",
+      "category": "misc",
+      "pl": ["koniec dowodu", "cnd"],
+      "en": ["end of proof", "qed"]
+    }
+  ]
+}

@@ -13,6 +13,7 @@ use crate::error::{AppError, AppResult};
 use crate::files::{self, Note, SAMPLE_PATH, SAMPLE_TEXT, SearchHit, TreeNode, WorkspaceInfo};
 use crate::packages;
 use crate::settings::{self, PdfDefaults, Settings};
+use crate::symbols::{self, SymbolInfo};
 use crate::templates;
 use crate::typst_engine::{Engine, RenderResult};
 
@@ -995,6 +996,16 @@ pub async fn list_packages() -> Result<Vec<packages::PackageInfo>, String> {
     tauri::async_runtime::spawn_blocking(|| packages::list().map_err(String::from))
         .await
         .map_err(|err| AppError::Message(err.to_string()).to_string())?
+}
+
+/// Every Typst symbol the bundled engine knows, for the symbol picker
+/// (spec 0013, AC-11). The list is built once per app run.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_symbols() -> Result<Vec<SymbolInfo>, String> {
+    tauri::async_runtime::spawn_blocking(|| symbols::list().to_vec())
+        .await
+        .map_err(|err| AppError::Message(err.to_string()).to_string())
 }
 
 /// Delete the Typst download cache, never the `@local` packages.

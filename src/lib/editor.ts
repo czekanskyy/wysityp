@@ -28,8 +28,10 @@ import {
   dollarEdit,
   linkSkeleton,
   mathSkeleton,
+  symbolInsertion,
   tableSkeleton,
 } from "./insert";
+import type { SymbolText } from "./insert";
 import {
   MATH_SIZE_PT,
   MathBatcher,
@@ -114,6 +116,11 @@ export interface EditorHandle {
   insertTable(rows: number, cols: number): void;
   insertCodeBlock(lang?: string): void;
   insertMath(block: boolean): void;
+  /**
+   * The Typst name inside math, the glyph elsewhere (spec 0013, AC-8 to
+   * AC-10). One undo step on the main selection, then the editor has focus.
+   */
+  insertSymbol(symbol: SymbolText): void;
   insertImageFromDialog(): void;
   insertLink(): void;
   setNotePath(path: string): void;
@@ -1786,6 +1793,24 @@ export function createEditor(
         changes: { from: range.from, to: range.to, insert: skeleton.text },
         selection: { anchor: range.from + skeleton.cursor },
       });
+    },
+    insertSymbol: (symbol) => {
+      const range = view.state.selection.main;
+      const page = view.state.field(pageField, false);
+      const edit = symbolInsertion(
+        view.state.doc.toString(),
+        range.from,
+        range.to,
+        page?.spans ?? [],
+        symbol,
+      );
+      view.dispatch({
+        changes: { from: edit.from, to: edit.to, insert: edit.insert },
+        selection: { anchor: edit.caret },
+        userEvent: "input.symbol",
+        scrollIntoView: true,
+      });
+      view.focus();
     },
     insertImageFromDialog: () => {
       const input = document.createElement("input");
