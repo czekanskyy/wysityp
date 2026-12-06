@@ -369,6 +369,7 @@ Review fixes (`docs/reviews/2026-12-05-feat-math-symbol-entry.md`):
 - Search ranks a LaTeX match in the query's own letter case with the catalog words, and one that matches only after folding the case just above name substrings (AC-5).
 - With a query present, up or down moves the keyboard into the results, and left and right then move the selection instead of the caret, so every result can be reached without a mouse (AC-6). Typing again gives left and right back to the caret.
 - The tabs were a `tablist` without a `tabpanel` or arrow keys. They are now toggle buttons with `aria-pressed` (AC-3), because a query leaves no tab shown, which a tablist cannot say. The search box is a `combobox`, so screen readers follow `aria-activedescendant` (AC-6).
+- The insertion transaction carries `isolateHistory.of("full")`, so typing right before or after it is never joined into its undo step (AC-10).
 
 ## Rationale
 

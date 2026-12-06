@@ -1,4 +1,8 @@
-import { redo as redoCommand, undo as undoCommand } from "@codemirror/commands";
+import {
+  isolateHistory,
+  redo as redoCommand,
+  undo as undoCommand,
+} from "@codemirror/commands";
 import {
   Compartment,
   EditorSelection,
@@ -1808,6 +1812,8 @@ export function createEditor(
         changes: { from: edit.from, to: edit.to, insert: edit.insert },
         selection: { anchor: edit.caret },
         userEvent: "input.symbol",
+        // Its own undo step, never joined with typing just before or after.
+        annotations: isolateHistory.of("full"),
         scrollIntoView: true,
       });
       view.focus();

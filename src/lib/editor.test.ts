@@ -443,6 +443,34 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
     expect(ed.getText()).toBe(doc);
   });
 
+  // covers: spec 0013 AC-10
+  it("keeps a symbol its own undo step when typing follows at once", () => {
+    const doc = "Kąt ";
+    const { handle: ed, host: el } = mountEditor(doc, { rendered: false });
+    const view = EditorView.findFromDOM(
+      el.querySelector<HTMLElement>(".cm-editor")!,
+    )!;
+    ed.setSelection(doc.length);
+    view.dispatch({
+      changes: { from: doc.length, insert: "a" },
+      selection: { anchor: doc.length + 1 },
+      userEvent: "input.type",
+    });
+    ed.insertSymbol({ name: "arrow.r", glyph: "→" });
+    const end = ed.getText().length;
+    view.dispatch({
+      changes: { from: end, insert: "b" },
+      selection: { anchor: end + 1 },
+      userEvent: "input.type",
+    });
+    expect(ed.getText()).toBe("Kąt a→b");
+
+    ed.undo();
+    expect(ed.getText()).toBe("Kąt a→");
+    ed.undo();
+    expect(ed.getText()).toBe("Kąt a");
+  });
+
   // covers: spec 0013 AC-8, AC-10
   it("replaces a selection in block math of a CRLF note with one undo step", () => {
     const doc = "Wzór:\r\n$\r\n  x + y\r\n$\r\n";
