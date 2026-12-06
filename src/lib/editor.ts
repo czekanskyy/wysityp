@@ -332,28 +332,30 @@ function suggestSuppressesSelection(state: EditorState): boolean {
   );
 }
 
-function suggestTooltipSpace(view: EditorView): Rect {
+export function suggestTooltipSpace(view: EditorView): Rect {
   const inset = 8;
-  const host = view.dom.closest(".editor");
-  if (host) {
-    const box = host.getBoundingClientRect();
-    if (box.width > inset * 2 && box.height > inset * 2) {
-      return {
-        top: box.top + inset,
-        left: box.left + inset,
-        right: box.right - inset,
-        bottom: box.bottom - inset,
-      };
-    }
-  }
   const width = typeof window === "undefined" ? 1024 : window.innerWidth;
   const height = typeof window === "undefined" ? 768 : window.innerHeight;
-  return {
+  const fallback: Rect = {
     top: inset,
     left: inset,
     right: Math.max(inset + 1, width - inset),
     bottom: Math.max(inset + 1, height - inset),
   };
+  const host = view.dom.closest(".editor");
+  if (host) {
+    const box = host.getBoundingClientRect();
+    if (box.width > inset * 2 && box.height > inset * 2) {
+      const top = Math.max(fallback.top, box.top + inset);
+      const left = Math.max(fallback.left, box.left + inset);
+      const right = Math.min(fallback.right, box.right - inset);
+      const bottom = Math.min(fallback.bottom, box.bottom - inset);
+      if (right > left && bottom > top) {
+        return { top, left, right, bottom };
+      }
+    }
+  }
+  return fallback;
 }
 
 function suggestKindLabel(kind: RankedSuggestion["kind"]): string {
@@ -2138,6 +2140,7 @@ export function createEditor(
     },
     getState: () => view.state,
     setState: (state) => {
+      closeCompletion(view);
       const snap = batcher.snapshot();
       const next = state.field(pageField, false)
         ? state.update({

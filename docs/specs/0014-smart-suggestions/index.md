@@ -321,6 +321,15 @@ Skateboard: each milestone leaves the app building, tested, and usable, and land
 3. **Settings switch, `"Space"` shortcut support, and `trigger-suggest` action.** Add `autocomplete` (bool, default `true`) to Rust settings and Settings › Edytor źródła › Pisanie, enable `"Space"` and reserve `Alt+Space` in `shortcuts.ts` and `settings/keys.rs`, register `trigger-suggest` (`Ctrl+Space`, editor owned, with `Ctrl+Space` swallow when unbound or rebound) in `actions.ts`, `actionLabels.ts`, `editor.ts`, and `session.svelte.ts`, and add all Polish and English copy in `messages/pl.json` and `messages/en.json`. Satisfies **AC-12**, **AC-13**, **AC-14**, **AC-15**.
 4. **Cross view polish, overlay safety, and native verification.** Verify `source`, `split`, and `page` views at 25% to 300% `.pg-sheet` zoom, `SelectionToolbar` suppression during completion and snippet jumps, `Esc` layer ordering and modal dismissal, `760 px` narrow layout, light and dark themes, UI sizes `s`/`m`/`l`, reduced motion, and live locale switching. Satisfies **AC-16**, **AC-17**, **AC-18**.
 
+### Build notes
+
+Small implementation details settled during Milestones 1 to 4:
+- **`figure` snippet placeholder**: Uses `[Treść]` (PL) and `[Content]` (EN) inside `figure(...)` rather than a bare `content` identifier so both localized instantiations compile cleanly under Typst `0.15` with zero errors or warnings.
+- **Paraglide backslash escaping**: `suggest_latex_from` stores `"\\\\{alias}"` in `messages/pl.json` and `messages/en.json` so Paraglide preserves the literal leading `\` before the `{alias}` placeholder.
+- **Synchronous cached `CompletionSource`**: `suggestCompletionSource` runs synchronously whenever completions, symbols, and current `noteRefs` are already cached, falling back to an async Promise only on first load or when `@` triggers on a modified buffer. This keeps popup updates instant and ensures `CompletionResult.update` closes synchronously on mismatch.
+- **Live `autocomplete` and locale sync**: `EditorHandle.setPrefs` reconfigures `suggestCompartment` with `prefs.autocomplete` (and closes any open popup when switched off), and `refreshSuggestLocale` preserves the active `prefsFacet.autocomplete` value when rebuilding `EditorState.phrases`.
+- **Overlay and page-scroll safety**: `layers.ts` yields `Esc` inside `.cm-editor` for both `.cm-tooltip` and `.cm-snippetField` so `Esc` exits snippet mode before closing a narrow overlay sidebar; `session.svelte.ts` calls `closeSuggest()` when opening every modal (`SettingsModal`, `SymbolDialog`, `CommandPalette`, `ShortcutSheet`, `NewNote`, `ConfirmDialog`) and on view or tab changes; `NoteStage.svelte` calls `requestMeasure()` on `.pg-scroll` in page view so fixed tooltips stay aligned while scrolling zoomed sheets; `suggestTooltipSpace` clamps `.editor` bounds against the viewport with an 8 px inset.
+
 ## Consequences
 
 **Positive**:

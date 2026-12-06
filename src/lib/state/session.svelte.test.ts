@@ -3883,4 +3883,71 @@ describe("trigger-suggest action and autocomplete setting", () => {
       window.requestAnimationFrame = origRaf;
     }
   });
+
+  // covers: spec 0014 AC-17
+  it("closes completion when opening any modal, switching views, or showing start", async () => {
+    const session = await start();
+    const closeSuggest = vi.fn();
+    const setRendered = vi.fn();
+    session.editor = {
+      closeSuggest,
+      setRendered,
+      focus: vi.fn(),
+      setPrefs: vi.fn(),
+      setKeys: vi.fn(),
+      setFonts: vi.fn(),
+    } as unknown as typeof session.editor;
+    session.rootName = "Semestr";
+    session.tabs = [
+      {
+        id: 1,
+        kind: "note",
+        key: "a.typ",
+        title: "a.typ",
+        text: "= A",
+        eol: "\n",
+        origin: "",
+        dirty: false,
+        savePhase: "saved",
+        conflict: false,
+        reloadArmed: false,
+        saveFailed: false,
+        preview: false,
+        revision: 0,
+        epoch: 1,
+        place: { anchor: 0, head: 0, scrollTop: 0, scrollLeft: 0 },
+      },
+    ];
+    session.activeId = 1;
+
+    session.openSettings();
+    expect(closeSuggest).toHaveBeenCalledTimes(1);
+    session.closeSettings();
+
+    session.openSymbols();
+    expect(closeSuggest).toHaveBeenCalledTimes(2);
+    session.closeSymbols();
+
+    session.openPalette("commands");
+    expect(closeSuggest).toHaveBeenCalledTimes(3);
+    session.closePalette();
+
+    session.openShortcuts();
+    expect(closeSuggest).toHaveBeenCalledTimes(4);
+    session.closeShortcuts();
+
+    await session.requestNewNote();
+    expect(closeSuggest).toHaveBeenCalledTimes(5);
+    session.closeNewNote();
+
+    session.askDelete("a.typ");
+    expect(closeSuggest).toHaveBeenCalledTimes(6);
+    session.closeDelete();
+
+    session.setView("rendered");
+    expect(closeSuggest).toHaveBeenCalledTimes(7);
+
+    session.showStart();
+    expect(closeSuggest).toHaveBeenCalledTimes(8);
+  });
 });

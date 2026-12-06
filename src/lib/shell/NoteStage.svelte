@@ -247,7 +247,12 @@
         session.dismissSelectionToolbar();
       }
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(updatePageNumber);
+      frame = requestAnimationFrame(() => {
+        updatePageNumber();
+        if (session.viewMode === "rendered") {
+          session.editor?.requestMeasure();
+        }
+      });
     };
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey) return;

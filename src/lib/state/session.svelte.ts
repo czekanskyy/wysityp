@@ -1384,6 +1384,7 @@ export class Session {
   requestNewNote(folder?: string): Promise<void> {
     return this.run(async () => {
       if (this.newNoteOpen) return;
+      this.editor?.closeSuggest();
       if (!this.rootName) {
         await this.createDraft();
         return;
@@ -2716,6 +2717,7 @@ export class Session {
   }
 
   askDelete(path: string): void {
+    this.editor?.closeSuggest();
     this.pendingDelete = path;
     this.renamingPath = "";
     this.sidebarCollapsed = false;
@@ -3552,6 +3554,7 @@ export class Session {
     this.leaveApproved.delete(id);
     this.tabs = this.tabs.filter((tab) => tab.id !== id);
     if (wasActive) {
+      this.editor?.closeSuggest();
       // The closed note stays in the editor until a neighbour is loaded or the
       // editor goes away. It must never be snapshotted or saved again.
       this.editorTabId = 0;

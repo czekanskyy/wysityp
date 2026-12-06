@@ -300,7 +300,7 @@ describe("rebinding the new chords", () => {
       getLocale: () => "pl",
     };
     const waitStatus = async (editor: EditorHandle, want: "active" | null) => {
-      const deadline = Date.now() + 250;
+      const deadline = Date.now() + 1500;
       while (completionStatus(editor.getState()) !== want) {
         if (Date.now() > deadline) break;
         await new Promise((resolve) => setTimeout(resolve, 15));

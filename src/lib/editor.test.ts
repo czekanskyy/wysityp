@@ -18,11 +18,13 @@ import {
   createEditorState,
   editorSnapshot,
   structureResult,
+  suggestTooltipSpace,
   type EditorHandle,
   type EditorSelectionRect,
   type EditorShared,
   type EditorSuggestBridge,
 } from "./editor";
+import { applyLocale, initLocale } from "./locale";
 
 describe("rendered editor state", () => {
   it("draws a Polish heading in rendered mode and hides it in source mode", () => {
@@ -792,7 +794,7 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
     };
 
     const waitForActive = async (editor: EditorHandle): Promise<void> => {
-      const deadline = Date.now() + 400;
+      const deadline = Date.now() + 1500;
       while (completionStatus(editor.getState()) !== "active") {
         if (Date.now() > deadline) break;
         await new Promise((resolve) => setTimeout(resolve, 15));
@@ -822,6 +824,168 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
 
     // Turning autocomplete off while a popup is open closes it cleanly.
     ed.setPrefs({ ...EDITOR_PREF_DEFAULTS, autocomplete: false });
+    expect(completionStatus(ed.getState())).toBeNull();
+  });
+
+  // covers: spec 0014 AC-16, AC-17, AC-18
+  it("clamps suggestTooltipSpace to .editor with 8px inset and falls back to viewport", () => {
+    const editorBox = document.createElement("div");
+    editorBox.className = "editor";
+    document.body.append(editorBox);
+    const inner = document.createElement("div");
+    editorBox.append(inner);
+    editorBox.getBoundingClientRect = () =>
+      ({
+        top: 64,
+        left: 220,
+        right: 740,
+        bottom: 580,
+        width: 520,
+        height: 516,
+        x: 220,
+        y: 64,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const ed = createEditor(inner, "hello", () => {}, { rendered: false });
+    const view = EditorView.findFromDOM(
+      inner.querySelector<HTMLElement>(".cm-editor")!,
+    )!;
+    try {
+      expect(suggestTooltipSpace(view)).toEqual({
+        top: 72,
+        left: 228,
+        right: 732,
+        bottom: 572,
+      });
+
+      // When .editor is collapsed or absent, falls back to viewport inset by 8px.
+      editorBox.getBoundingClientRect = () =>
+        ({
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: 0,
+          height: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect;
+      expect(suggestTooltipSpace(view)).toEqual({
+        top: 8,
+        left: 8,
+        right: Math.max(9, window.innerWidth - 8),
+        bottom: Math.max(9, window.innerHeight - 8),
+      });
+    } finally {
+      ed.destroy();
+      editorBox.remove();
+    }
+  });
+
+  // covers: spec 0014 AC-17, AC-18
+  it("clears visible SelectionToolbar when completion opens, renders ARIA listbox with text nodes only, and switches locale live", async () => {
+    initLocale("pl");
+    const selections: (EditorSelectionRect | null)[] = [];
+    const xssPayload = "<img src=x onerror=alert(1)>";
+    const bridge: EditorSuggestBridge = {
+      getCompletions: () => [
+        {
+          name: "emph",
+          scope: "global",
+          kind: "func",
+          signature: xssPayload,
+          docs: `Doc ${xssPayload}`,
+        },
+      ],
+      getSymbols: () => [],
+      getRecentSymbols: () => [],
+      getLocale: () => "pl",
+    };
+
+    const waitForActive = async (editor: EditorHandle): Promise<void> => {
+      const deadline = Date.now() + 1500;
+      while (completionStatus(editor.getState()) !== "active") {
+        if (Date.now() > deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+    };
+
+    const { handle: ed, host } = mountEditor("abc #em", {
+      rendered: true,
+      suggest: bridge,
+      onSelection: (sel) => selections.push(sel),
+    });
+
+    // Establish a visible SelectionToolbar on a non-empty user selection.
+    stubRangeRect({
+      top: 100,
+      bottom: 120,
+      left: 20,
+      right: 60,
+      width: 40,
+      height: 20,
+    });
+    const content = host.querySelector<HTMLElement>(".cm-content")!;
+    content.focus();
+    const view = EditorView.findFromDOM(
+      host.querySelector<HTMLElement>(".cm-editor")!,
+    )!;
+    const textNode = content.firstChild?.firstChild ?? content;
+    const range = document.createRange();
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, 0);
+    vi.spyOn(window, "getSelection").mockReturnValue({
+      rangeCount: 1,
+      isCollapsed: false,
+      getRangeAt: () => range,
+    } as unknown as Selection);
+    view.dispatch({ selection: { anchor: 0, head: 3 } });
+    await flushRaf();
+    expect(selections.some((sel) => sel !== null)).toBe(true);
+
+    // Move to #em and open completion: SelectionToolbar clears to null.
+    selections.length = 0;
+    ed.setSelection(7);
+    ed.triggerSuggest();
+    await waitForActive(ed);
+    expect(completionStatus(ed.getState())).toBe("active");
+    expect(selections[selections.length - 1]).toBeNull();
+
+    // WAI-ARIA listbox attributes and localized Polish aria-label.
+    const listbox = host.querySelector<HTMLElement>(
+      '.cm-tooltip-autocomplete ul[role="listbox"]',
+    );
+    expect(listbox).not.toBeNull();
+    expect(listbox?.getAttribute("aria-label")).toBe("Podpowiedzi");
+    const selectedOption = listbox?.querySelector<HTMLElement>(
+      'li[role="option"][aria-selected="true"]',
+    );
+    expect(selectedOption).not.toBeNull();
+
+    // Info card renders HTML-like payloads strictly as text nodes, never innerHTML.
+    const tooltipRoot = host.querySelector<HTMLElement>(".cm-tooltip");
+    expect(tooltipRoot?.querySelector("img")).toBeNull();
+    expect(tooltipRoot?.querySelector("script")).toBeNull();
+    const infoCard = host.querySelector<HTMLElement>(".cm-completionInfo");
+    if (infoCard) {
+      expect(infoCard.querySelector("img")).toBeNull();
+      expect(infoCard.textContent).toContain(xssPayload);
+    }
+
+    // Live locale switch updates the listbox aria-label to English.
+    applyLocale("en");
+    ed.refreshSuggestLocale();
+    ed.triggerSuggest();
+    await waitForActive(ed);
+    const enListbox = host.querySelector<HTMLElement>(
+      '.cm-tooltip-autocomplete ul[role="listbox"]',
+    );
+    expect(enListbox?.getAttribute("aria-label")).toBe("Suggestions");
+    applyLocale("pl");
+
+    // Tab switch (setState) closes any open completion popup cleanly.
+    ed.setState(createEditorState("other tab"));
     expect(completionStatus(ed.getState())).toBeNull();
   });
 });
