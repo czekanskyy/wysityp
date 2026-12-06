@@ -73,3 +73,32 @@ All 7 findings (1 Blocking, 1 Major, 3 Minor, 2 Nits) and the matching test gaps
 - **Minor 3 (`src/lib/editor.ts`)**: Checked missing `completions` and context-required `symbols` independently in `suggestCompletionSource` so partial startup failures still retry `ensureLoaded()`.
 - **Nits 1–2 (`src/lib/state/session.svelte.ts`)**: Re-checked `canTriggerSuggest()` + `this.palette === "closed"` inside the `requestAnimationFrame` callback for `trigger-suggest`, and closed active completion in `runEditorFormat("color")`.
 - **Regression tests & checks**: Added tests in `src/lib/suggest.test.ts`, `src/lib/editor.test.ts`, `src/lib/state/session.svelte.test.ts`, and `src/lib/layersKeys.test.ts`. Verified all 8 CI checks green after final edits (`bun run check` 0 errors/warnings, `bun run lint`, `bun run format:check`, `bun run test` 54 files / 1110 tests, `bun run build`, `bun run rust:fmt:check`, `bun run rust:clippy`, `bun run rust:test` 283 passed).
+
+## Re-review (2026-12-06)
+
+**Reviewed by**: Gemini 4 Hydrogen (independent review subagent)
+**Scope**: `git diff 316f7e9..99ed4ce` (8 changed files across `src/lib/suggest.ts`, `src/lib/editor.ts`, `src/lib/state/session.svelte.ts`, `src/lib/layers.ts`, and their test files, plus resolution commit `630f10d`) against spec 0014 (`AC-1` to `AC-18`) and all 7 prior findings
+**Verdict**: Approve
+
+### Verification summary
+
+Every finding from the initial review (1 blocking, 1 major, 3 minor, 2 nits) is cleanly resolved without regressions. Counts: 0 blocking, 0 major, 0 minor, 0 nits.
+
+- **Blocking (`remapNoteRefs`, `remapByteOffset`, `buildSuggestResult`, `CompletionResult.update`, `apply`)**: Verified in `src/lib/suggest.ts:1193-1327` and `src/lib/editor.ts:476-517, 566-681`. `diffSingleEdit` clamps prefix high surrogates (`clampHighSurrogate`) and suffix low surrogates (`0xdc00..0xdfff`) before computing UTF-8 byte deltas and checking `/[\r\n<>#=]/`. `remapNoteRefs` preserves upstream targets (`endByte < editStartByte`), shifts downstream targets (`startByte > oldEndByte`) by `deltaByte`, expands enclosing targets (`editStartByte > startByte && oldEndByte <= endByte`) so inclusive self exclusion inside `= Heading @` holds across `@prefix` typing, and returns `null` when an edit touches `editStartByte === startByte` or introduces structural characters. `CompletionResult.update` remaps live refs during the 300 ms debounce window, returns `null` on structural or boundary edits when `bridge.refreshNoteRefs` is present so CodeMirror refreshes from Rust, and returns `{ from, to, options: [], filter: false }` (never `null`) when `!nextTrigger` or when zero candidates remain, avoiding the 50 ms pending state and stale `Ctrl+Space` reopen. `toSuggestCompletion`'s `apply` remaps `item.autoLabel.insertByte` from `builtSource` to `currentSource` via `remapByteOffset` and falls back to inserting `@${item.autoLabel.slug}` without splicing stale bytes if `remapByteOffset` returns `null`. Verified by `src/lib/suggest.test.ts:1235-1320` and `src/lib/editor.test.ts:1231-1338`.
+- **Major (`noteRefsPending` coalescing and fallback)**: Verified in `src/lib/state/session.svelte.ts:330-336, 1518-1589` and `src/lib/editor.ts:694-707`. `refreshNoteRefs` coalesces concurrent calls matching `(tabId, path, source)` on `noteRefsPending`, clears `noteRefsPending` in `finally` when `this.noteRefsPending?.turn === turn`, and returns `this.noteRefs.refs` when an overlapping turn already cached the same `(tabId, path, source)` for the active tab. `suggestCompletionSource` falls back to `bridge.getNoteRefs()` when `refs === null` and `fallback.source === source`. Verified by `src/lib/state/session.svelte.test.ts:3788-3856`.
+- **Minor 1 (`applyKeys` and `saveDraftAs` ref refresh)**: Verified in `src/lib/state/session.svelte.ts:3876-3884, 3977-3984`. Both `saveDraftAs` (`!placed.draft && this.activeId === id`) and `applyKeys` (`notePath !== before`) bump `noteRefsTurn`, clear `noteRefs` and `noteRefsPending`, and invoke `void this.refreshNoteRefs()`. Verified by `src/lib/state/session.svelte.test.ts:4147-4244`.
+- **Minor 2 (`.cm-snippetFieldPosition` in `layers.ts`)**: Verified in `src/lib/layers.ts:82-84`. `fieldTakesEscape` checks `".cm-tooltip, .cm-snippetField, .cm-snippetFieldPosition"`. Verified by `src/lib/layersKeys.test.ts:237-256`.
+- **Minor 3 (`needsCompletions || needsSymbols` in `editor.ts`)**: Verified in `src/lib/editor.ts:708-720`. `suggestCompletionSource` evaluates `needsCompletions` (`trigger.kind !== "prose"`) and `needsSymbols` (`math`, `latex`, or `sym` dotted scope) independently before calling `ensureLoaded()`. Verified by `src/lib/editor.test.ts:1341-1431`.
+- **Nits 1 and 2 (`canTriggerSuggest()` and `editor.closeSuggest()`)**: Verified in `src/lib/state/session.svelte.ts:2321-2325, 2536-2560`. `perform("trigger-suggest")` rechecks `!this.canTriggerSuggest() || this.palette !== "closed"` inside `requestAnimationFrame`, and `runEditorFormat("color")` calls `editor.closeSuggest()`. Verified by `src/lib/state/session.svelte.test.ts:3946-3958`.
+
+### Checks
+
+All checks ran cleanly on the final tree (`630f10d`):
+- `bun run check` (0 errors, 0 warnings)
+- `bun run lint` (0 errors)
+- `bun run format:check` (all matched files use Prettier code style)
+- `bun run test` (54 files, 1110 tests passed)
+- `bun run build` (Vite production build succeeded)
+- `bun run rust:fmt:check` (passed)
+- `bun run rust:clippy` (0 warnings)
+- `bun run rust:test` (283 tests passed)
