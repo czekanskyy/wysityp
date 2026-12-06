@@ -144,3 +144,15 @@ Signal: `configured`. Every fix came with tests, and the escape rule is covered 
 ### Not done
 
 No app code, test, spec, or `docs/scope/scope.md` was changed in this run. The `Review it` box in the scope stays for the main session.
+
+### Re-review resolution
+
+Both Minor regressions and Nits 1–2 from the re-review are fixed on `feat/math-symbol-entry`:
+
+- **Minor 1 (`src/lib/spans.ts:550`, caret right after embedded expression / ended statement line)** → fixed in `1da28da` (`fix(spans): settle embedded expressions and statement lines at caret`). `ModeTracker.caretMode()` settles `"inline"` and `"after-block"` to the enclosing frame's mode (keeping `"start"` and `"line"` in code), `line` statements end at `;` or `\n`, and `content` blocks inside `line` pop cleanly while `}` / `]` transition parent `line` frames through `"after-block"`. Covered by 14 regression assertions in `src/lib/insert.test.ts`.
+- **Minor 2 (`src/lib/spans.ts:561,570`, dirty windows starting in code & URLs before math)** → fixed in `dee79b9` (`fix(spans): seed code mode for dirty windows and skip markup URLs`). Extracted shared `walkModes`, seeded `scanProtected` when `[from, to)` contains `"` or `http://`/`https://` (zero pre-window overhead on normal prose notes), protected open strings/raw/comments crossing `from`, and matched `contextAt`'s markup `http://`/`https://` skip. Covered by windowed code/call/URL regression tests in `src/lib/spans.test.ts`.
+- **Nit 1 (`src/lib/insert.ts:223`, display math followed by punctuation)** → fixed in `b32cbf9` (`fix(math): detect display math delimiters from inner spaces`). `symbolInsertion` detects display math from whitespace immediately inside both `$` delimiters (`/\s/u`) instead of `math.block`.
+- **Nit 2 (`docs/specs/0013-math-symbol-entry/index.md:34,35,70`)** → updated `AC-9`, `AC-10`, `D11`, the insertion examples table, and `insert.ts` doc comments in `b32cbf9`.
+- **Nit 3 (`src/lib/shell/SymbolDialog.svelte:179`)** → kept as written per `AC-6`.
+
+All 8 checks pass after `b32cbf9`: `bun run check` (0 errors, 0 warnings), `bun run lint`, `bun run format:check`, `bun run test` (52 files, 1055 tests), `bun run build`, `bun run rust:fmt:check`, `bun run rust:clippy`, and `bun run rust:test` (265 tests).
