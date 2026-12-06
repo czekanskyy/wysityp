@@ -11,6 +11,7 @@ export type EditorPrefs = {
   wrap: boolean;
   autopair: boolean;
   listContinue: boolean;
+  autocomplete: boolean;
 };
 
 export const EDITOR_PREF_DEFAULTS: EditorPrefs = {
@@ -23,6 +24,7 @@ export const EDITOR_PREF_DEFAULTS: EditorPrefs = {
   wrap: true,
   autopair: true,
   listContinue: true,
+  autocomplete: true,
 };
 
 /** The rendered page was drawn for 17px body type. Other sizes scale from it. */
@@ -41,6 +43,7 @@ export function prefsFromSettings(saved: Settings | null): EditorPrefs {
     wrap: saved.wrap,
     autopair: saved.autopair,
     listContinue: saved.list_continue,
+    autocomplete: saved.autocomplete ?? true,
   };
 }
 
@@ -54,7 +57,8 @@ export function samePrefs(a: EditorPrefs, b: EditorPrefs): boolean {
     a.lineNumbers === b.lineNumbers &&
     a.wrap === b.wrap &&
     a.autopair === b.autopair &&
-    a.listContinue === b.listContinue
+    a.listContinue === b.listContinue &&
+    a.autocomplete === b.autocomplete
   );
 }
 

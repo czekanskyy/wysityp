@@ -237,6 +237,7 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
     doc: string,
     options: {
       rendered?: boolean;
+      prefs?: typeof EDITOR_PREF_DEFAULTS;
       onSelection?: (sel: EditorSelectionRect | null) => void;
       services?: EditorShared["services"];
       suggest?: EditorSuggestBridge;
@@ -253,6 +254,7 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
     };
     handle = createEditor(host, doc, () => {}, {
       rendered: options.rendered ?? true,
+      prefs: options.prefs,
       shared,
     });
     return { handle, host, shared };
@@ -770,5 +772,56 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
     // ONE undo reverts BOTH `<twierdzenie-o-calce>` and `@twierdzenie-o-calce`.
     ed.undo();
     expect(ed.getText()).toBe(initial);
+  });
+
+  // covers: spec 0014 AC-12
+  it("stops automatic popups when autocomplete is false while keeping manual triggerSuggest active", async () => {
+    const bridge: EditorSuggestBridge = {
+      getCompletions: () => [
+        {
+          name: "emph",
+          scope: "global",
+          kind: "func",
+          signature: "(body)",
+          docs: "Emphasizes content.",
+        },
+      ],
+      getSymbols: () => [],
+      getRecentSymbols: () => [],
+      getLocale: () => "pl",
+    };
+
+    const waitForActive = async (editor: EditorHandle): Promise<void> => {
+      const deadline = Date.now() + 400;
+      while (completionStatus(editor.getState()) !== "active") {
+        if (Date.now() > deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+    };
+
+    const { handle: ed } = mountEditor("#", {
+      rendered: false,
+      prefs: { ...EDITOR_PREF_DEFAULTS, autocomplete: false },
+      suggest: bridge,
+    });
+    // Simulate typing with autocomplete off: must NOT auto-open.
+    ed.replaceRange(1, 1, "e", 2, 2);
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    expect(completionStatus(ed.getState())).toBeNull();
+
+    // Refreshing locale must keep autocomplete off.
+    ed.refreshSuggestLocale();
+    ed.replaceRange(2, 2, "m", 3, 3);
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    expect(completionStatus(ed.getState())).toBeNull();
+
+    // Manual trigger still opens suggestions on demand.
+    ed.triggerSuggest();
+    await waitForActive(ed);
+    expect(completionStatus(ed.getState())).toBe("active");
+
+    // Turning autocomplete off while a popup is open closes it cleanly.
+    ed.setPrefs({ ...EDITOR_PREF_DEFAULTS, autocomplete: false });
+    expect(completionStatus(ed.getState())).toBeNull();
   });
 });

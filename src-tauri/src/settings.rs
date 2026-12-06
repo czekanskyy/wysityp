@@ -65,6 +65,7 @@ pub struct Settings {
     pub wrap: bool,
     pub autopair: bool,
     pub list_continue: bool,
+    pub autocomplete: bool,
     pub autosave: bool,
     #[specta(type = u32)]
     pub autosave_delay: f64,
@@ -432,6 +433,7 @@ fn settings_view(file: &SettingsFile) -> Settings {
         wrap: resolved_bool(object, "wrap", true),
         autopair: resolved_bool(object, "autopair", true),
         list_continue: resolved_bool(object, "list_continue", true),
+        autocomplete: resolved_bool(object, "autocomplete", true),
         autosave: resolved_bool(object, "autosave", true),
         autosave_delay: resolved_choice_number(
             object,
@@ -2318,7 +2320,13 @@ mod tests {
         assert_eq!(loaded.line_height, 1.65);
         assert_eq!(loaded.align, "left");
         assert_eq!(loaded.view, "split");
-        assert!(loaded.line_numbers && loaded.wrap && loaded.autopair && loaded.list_continue);
+        assert!(
+            loaded.line_numbers
+                && loaded.wrap
+                && loaded.autopair
+                && loaded.list_continue
+                && loaded.autocomplete
+        );
         assert!(loaded.autosave);
         assert_eq!(loaded.autosave_delay, 1.0);
         assert!(loaded.restore_tabs);
@@ -2363,6 +2371,7 @@ mod tests {
             "wrap": "false",
             "autopair": [],
             "list_continue": {},
+            "autocomplete": "yes",
             "autosave": 0,
             "autosave_delay": 3,
             "restore_tabs": "no",
@@ -2397,7 +2406,13 @@ mod tests {
         assert_eq!(loaded.line_height, 1.65);
         assert_eq!(loaded.align, "left");
         assert_eq!(loaded.view, "split");
-        assert!(loaded.line_numbers && loaded.wrap && loaded.autopair && loaded.list_continue);
+        assert!(
+            loaded.line_numbers
+                && loaded.wrap
+                && loaded.autopair
+                && loaded.list_continue
+                && loaded.autocomplete
+        );
         assert!(loaded.autosave);
         assert_eq!(loaded.autosave_delay, 1.0);
         assert!(loaded.restore_tabs);
@@ -2438,6 +2453,7 @@ mod tests {
             "wrap": false,
             "autopair": false,
             "list_continue": false,
+            "autocomplete": false,
             "autosave": false,
             "autosave_delay": 0.5,
             "restore_tabs": false,
@@ -2469,7 +2485,13 @@ mod tests {
         assert_eq!(loaded.line_height, 1.3);
         assert_eq!(loaded.align, "justify");
         assert_eq!(loaded.view, "page");
-        assert!(!loaded.line_numbers && !loaded.wrap && !loaded.autopair && !loaded.list_continue);
+        assert!(
+            !loaded.line_numbers
+                && !loaded.wrap
+                && !loaded.autopair
+                && !loaded.list_continue
+                && !loaded.autocomplete
+        );
         assert!(!loaded.autosave);
         assert_eq!(loaded.autosave_delay, 0.5);
         assert!(!loaded.restore_tabs);
@@ -2651,6 +2673,7 @@ mod tests {
             (SettingChange::Wrap(false), "wrap"),
             (SettingChange::Autopair(false), "autopair"),
             (SettingChange::ListContinue(false), "list_continue"),
+            (SettingChange::Autocomplete(false), "autocomplete"),
             (SettingChange::Autosave(false), "autosave"),
             (SettingChange::AutosaveDelay(5.0), "autosave_delay"),
             (SettingChange::RestoreTabs(false), "restore_tabs"),
@@ -2684,7 +2707,13 @@ mod tests {
         assert_eq!(saved.line_height, 1.8);
         assert_eq!(saved.align, "justify");
         assert_eq!(saved.view, "page");
-        assert!(!saved.line_numbers && !saved.wrap && !saved.autopair && !saved.list_continue);
+        assert!(
+            !saved.line_numbers
+                && !saved.wrap
+                && !saved.autopair
+                && !saved.list_continue
+                && !saved.autocomplete
+        );
         assert!(!saved.autosave);
         assert_eq!(saved.autosave_delay, 5.0);
         assert!(!saved.restore_tabs);
@@ -3163,6 +3192,47 @@ mod tests {
         ] {
             let code = source.split("#[cfg(test)]").next().unwrap();
             assert!(!code.contains(&needle));
+        }
+    }
+
+    // covers: spec 0014 AC-12, autocomplete defaults to true, tolerates bad JSON types untouched, and persists with unknown keys kept
+    #[test]
+    fn autocomplete_reads_defaults_ignores_bad_types_and_persists_false() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for bad in [serde_json::json!("yes"), serde_json::json!(5)] {
+            let body = serde_json::json!({
+                "locale": "pl",
+                "autocomplete": bad,
+                "future_flag": "keep-me",
+            });
+            let text = format!("{body}\n");
+            std::fs::write(&path, &text).unwrap();
+            let loaded = load_settings(&path).unwrap();
+            assert!(loaded.autocomplete, "bad value {bad} should default true");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        }
+        let saved = set_setting(&path, &SettingChange::Autocomplete(false)).unwrap();
+        assert!(!saved.autocomplete);
+        let reloaded = load_settings(&path).unwrap();
+        assert!(!reloaded.autocomplete);
+        let raw = read_settings(&path);
+        assert_eq!(raw["autocomplete"], serde_json::json!(false));
+        assert_eq!(raw["future_flag"], serde_json::json!("keep-me"));
+    }
+
+    // covers: spec 0014 AC-13, Space shortcuts pass set_keys while Alt+Space and bare Space are refused
+    #[test]
+    fn space_shortcut_accepts_ctrl_space_and_refuses_alt_space() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let saved = set_keys(&path, &key_map(&[("trigger-suggest", "Ctrl+Space")])).unwrap();
+        assert_eq!(saved.keys["trigger-suggest"], "Ctrl+Space");
+        let before = std::fs::read(&path).unwrap();
+        for rejected in ["Alt+Space", "Space"] {
+            let err = set_keys(&path, &key_map(&[("trigger-suggest", rejected)])).unwrap_err();
+            assert!(matches!(err, AppError::BadShortcut { .. }), "{rejected}");
+            assert_eq!(std::fs::read(&path).unwrap(), before);
         }
     }
 }

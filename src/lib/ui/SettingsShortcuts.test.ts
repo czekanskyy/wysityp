@@ -261,11 +261,38 @@ describe("recording a shortcut", () => {
       { code: "KeyA", key: "a", ctrlKey: true },
       { code: "F4", key: "F4", altKey: true },
       { code: "Tab", key: "Tab", altKey: true },
+      { code: "Space", key: " ", altKey: true },
     ]) {
       press(init.code, init);
     }
     expect(props.onKeys).not.toHaveBeenCalled();
     expect(document.querySelector(".kbd.rec")).not.toBeNull();
+  });
+
+  // covers: spec 0014 AC-13
+  it("records Ctrl+Space, refuses bare Space as missing a modifier, and refuses Alt+Space as reserved", async () => {
+    const props = await show();
+    recorder("save").click();
+    await settle();
+    press("Space", { key: " " });
+    await settle();
+    expect(document.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      copy.keysNeedsModifier,
+    );
+    expect(props.onKeys).not.toHaveBeenCalled();
+
+    press("Space", { key: " ", altKey: true });
+    await settle();
+    expect(document.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      copy.keysReserved,
+    );
+    expect(props.onKeys).not.toHaveBeenCalled();
+
+    press("Space", { key: " ", ctrlKey: true });
+    expect(props.onKeys).toHaveBeenCalledWith({
+      save: "Ctrl+Space",
+      "trigger-suggest": "",
+    });
   });
 
   // covers: AC-24
@@ -276,7 +303,7 @@ describe("recording a shortcut", () => {
     press("ControlLeft", { key: "Control", ctrlKey: true });
     press("AltLeft", { key: "Alt", altKey: true });
     press("ArrowLeft", { key: "ArrowLeft", ctrlKey: true });
-    press("Space", { key: " ", ctrlKey: true });
+    press("Enter", { key: "Enter", ctrlKey: true });
     expect(props.onKeys).not.toHaveBeenCalled();
     expect(document.querySelector(".kbd.rec")).not.toBeNull();
     // A real combination still goes through afterwards.

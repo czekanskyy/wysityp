@@ -329,7 +329,7 @@ export type SessionRestore = {
  *  sends. `locale`, `theme`, `page_color`, the fonts, `keys`, and
  *  `drafts_dir` have their own writers.
  */
-export type SettingChange = { key: "page_follow"; value: boolean } | { key: "accent"; value: string } | { key: "ui_size"; value: string } | { key: "source_size"; value: number } | { key: "ligatures"; value: boolean } | { key: "render_size"; value: number } | { key: "line_height"; value: number } | { key: "align"; value: string } | { key: "view"; value: string } | { key: "line_numbers"; value: boolean } | { key: "wrap"; value: boolean } | { key: "autopair"; value: boolean } | { key: "list_continue"; value: boolean } | { key: "autosave"; value: boolean } | { key: "autosave_delay"; value: number } | { key: "restore_tabs"; value: boolean } | { key: "pdf_paper"; value: string } | { key: "pdf_margin"; value: number } | { key: "pdf_numbers"; value: boolean } | { key: "pdf_open"; value: boolean } | { key: "packages_online"; value: boolean } | { key: "preview_tabs"; value: boolean } | { key: "confirm_delete"; value: boolean } | { key: "spellcheck"; value: boolean } | { key: "toolbar"; value: string } | { key: "status_bar"; value: boolean } | { key: "ui_style"; value: string } | { key: "top_autohide"; value: boolean } | { key: "sb_autohide"; value: boolean } | { key: "status_autohide"; value: boolean } | { key: "vtb_autohide"; value: boolean };
+export type SettingChange = { key: "page_follow"; value: boolean } | { key: "accent"; value: string } | { key: "ui_size"; value: string } | { key: "source_size"; value: number } | { key: "ligatures"; value: boolean } | { key: "render_size"; value: number } | { key: "line_height"; value: number } | { key: "align"; value: string } | { key: "view"; value: string } | { key: "line_numbers"; value: boolean } | { key: "wrap"; value: boolean } | { key: "autopair"; value: boolean } | { key: "list_continue"; value: boolean } | { key: "autocomplete"; value: boolean } | { key: "autosave"; value: boolean } | { key: "autosave_delay"; value: number } | { key: "restore_tabs"; value: boolean } | { key: "pdf_paper"; value: string } | { key: "pdf_margin"; value: number } | { key: "pdf_numbers"; value: boolean } | { key: "pdf_open"; value: boolean } | { key: "packages_online"; value: boolean } | { key: "preview_tabs"; value: boolean } | { key: "confirm_delete"; value: boolean } | { key: "spellcheck"; value: boolean } | { key: "toolbar"; value: string } | { key: "status_bar"; value: boolean } | { key: "ui_style"; value: string } | { key: "top_autohide"; value: boolean } | { key: "sb_autohide"; value: boolean } | { key: "status_autohide"; value: boolean } | { key: "vtb_autohide"; value: boolean };
 
 /**
  *  What the page is allowed to see. Recent notes stay on their own
@@ -363,6 +363,7 @@ export type Settings = {
 	wrap: boolean,
 	autopair: boolean,
 	list_continue: boolean,
+	autocomplete: boolean,
 	autosave: boolean,
 	autosave_delay: number,
 	restore_tabs: boolean,

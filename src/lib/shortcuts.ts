@@ -38,12 +38,13 @@ export function keyOfCode(code: string): string | null {
   if (/^Digit[0-9]$/.test(code)) return code.slice(5);
   if (/^F([1-9]|1[0-2])$/.test(code)) return code;
   if (code === "Tab") return "Tab";
+  if (code === "Space") return "Space";
   return PUNCTUATION_CODES[code] ?? null;
 }
 
 function isShortcutKey(key: string): boolean {
   if (key.length === 1) return /^[A-Z0-9]$/.test(key) || PUNCTUATION.has(key);
-  if (key === "Tab") return true;
+  if (key === "Tab" || key === "Space") return true;
   return /^F([1-9]|1[0-2])$/.test(key);
 }
 
@@ -95,8 +96,9 @@ export function checkCombo(combo: string): ComboCheck {
 }
 
 /**
- * Clipboard and select all, `Alt+F4`, `Alt+Tab`, and `Ctrl+Alt` (with or
- * without `Shift`) on the letters AltGr types in Polish.
+ * Clipboard and select all, `Alt+F4`, `Alt+Tab`, `Alt+Space` (Windows
+ * window menu), and `Ctrl+Alt` (with or without `Shift`) on the letters
+ * AltGr types in Polish.
  */
 function isReserved(
   ctrl: boolean,
@@ -105,7 +107,13 @@ function isReserved(
   key: string,
 ): boolean {
   if (ctrl && !alt && !shift && ["C", "V", "X", "A"].includes(key)) return true;
-  if (alt && !ctrl && !shift && (key === "F4" || key === "Tab")) return true;
+  if (
+    alt &&
+    !ctrl &&
+    !shift &&
+    (key === "F4" || key === "Tab" || key === "Space")
+  )
+    return true;
   return (
     ctrl && alt && ["A", "C", "E", "L", "N", "O", "S", "X", "Z"].includes(key)
   );

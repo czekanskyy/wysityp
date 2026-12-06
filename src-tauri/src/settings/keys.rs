@@ -155,6 +155,7 @@ pub enum SettingChange {
     Wrap(bool),
     Autopair(bool),
     ListContinue(bool),
+    Autocomplete(bool),
     Autosave(bool),
     AutosaveDelay(#[specta(type = u32)] f64),
     RestoreTabs(bool),
@@ -208,6 +209,7 @@ impl SettingChange {
             Self::Wrap(v) => flag("wrap", *v),
             Self::Autopair(v) => flag("autopair", *v),
             Self::ListContinue(v) => flag("list_continue", *v),
+            Self::Autocomplete(v) => flag("autocomplete", *v),
             Self::Autosave(v) => flag("autosave", *v),
             Self::AutosaveDelay(v) if AUTOSAVE_DELAYS.contains(v) => {
                 Ok(("autosave_delay", number_value(*v)))
@@ -251,7 +253,7 @@ fn is_shortcut_key(key: &str) -> bool {
             || only.is_ascii_digit()
             || SHORTCUT_PUNCTUATION.contains(only);
     }
-    if key == "Tab" {
+    if key == "Tab" || key == "Space" {
         return true;
     }
     key.strip_prefix('F')
@@ -260,13 +262,14 @@ fn is_shortcut_key(key: &str) -> bool {
 }
 
 /// True for a canonical combination that the system or the keyboard
-/// owns: clipboard and select all, `Alt+F4`, `Alt+Tab`, and `Ctrl+Alt`
-/// (with or without `Shift`) on the letters AltGr types in Polish.
+/// owns: clipboard and select all, `Alt+F4`, `Alt+Tab`, `Alt+Space`
+/// (Windows window menu), and `Ctrl+Alt` (with or without `Shift`) on
+/// the letters AltGr types in Polish.
 fn is_reserved_shortcut(ctrl: bool, alt: bool, shift: bool, key: &str) -> bool {
     if ctrl && !alt && !shift && matches!(key, "C" | "V" | "X" | "A") {
         return true;
     }
-    if alt && !ctrl && !shift && matches!(key, "F4" | "Tab") {
+    if alt && !ctrl && !shift && matches!(key, "F4" | "Tab" | "Space") {
         return true;
     }
     ctrl && alt && matches!(key, "A" | "C" | "E" | "L" | "N" | "O" | "S" | "X" | "Z")
@@ -355,6 +358,9 @@ mod tests {
             "Ctrl+\\",
             "Ctrl+F12",
             "Ctrl+Tab",
+            "Ctrl+Space",
+            "Ctrl+Shift+Space",
+            "Ctrl+Alt+Space",
             "Ctrl+Alt+Shift+K",
             "Alt+Shift+`",
         ] {
@@ -363,7 +369,9 @@ mod tests {
         for bad in [
             "",
             "S",
+            "Space",
             "Shift+S",
+            "Shift+Space",
             "ctrl+s",
             "Ctrl+s",
             "Shift+Ctrl+S",
@@ -375,7 +383,6 @@ mod tests {
             "Ctrl+F0",
             "Ctrl+F01",
             "Ctrl+Enter",
-            "Ctrl+Space",
             "Ctrl++",
             "Meta+S",
             "Ctrl+Ś",
@@ -393,6 +400,7 @@ mod tests {
             "Ctrl+A",
             "Alt+F4",
             "Alt+Tab",
+            "Alt+Space",
             "Ctrl+Alt+S",
             "Ctrl+Alt+Shift+S",
             "Ctrl+Alt+A",
@@ -406,7 +414,15 @@ mod tests {
         ] {
             assert!(!is_valid_combination(reserved), "{reserved}");
         }
-        for fine in ["Ctrl+Shift+C", "Ctrl+Alt+B", "Ctrl+Alt+K", "Ctrl+Alt+1"] {
+        for fine in [
+            "Ctrl+Shift+C",
+            "Ctrl+Alt+B",
+            "Ctrl+Alt+K",
+            "Ctrl+Alt+1",
+            "Ctrl+Space",
+            "Ctrl+Alt+Space",
+            "Alt+Shift+Space",
+        ] {
             assert!(is_valid_combination(fine), "{fine}");
         }
     }

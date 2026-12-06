@@ -31,6 +31,7 @@ describe("prefsFromSettings", () => {
         wrap: false,
         autopair: false,
         list_continue: false,
+        autocomplete: false,
       }),
     );
     expect(prefs).toEqual({
@@ -43,7 +44,12 @@ describe("prefsFromSettings", () => {
       wrap: false,
       autopair: false,
       listContinue: false,
+      autocomplete: false,
     });
+  });
+
+  it("defaults autocomplete to true when missing on saved settings", () => {
+    expect(prefsFromSettings(saved({})).autocomplete).toBe(true);
   });
 
   it("reads an unknown alignment as left", () => {
@@ -60,6 +66,12 @@ describe("samePrefs", () => {
       samePrefs(EDITOR_PREF_DEFAULTS, {
         ...EDITOR_PREF_DEFAULTS,
         lineHeight: 1.7,
+      }),
+    ).toBe(false);
+    expect(
+      samePrefs(EDITOR_PREF_DEFAULTS, {
+        ...EDITOR_PREF_DEFAULTS,
+        autocomplete: false,
       }),
     ).toBe(false);
   });

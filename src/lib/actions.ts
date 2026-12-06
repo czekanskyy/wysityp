@@ -27,6 +27,7 @@ export type LabelKey =
   | "export_pdf"
   | "undo"
   | "redo"
+  | "trigger_suggest"
   | "next_tab"
   | "previous_tab"
   | "toggle_sidebar"
@@ -201,6 +202,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     group: "edit",
     icon: "redo",
     key: "Ctrl+Y",
+    editor: true,
+  },
+  {
+    id: "trigger-suggest",
+    labelKey: "trigger_suggest",
+    group: "edit",
+    icon: "code",
+    key: "Ctrl+Space",
     editor: true,
   },
   {
@@ -477,7 +486,7 @@ export function windowActionId(
 }
 
 /** What the editor keymap runs for one action. */
-export type EditorCommand = FormatAction | "undo" | "redo";
+export type EditorCommand = FormatAction | "undo" | "redo" | "trigger-suggest";
 
 /** Each editor owned combination and what it runs. */
 export function editorKeyTable(
@@ -488,18 +497,26 @@ export function editorKeyTable(
     const combo = bindings[spec.id];
     if (!spec.editor || !combo) continue;
     if (spec.format) table.set(combo, spec.format);
-    else if (spec.id === "undo" || spec.id === "redo")
+    else if (
+      spec.id === "undo" ||
+      spec.id === "redo" ||
+      spec.id === "trigger-suggest"
+    )
       table.set(combo, spec.id);
   }
   return table;
 }
 
 /**
- * Combinations CodeMirror's own history keymap answers. When undo or redo
- * no longer owns one of them, the editor swallows it, so a removed
- * shortcut really stops working.
+ * Combinations CodeMirror's own history and autocomplete keymaps answer.
+ * When undo, redo, or trigger-suggest no longer owns one of them, the
+ * editor swallows it, so a removed or rebound shortcut really stops working.
  */
-export const HISTORY_DEFAULTS: readonly string[] = ["Ctrl+Z", "Ctrl+Y"];
+export const HISTORY_DEFAULTS: readonly string[] = [
+  "Ctrl+Z",
+  "Ctrl+Y",
+  "Ctrl+Space",
+];
 
 export function formatOf(id: string): FormatAction | null {
   return ACTION_SPECS.find((spec) => spec.id === id)?.format ?? null;

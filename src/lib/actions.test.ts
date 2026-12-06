@@ -371,3 +371,53 @@ describe("the insert-symbol action", () => {
     expect(row?.shortcut).toEqual(["Ctrl", "Alt", "M"]);
   });
 });
+
+// covers: spec 0014 AC-13, AC-14
+describe("the trigger-suggest action", () => {
+  const ctrlSpace = key({ ctrlKey: true, code: "Space", key: " " });
+
+  it("is an editor action on Ctrl+Space in the edit group", () => {
+    const spec = ACTION_SPECS.find((entry) => entry.id === "trigger-suggest");
+    expect(spec).toMatchObject({
+      labelKey: "trigger_suggest",
+      group: "edit",
+      icon: "code",
+      key: "Ctrl+Space",
+      editor: true,
+    });
+    expect(DEFAULT_BINDINGS["trigger-suggest"]).toBe("Ctrl+Space");
+    expect(windowActionId(ctrlSpace)).toBeNull();
+    expect(editorKeyTable().get("Ctrl+Space")).toBe("trigger-suggest");
+  });
+
+  it("shows in the palette and on the shortcut sheet and follows rebinding", () => {
+    const labels = new Proxy({} as Record<LabelKey, string>, {
+      get: (_, name) => String(name),
+    });
+    const groups = new Proxy({} as Record<ActionGroup, string>, {
+      get: (_, name) => String(name),
+    });
+    const item = paletteCommands(labels, groups).find(
+      (entry) => entry.id === "trigger-suggest",
+    );
+    expect(item).toMatchObject({
+      label: "trigger_suggest",
+      icon: "code",
+      group: "edit",
+      shortcut: ["Ctrl", "Space"],
+    });
+    expect(
+      shortcutRows().find((entry) => entry.id === "trigger-suggest")?.shortcut,
+    ).toEqual(["Ctrl", "Space"]);
+
+    const moved = bindingsFor({ "trigger-suggest": "Ctrl+Alt+Space" });
+    expect(editorKeyTable(moved).has("Ctrl+Space")).toBe(false);
+    expect(editorKeyTable(moved).get("Ctrl+Alt+Space")).toBe("trigger-suggest");
+
+    const cleared = bindingsFor({ "trigger-suggest": "" });
+    expect(editorKeyTable(cleared).has("Ctrl+Space")).toBe(false);
+    expect(
+      shortcutRows(cleared).some((entry) => entry.id === "trigger-suggest"),
+    ).toBe(false);
+  });
+});

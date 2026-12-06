@@ -94,6 +94,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     wrap: true,
     autopair: true,
     list_continue: true,
+    autocomplete: true,
     autosave: true,
     autosave_delay: 1,
     restore_tabs: true,
@@ -3781,5 +3782,105 @@ describe("reference cache lifecycle and turn counters", () => {
     await firstPromise;
     expect(session.cachedNoteRefs?.refs.targets[0]?.label).toBe("new-h");
     expect(session.cachedNoteRefs?.refs.linked_files).toEqual([]);
+  });
+});
+
+// covers: spec 0014 AC-12, AC-14, AC-15
+describe("trigger-suggest action and autocomplete setting", () => {
+  it("guards perform('trigger-suggest') on start/welcome/modals and closes palette before triggering", async () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const origRaf = window.requestAnimationFrame;
+    window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    try {
+      const session = await start();
+      // Welcome page (no editor): does nothing.
+      expect(session.perform("trigger-suggest")).toBe(false);
+      expect(rafCallbacks).toHaveLength(0);
+
+      const focus = vi.fn();
+      const triggerSuggest = vi.fn();
+      const closeSuggest = vi.fn();
+      const setPrefs = vi.fn();
+      const setKeys = vi.fn();
+      const setFonts = vi.fn();
+      session.editor = {
+        focus,
+        triggerSuggest,
+        closeSuggest,
+        setPrefs,
+        setKeys,
+        setFonts,
+      } as unknown as typeof session.editor;
+      session.tabs = [
+        {
+          id: 1,
+          kind: "draft",
+          key: "C:\\Data\\drafts\\a.typ",
+          title: "a.typ",
+          text: "= A",
+          eol: "\n",
+          origin: "",
+          dirty: false,
+          savePhase: "saved",
+          conflict: false,
+          reloadArmed: false,
+          saveFailed: false,
+          preview: false,
+          revision: 0,
+          epoch: 1,
+          place: { anchor: 0, head: 0, scrollTop: 0, scrollLeft: 0 },
+        },
+      ];
+      session.activeId = 1;
+
+      // Start page visible: blocked.
+      session.startShown = true;
+      expect(session.perform("trigger-suggest")).toBe(false);
+      session.startShown = false;
+
+      // Any modal open: blocked.
+      session.settingsOpen = true;
+      expect(session.perform("trigger-suggest")).toBe(false);
+      session.settingsOpen = false;
+
+      session.symbolsOpen = true;
+      expect(session.perform("trigger-suggest")).toBe(false);
+      session.symbolsOpen = false;
+
+      session.shortcutsOpen = true;
+      expect(session.perform("trigger-suggest")).toBe(false);
+      session.shortcutsOpen = false;
+
+      session.newNoteOpen = true;
+      expect(session.perform("trigger-suggest")).toBe(false);
+      session.newNoteOpen = false;
+
+      session.pendingDelete = "a.typ";
+      expect(session.perform("trigger-suggest")).toBe(false);
+      session.pendingDelete = "";
+
+      // From Command Palette: closes palette, returns true, and focuses + triggers on rAF.
+      session.palette = "commands";
+      expect(session.perform("trigger-suggest")).toBe(true);
+      expect(session.palette).toBe("closed");
+      expect(triggerSuggest).not.toHaveBeenCalled();
+      expect(rafCallbacks).toHaveLength(1);
+      rafCallbacks[0]!(0);
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(triggerSuggest).toHaveBeenCalledTimes(1);
+
+      // Toggling autocomplete pushes live prefs to the editor.
+      api.setSetting.mockResolvedValue(settings({ autocomplete: false }));
+      await session.setSetting({ key: "autocomplete", value: false });
+      expect(session.settingsView.prefs.autocomplete).toBe(false);
+      expect(setPrefs).toHaveBeenLastCalledWith(
+        expect.objectContaining({ autocomplete: false }),
+      );
+    } finally {
+      window.requestAnimationFrame = origRaf;
+    }
   });
 });

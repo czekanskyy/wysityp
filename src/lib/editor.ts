@@ -716,11 +716,13 @@ function keysExtension(bindings: Bindings, live?: LiveEditor): Extension {
           event.preventDefault();
           if (command === "undo") return undoCommand(view) || true;
           if (command === "redo") return redoCommand(view) || true;
+          if (command === "trigger-suggest")
+            return startCompletion(view) || true;
           if (command) {
             if (live?.onFormat?.(command)) return true;
             return runFormat(command)(view);
           }
-          // A history chord that undo or redo gave up does nothing now.
+          // A history or completion default chord that gave up its owner does nothing now.
           return true;
         },
       },
@@ -1541,7 +1543,7 @@ function editorExtensions(
     }),
     basicSetup,
     prefsCompartment.of(prefsExtensions(prefs)),
-    suggestCompartment.of(suggestExtensions(live, true)),
+    suggestCompartment.of(suggestExtensions(live, prefs.autocomplete)),
     pageField,
     EditorView.decorations.compute(
       [pageField],
@@ -2161,8 +2163,14 @@ export function createEditor(
       view.dispatch({ effects: setFontsEffect.of(fonts) });
     },
     setPrefs: (prefs) => {
+      if (!prefs.autocomplete) closeCompletion(view);
       view.dispatch({
-        effects: prefsCompartment.reconfigure(prefsExtensions(prefs)),
+        effects: [
+          prefsCompartment.reconfigure(prefsExtensions(prefs)),
+          suggestCompartment.reconfigure(
+            suggestExtensions(live, prefs.autocomplete),
+          ),
+        ],
       });
     },
     setKeys: (bindings) => {
@@ -2326,8 +2334,11 @@ export function createEditor(
       closeCompletion(view);
     },
     refreshSuggestLocale: () => {
+      const autocomplete = view.state.facet(prefsFacet).autocomplete;
       view.dispatch({
-        effects: suggestCompartment.reconfigure(suggestExtensions(live, true)),
+        effects: suggestCompartment.reconfigure(
+          suggestExtensions(live, autocomplete),
+        ),
       });
     },
     undo: () => {

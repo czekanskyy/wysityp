@@ -898,6 +898,7 @@ describe("Edytor źródła", () => {
       [copy.wrap, "wrap", false],
       [copy.autopair, "autopair", false],
       [copy.listContinue, "list_continue", false],
+      [copy.autocomplete, "autocomplete", false],
     ];
     for (const [label, settingKey, value] of cases) {
       byName('[role="switch"]', label).click();
@@ -906,6 +907,8 @@ describe("Edytor źródła", () => {
         value,
       });
     }
+    const hint = document.getElementById("st-autocomplete-hint");
+    expect(hint?.querySelector("code")?.textContent).toBe("@");
   });
 
   // covers: AC-18

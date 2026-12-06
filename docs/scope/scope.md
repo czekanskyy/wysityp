@@ -256,12 +256,12 @@ Full math support that feels quick in a lecture: insert math inline or as its ow
 As a student types, offer Typst functions, math symbols, ready made pieces of content, and pointers to headings, labels and figures in their own notes, ranked so the likely thing comes first and the list never gets in the way of fast typing.
 **Done when:** a student can complete a command or symbol without leaving the keyboard, insert a reference to an earlier figure from the same folder of notes, and dismiss suggestions instantly when they just want to write.
 **Spec:** [0014. Smart suggestions for Typst and math](../specs/0014-smart-suggestions/index.md)
-**Code:** `src-tauri/src/completions.rs`, `src-tauri/src/refs.rs`, `src/lib/suggestSnippets.json`, `src/lib/suggestSnippets.ts`, `src/lib/suggest.ts`, `src/lib/insert.ts`, `src/lib/editor.ts`, `src/lib/state/session.svelte.ts`, `src/lib/api.ts`, `src/styles/editor.css`, `messages/pl.json`, `messages/en.json`
+**Code:** `src-tauri/src/completions.rs`, `src-tauri/src/refs.rs`, `src-tauri/src/settings.rs`, `src-tauri/src/settings/keys.rs`, `src/lib/suggestSnippets.json`, `src/lib/suggestSnippets.ts`, `src/lib/suggest.ts`, `src/lib/insert.ts`, `src/lib/shortcuts.ts`, `src/lib/actions.ts`, `src/lib/actionLabels.ts`, `src/lib/editorPrefs.ts`, `src/lib/settingsLabels.ts`, `src/lib/ui/SettingsModal.svelte`, `src/lib/editor.ts`, `src/lib/state/session.svelte.ts`, `src/lib/api.ts`, `src/styles/editor.css`, `messages/pl.json`, `messages/en.json`
 - [x] Design it (spec): `/architect smart suggestions for Typst and math`
 - [ ] Build it: `/develop smart suggestions for Typst and math`
   - [x] Engine completions, curated snippets, and `#` / math popup (milestone 1: AC-1 to AC-7, part of AC-16 and AC-17)
   - [x] `@` reference indexer and atomic local auto labelling (milestone 2: AC-8 to AC-11)
-  - [ ] Settings switch, `"Space"` shortcut support, and `trigger-suggest` action (milestone 3: AC-12 to AC-15)
+  - [x] Settings switch, `"Space"` shortcut support, and `trigger-suggest` action (milestone 3: AC-12 to AC-15)
   - [ ] Cross view polish, overlay safety, and native verification (milestone 4: AC-16 to AC-18)
 - [ ] Verify it: `/check verify smart suggestions for Typst and math`
 - [ ] Test it: `/test smart suggestions for Typst and math`

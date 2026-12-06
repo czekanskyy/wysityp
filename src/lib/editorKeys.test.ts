@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { completionStatus } from "@codemirror/autocomplete";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -7,7 +8,11 @@ import {
   bindingsFor,
   windowActionId,
 } from "./actions";
-import { createEditor, type EditorHandle } from "./editor";
+import {
+  createEditor,
+  type EditorHandle,
+  type EditorSuggestBridge,
+} from "./editor";
 import { checkCombo, comboFromEvent } from "./shortcuts";
 import { formatShortcut, type FormatAction } from "./toolbarActions";
 
@@ -60,7 +65,7 @@ function chordEvent(chord: string, type = "keydown"): KeyboardEvent {
   const parts = chord.split(/\+(?=.)/);
   const key = parts[parts.length - 1] ?? "";
   return new KeyboardEvent(type, {
-    key: key.length === 1 ? key.toLowerCase() : key,
+    key: key === "Space" ? " " : key.length === 1 ? key.toLowerCase() : key,
     code: codeOf(key),
     ctrlKey: parts.includes("Ctrl"),
     altKey: parts.includes("Alt"),
@@ -80,6 +85,7 @@ function mount(
   options: {
     keys?: Record<string, string>;
     onFormat?: (action: FormatAction) => boolean;
+    suggest?: EditorSuggestBridge;
   } = {},
 ) {
   parent = document.createElement("div");
@@ -91,6 +97,7 @@ function mount(
       notePath: "",
       pageColor: "white",
       onFormat: options.onFormat,
+      suggest: options.suggest,
     },
   });
   window.addEventListener("keydown", onWindowKey);
@@ -274,6 +281,59 @@ describe("rebinding the new chords", () => {
     editor.setKeys(bindingsFor({ undo: "Ctrl+Alt+J" }));
     press("Ctrl+Alt+J");
     expect(editor.getText()).toBe("a");
+  });
+
+  // covers: spec 0014 AC-14
+  it("opens suggestions on Ctrl+Space and swallows Ctrl+Space when trigger-suggest is cleared or rebound", async () => {
+    const suggest: EditorSuggestBridge = {
+      getCompletions: () => [
+        {
+          name: "emph",
+          scope: "global",
+          kind: "func",
+          signature: "(body)",
+          docs: "Emphasizes content.",
+        },
+      ],
+      getSymbols: () => [],
+      getRecentSymbols: () => [],
+      getLocale: () => "pl",
+    };
+    const waitStatus = async (editor: EditorHandle, want: "active" | null) => {
+      const deadline = Date.now() + 250;
+      while (completionStatus(editor.getState()) !== want) {
+        if (Date.now() > deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+    };
+
+    const { handle: editor } = mount("#em", { suggest });
+    editor.setSelection(3);
+    const defaultPress = press("Ctrl+Space");
+    expect(defaultPress.defaultPrevented).toBe(true);
+    await waitStatus(editor, "active");
+    expect(completionStatus(editor.getState())).toBe("active");
+    editor.closeSuggest();
+    expect(completionStatus(editor.getState())).toBeNull();
+
+    // Clearing trigger-suggest swallows Ctrl+Space so basicSetup cannot open it.
+    editor.setKeys(bindingsFor({ "trigger-suggest": "" }));
+    const clearedPress = press("Ctrl+Space");
+    expect(clearedPress.defaultPrevented).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(completionStatus(editor.getState())).toBeNull();
+
+    // Rebinding trigger-suggest swallows Ctrl+Space and opens on the new chord.
+    editor.setKeys(bindingsFor({ "trigger-suggest": "Ctrl+Alt+Space" }));
+    const oldPress = press("Ctrl+Space");
+    expect(oldPress.defaultPrevented).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(completionStatus(editor.getState())).toBeNull();
+
+    const reboundPress = press("Ctrl+Alt+Space");
+    expect(reboundPress.defaultPrevented).toBe(true);
+    await waitStatus(editor, "active");
+    expect(completionStatus(editor.getState())).toBe("active");
   });
 });
 

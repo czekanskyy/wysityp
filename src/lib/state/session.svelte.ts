@@ -2482,6 +2482,24 @@ export class Session {
         this.editor?.redo();
         this.editor?.focus();
         return false;
+      case "trigger-suggest":
+        if (
+          this.startVisible ||
+          !this.editor ||
+          this.settingsOpen ||
+          this.symbolsOpen ||
+          this.shortcutsOpen ||
+          this.newNoteOpen ||
+          this.pendingDelete !== ""
+        ) {
+          return false;
+        }
+        this.palette = "closed";
+        requestAnimationFrame(() => {
+          this.editor?.focus();
+          this.editor?.triggerSuggest();
+        });
+        return true;
       default:
         return false;
     }

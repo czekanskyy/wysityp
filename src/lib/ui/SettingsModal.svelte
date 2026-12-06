@@ -817,6 +817,22 @@
                 "st-list-hint",
               )}
             </div>
+            <div class="r">
+              <div class="t">
+                <b>{copy.autocomplete}</b>
+                <small id="st-autocomplete-hint">
+                  {#each hintParts(copy.autocompleteHint) as part, index (index)}{#if part.code}<code
+                        >{part.text}</code
+                      >{:else}{part.text}{/if}{/each}
+                </small>
+              </div>
+              {@render switchButton(
+                view.prefs.autocomplete,
+                copy.autocomplete,
+                (next) => onSetting({ key: "autocomplete", value: next }),
+                "st-autocomplete-hint",
+              )}
+            </div>
           </div>
         </section>
         <section class="st-sec" aria-labelledby="st-saving">

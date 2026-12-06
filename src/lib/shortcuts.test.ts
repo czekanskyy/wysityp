@@ -59,10 +59,13 @@ describe("combo from a key press", () => {
     expect(comboFromEvent(press({ altKey: true, code: "F4", key: "F4" }))).toBe(
       "Alt+F4",
     );
+    expect(
+      comboFromEvent(press({ ctrlKey: true, code: "Space", key: " " })),
+    ).toBe("Ctrl+Space");
   });
 
   it("refuses keys a shortcut may not use and the Windows key", () => {
-    expect(comboFromEvent(press({ ctrlKey: true, code: "Space" }))).toBe(null);
+    expect(comboFromEvent(press({ ctrlKey: true, code: "Enter" }))).toBe(null);
     expect(comboFromEvent(press({ ctrlKey: true, code: "ArrowUp" }))).toBe(
       null,
     );
@@ -71,11 +74,13 @@ describe("combo from a key press", () => {
     ).toBe(null);
     expect(keyOfCode("F13")).toBe(null);
     expect(keyOfCode("Backquote")).toBe("`");
+    expect(keyOfCode("Space")).toBe("Space");
   });
 
   it("splits a combo for the key caps, keeping a plus key whole", () => {
     expect(comboParts("Ctrl+Shift+E")).toEqual(["Ctrl", "Shift", "E"]);
     expect(comboParts("Ctrl+,")).toEqual(["Ctrl", ","]);
+    expect(comboParts("Ctrl+Space")).toEqual(["Ctrl", "Space"]);
     expect(comboParts("")).toEqual([]);
   });
 });
@@ -84,11 +89,16 @@ describe("combo from a key press", () => {
 describe("combo rules", () => {
   it("needs Ctrl or Alt and the modifiers in order", () => {
     expect(checkCombo("Ctrl+Alt+B")).toBe("ok");
+    expect(checkCombo("Ctrl+Space")).toBe("ok");
+    expect(checkCombo("Ctrl+Shift+Space")).toBe("ok");
+    expect(checkCombo("Ctrl+Alt+Space")).toBe("ok");
     expect(checkCombo("Shift+B")).toBe("needs-modifier");
     expect(checkCombo("B")).toBe("needs-modifier");
+    expect(checkCombo("Space")).toBe("needs-modifier");
+    expect(checkCombo("Shift+Space")).toBe("needs-modifier");
     expect(checkCombo("Alt+Ctrl+B")).toBe("invalid");
     expect(checkCombo("Ctrl+Ctrl+B")).toBe("invalid");
-    expect(checkCombo("Ctrl+Space")).toBe("invalid");
+    expect(checkCombo("Ctrl+Enter")).toBe("invalid");
     expect(checkCombo("Ctrl+b")).toBe("invalid");
   });
 
@@ -100,6 +110,7 @@ describe("combo rules", () => {
       "Ctrl+A",
       "Alt+F4",
       "Alt+Tab",
+      "Alt+Space",
       "Ctrl+Alt+S",
       "Ctrl+Alt+Shift+Z",
       "Ctrl+Alt+L",
@@ -108,6 +119,7 @@ describe("combo rules", () => {
     }
     expect(checkCombo("Ctrl+Shift+C")).toBe("ok");
     expect(checkCombo("Ctrl+Alt+K")).toBe("ok");
+    expect(checkCombo("Alt+Shift+Space")).toBe("ok");
   });
 
   it("accepts an empty value and a well formed id only", () => {
