@@ -28,7 +28,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 24 | Settings modal and settings keys | Release 1 | done |
 | 25 | Fixed style shell | Release 1 | done |
 | 28 | Page view and problems panel | Release 1 | in-progress |
-| 7 | Math editing | Release 2 | in-progress |
+| 7 | Math editing | Release 2 | done |
 | 13 | Smart suggestions for Typst and math | Release 2 | planned |
 | 11 | Spell checking in Polish and English | Release 2 | planned |
 | 8 | Tables, code, images and links | Release 2 | in-progress |
@@ -238,18 +238,18 @@ Extend features 6 and 9 with the page view and problems dock from slice 3 of the
 
 A working editor on the interface you already have: quick math symbol entry, smart suggestions as you type, spell checking in Polish and English, and tables, links and images you can insert without writing source. Suggestions come after math because they build on its symbol list.
 
-### 7. Math editing
+### 7. Math editing · done
 Full math support that feels quick in a lecture: insert math inline or as its own block, type it with helpful symbol entry, see it render as you go, and click rendered math to change its source.
 **Done when:** a student can write equations, fractions, sums, integrals and aligned working at typing speed, spot a broken formula from a clear error rather than a blank space, and fix it in place.
 **Spec:** [0008. Typeset math and paste](../specs/0008-typeset-math-and-paste/index.md) · [0013. Math symbol entry](../specs/0013-math-symbol-entry/index.md)
-**Code:** `src/lib/math.ts`, `src/lib/editor.ts`, `src/lib/insert.ts`, `src-tauri/src/math_render.rs`, `src-tauri/src/typst_engine.rs`, `src/lib/symbols.ts`, `src/lib/symbolCatalog.json`, `src-tauri/src/symbols.rs`, `src/lib/shell/SymbolDialog.svelte`, `src/lib/state/session.svelte.ts`, `src/lib/shell/EditorToolbar.svelte`, `src/lib/actions.ts`, `src/styles/shell.css`, `src-tauri/src/settings.rs`, `src-tauri/src/commands.rs`, `src/lib/api.ts`
+**Code:** `src/lib/math.ts`, `src/lib/editor.ts`, `src/lib/insert.ts`, `src-tauri/src/math_render.rs`, `src-tauri/src/typst_engine.rs`, `src/lib/symbols.ts`, `src/lib/symbolCatalog.json`, `src-tauri/src/symbols.rs`, `src/lib/shell/SymbolDialog.svelte`, `src/lib/state/session.svelte.ts`, `src/lib/shell/EditorToolbar.svelte`, `src/lib/actions.ts`, `src/styles/shell.css`, `src-tauri/src/settings.rs`, `src-tauri/src/commands.rs`, `src/lib/api.ts`, `src/lib/spans.ts`, `src/lib/markupEscapes.json`, `src/lib/markupEscapeCases.json`
 - [x] Design it (spec): typeset-math decisions are in spec 0008. Symbol entry decisions are in spec 0013.
 - [x] Build it: `/develop math editing`
   - [x] Typeset math on the page, a live preview, and `$` pairing
   - [x] Symbol data and insertion: the Typst symbol list, the catalog, search, and name or glyph insertion (spec 0013 milestone 1, AC-5, AC-8 to AC-12)
   - [x] Symbol picker: the dialog, toolbar button, palette command, and shortcut (spec 0013 milestone 2, AC-1 to AC-7, AC-14)
   - [x] Recent symbols kept across restarts, and the native verification pass (spec 0013 milestone 3, AC-13, AC-15)
-- [ ] Verify it: `/check verify math editing`
+- [x] Verify it: `/check verify math editing`
 - [x] Test it: `/test math editing`
 
 ### 13. Smart suggestions for Typst and math · needs a decision
