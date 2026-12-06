@@ -528,7 +528,7 @@ input.sym-search::placeholder {
   color: var(--color-text);
 }
 
-.sym-tabs button[aria-selected="true"] {
+.sym-tabs button[aria-pressed="true"] {
   background: var(--color-accent-soft);
   color: var(--color-accent-soft-text);
 }

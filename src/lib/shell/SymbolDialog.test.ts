@@ -115,13 +115,13 @@ function search(): HTMLInputElement {
 }
 
 function tabs(): HTMLButtonElement[] {
-  return [...dialog().querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  return [...dialog().querySelectorAll<HTMLButtonElement>(".sym-tabs button")];
 }
 
 function selectedTab(): string | null {
   return (
     tabs()
-      .find((tab) => tab.getAttribute("aria-selected") === "true")
+      .find((tab) => tab.getAttribute("aria-pressed") === "true")
       ?.textContent?.trim() ?? null
   );
 }
@@ -180,9 +180,9 @@ describe("the symbol dialog frame", () => {
     expect(document.activeElement).toBe(search());
     expect(search().placeholder).toBe(m.sym_search_placeholder());
     expect(search().getAttribute("aria-label")).toBe(m.sym_search_label());
-    expect(
-      el.querySelector('[role="tablist"]')?.getAttribute("aria-label"),
-    ).toBe(m.sym_tabs_label());
+    expect(el.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe(
+      m.sym_tabs_label(),
+    );
     const grid = el.querySelector('[role="listbox"]')!;
     expect(grid.getAttribute("aria-label")).toBe(m.sym_grid_label());
     expect(search().getAttribute("aria-controls")).toBe(grid.id);
@@ -550,13 +550,13 @@ describe("dialog accessibility", () => {
     expect(accessibleName(el)).toBe(m.sym_title());
   });
 
-  it("names every button, the search box, the tab list, and the grid", async () => {
+  it("names every button, the search box, the tab group, and the grid", async () => {
     await open();
     for (const el of dialog().querySelectorAll("button")) {
       expect(accessibleName(el), el.outerHTML).not.toBe("");
     }
     expect(accessibleName(search())).toBe(m.sym_search_label());
-    expect(accessibleName(dialog().querySelector('[role="tablist"]')!)).toBe(
+    expect(accessibleName(dialog().querySelector('[role="group"]')!)).toBe(
       m.sym_tabs_label(),
     );
     expect(accessibleName(dialog().querySelector('[role="listbox"]')!)).toBe(
@@ -564,15 +564,48 @@ describe("dialog accessibility", () => {
     );
   });
 
-  it("puts every tab in the tab list and every cell in the listbox", async () => {
+  it("puts every tab in the tab group and every cell in the listbox", async () => {
     await open();
-    const list = dialog().querySelector('[role="tablist"]')!;
-    expect(tabs().every((tab) => tab.parentElement === list)).toBe(true);
+    const group = dialog().querySelector('[role="group"]')!;
+    expect(tabs().every((tab) => tab.parentElement === group)).toBe(true);
     const grid = dialog().querySelector('[role="listbox"]')!;
     expect(cells().length).toBeGreaterThan(0);
     expect(cells().every((cell) => cell.parentElement === grid)).toBe(true);
     expect(cells().filter((cell) => cell.tabIndex === 0)).toHaveLength(0);
     expect(new Set(cells().map((cell) => cell.id)).size).toBe(cells().length);
+  });
+
+  it("makes the search box a combobox that points at the grid", async () => {
+    await open();
+    const box = search();
+    expect(box.getAttribute("role")).toBe("combobox");
+    expect(box.getAttribute("aria-expanded")).toBe("true");
+    expect(box.getAttribute("aria-autocomplete")).toBe("list");
+    expect(box.getAttribute("aria-controls")).toBe(
+      dialog().querySelector('[role="listbox"]')!.id,
+    );
+    expect(box.getAttribute("aria-activedescendant")).toBe(selectedCell()!.id);
+  });
+
+  it("makes the tabs toggle buttons that say which one is pressed", async () => {
+    await open();
+    expect(dialog().querySelector('[role="tablist"], [role="tab"]')).toBeNull();
+    expect(tabs().map((tab) => tab.getAttribute("aria-pressed"))).toEqual([
+      "false",
+      "true",
+      "false",
+      "false",
+      "false",
+      "false",
+      "false",
+    ]);
+    expect(tabs().every((tab) => !tab.hasAttribute("aria-selected"))).toBe(
+      true,
+    );
+    await type("arrow");
+    expect(
+      tabs().every((tab) => tab.getAttribute("aria-pressed") === "false"),
+    ).toBe(true);
   });
 
   it("hides the large glyph from screen readers, the name says it", async () => {

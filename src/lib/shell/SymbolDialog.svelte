@@ -222,11 +222,14 @@
             bind:this={inputEl}
             class="sym-search"
             type="text"
+            role="combobox"
             data-autofocus
             autocomplete="off"
             spellcheck="false"
             placeholder={copy.placeholder}
             aria-label={copy.search}
+            aria-autocomplete="list"
+            aria-expanded="true"
             aria-controls={gridId}
             aria-activedescendant={current ? cellId(selected) : undefined}
             value={query}
@@ -234,12 +237,12 @@
           />
         </label>
       </div>
-      <div class="sym-tabs" role="tablist" aria-label={copy.tabs}>
+      <!-- Toggle buttons, not a tablist: a query presses none of them. -->
+      <div class="sym-tabs" role="group" aria-label={copy.tabs}>
         {#each TABS as id (id)}
           <button
             type="button"
-            role="tab"
-            aria-selected={!searching && tab === id ? "true" : "false"}
+            aria-pressed={!searching && tab === id ? "true" : "false"}
             onclick={() => chooseTab(id)}
           >
             {copy.cats[id]}
