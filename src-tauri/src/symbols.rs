@@ -431,4 +431,43 @@ mod tests {
         let problems = compile_problems(&source);
         assert!(problems.is_empty(), "{problems:?}");
     }
+
+    #[test]
+    fn every_listed_name_compiles_as_a_sym_path_in_code() {
+        let paths: Vec<String> = list()
+            .iter()
+            .map(|symbol| format!("sym.{}", symbol.name))
+            .collect();
+        let source = format!("#let all = ({},)\n", paths.join(", "));
+        let problems = compile_problems(&source);
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn a_sym_path_after_a_hash_ends_at_a_semicolon() {
+        // What the picker writes in code (spec 0013, AC-9).
+        for source in [
+            "a #sym.alpha;x\n",
+            "a #sym.alpha;(x)\n",
+            "a #sym.alpha;.\n",
+            "a #sym.alpha;[x]\n",
+            "$#sym.alpha;x$\n",
+            "$x + #box(sym.alpha)$\n",
+            "#let x = sym.alpha\n",
+            "#{sym.alpha }\n",
+        ] {
+            let problems = compile_problems(source);
+            assert!(problems.is_empty(), "{source:?}: {problems:?}");
+        }
+        // Without the semicolon the name runs on into the word.
+        assert!(!compile_problems("a #sym.alphax\n").is_empty());
+    }
+
+    #[test]
+    fn a_backtick_in_math_is_not_raw_text() {
+        // A name written between backticks in math stays a name.
+        let problems = compile_problems("$`x alpha `$\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(!compile_problems("$`x alphaa `$\n").is_empty());
+    }
 }

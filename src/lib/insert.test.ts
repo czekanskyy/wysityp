@@ -224,9 +224,37 @@ describe("symbolInsertion", () => {
     expect(insertAt("\\$x|\\$")).toBe("\\$xα|\\$");
   });
 
-  // covers: AC-9 (spec 0013), Consequences: code expressions get the glyph
-  it("puts the glyph in a code expression", () => {
-    expect(insertAt("#let x = |")).toBe("#let x = α|");
+  // covers: AC-9 (spec 0013), review 2026-12-05 nit
+  it("writes a sym path in code, ended by a semicolon right after a hash", () => {
+    expect(insertAt("#let x = |")).toBe("#let x = sym.alpha|");
+    expect(insertAt("$x + #box(|)$")).toBe("$x + #box(sym.alpha|)$");
+    expect(insertAt("#{|x}")).toBe("#{sym.alpha |x}");
+    expect(insertAt("$#|$")).toBe("$#sym.alpha|$");
+    expect(insertAt("$x #|$")).toBe("$x #sym.alpha|$");
+    expect(insertAt("$#|x$")).toBe("$#sym.alpha;|x$");
+    expect(insertAt("a #|")).toBe("a #sym.alpha|");
+    expect(insertAt("a #| b")).toBe("a #sym.alpha| b");
+    expect(insertAt("a #|(b)")).toBe("a #sym.alpha;|(b)");
+    expect(insertAt("a #|[b]")).toBe("a #sym.alpha;|[b]");
+    expect(insertAt("a #|.")).toBe("a #sym.alpha;|.");
+    expect(insertAt("a #|-b")).toBe("a #sym.alpha;|-b");
+    expect(insertAt("a #|, b")).toBe("a #sym.alpha|, b");
+  });
+
+  // covers: AC-9 (spec 0013), review 2026-12-05 nit
+  it("puts the glyph in a content block inside math", () => {
+    expect(insertAt("$#box[|]$")).toBe("$#box[α|]$");
+    expect(insertAt("$#box[|]$", { name: "dollar", glyph: "$" })).toBe(
+      "$#box[\\$|]$",
+    );
+    // The spans are flat, so math nested in that block gets the glyph, which
+    // is valid math.
+    expect(insertAt("$#box[a $b|$]$")).toBe("$#box[a $bα|$]$");
+  });
+
+  // covers: AC-8 (spec 0013), review 2026-12-05 nit (a backtick in math is not raw)
+  it("writes the name between backticks in math, which Typst reads as math", () => {
+    expect(insertAt("$`x|`$")).toBe("$`x alpha |`$");
   });
 
   // covers: AC-8 (spec 0013)
@@ -315,7 +343,7 @@ describe("symbolInsertion", () => {
     expect(insertAt("// uwaga |", dollar)).toBe("// uwaga $|");
     expect(insertAt('$"tekst |"$', dollar)).toBe('$"tekst $|"$');
     expect(insertAt("$x|", dollar)).toBe("$x$|");
-    expect(insertAt("#let x = |", dollar)).toBe("#let x = $|");
+    expect(insertAt("#let x = |", dollar)).toBe("#let x = sym.dollar|");
   });
 
   // covers: AC-9 (spec 0013), review 2026-12-05 major

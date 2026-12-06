@@ -173,14 +173,28 @@ function spaceAfterName(next: string): boolean {
   return !"$_^',;)]}".includes(next);
 }
 
+/** A name with a space on each side where it would otherwise join a neighbour. */
+function named(name: string, prev: string, next: string): string {
+  const before = spaceBeforeName(prev) ? " " : "";
+  const after = spaceAfterName(next) ? " " : "";
+  return `${before}${name}${after}`;
+}
+
+/** A character that would carry a `#` expression on: a name, a field, a call, content. */
+function continuesExpression(next: string): boolean {
+  return /^[\p{L}\p{M}\p{N}_\-.([]$/u.test(next);
+}
+
 /**
  * What inserting a symbol writes (spec 0013, AC-8 to AC-10).
  * Inside one closed math span, outside a math string, the Typst name goes in,
  * with a space only where it would otherwise merge with a neighbour or become
- * a call. In plain markup the glyph goes in, with a backslash before it when
- * Typst would read it as markup. Everywhere else (raw text, strings, code,
- * comments, an unclosed `$`) the glyph goes in as is. No space is ever added
- * next to a `$`, so inline math never turns into block math or back.
+ * a call. In code the path `sym.name` goes in the same way, and right after a
+ * `#` it ends with `;` when the next character would carry the expression on.
+ * In plain markup the glyph goes in, with a backslash before it when Typst
+ * would read it as markup. Everywhere else (raw text, strings, comments, an
+ * unclosed `$`) the glyph goes in as is. No space is ever added next to a `$`,
+ * so inline math never turns into block math or back.
  */
 export function symbolInsertion(
   source: string,
@@ -189,24 +203,32 @@ export function symbolInsertion(
   spans: Span[],
   symbol: SymbolText,
 ): SymbolInsertion {
+  const at = contextAt(source, from);
+  const end = to === from ? at : contextAt(source, to);
+  if (at.mode === "code" && end.mode === "code") {
+    const next = charAt(source, to);
+    const path = `sym.${symbol.name}`;
+    const insert = at.afterHash
+      ? `${path}${continuesExpression(next) ? ";" : ""}`
+      : named(path, charBefore(source, from), next);
+    return { from, to, insert, caret: from + insert.length };
+  }
   const math = spans.find(
     (span) =>
       span.kind === "math" && span.closed && from > span.from && to < span.to,
   );
-  const at = contextAt(source, from);
-  const inString =
-    math !== undefined &&
-    (at.mode === "string" || contextAt(source, to).mode === "string");
-  if (!math || inString) {
-    const insert =
-      !math && at.mode === "markup"
-        ? markupGlyph(source, from, to, symbol.glyph)
-        : symbol.glyph;
+  if (math && at.mode === "math" && end.mode === "math") {
+    const insert = named(
+      symbol.name,
+      charBefore(source, from),
+      charAt(source, to),
+    );
     return { from, to, insert, caret: from + insert.length };
   }
-  const before = spaceBeforeName(charBefore(source, from)) ? " " : "";
-  const after = spaceAfterName(charAt(source, to)) ? " " : "";
-  const insert = `${before}${symbol.name}${after}`;
+  const insert =
+    at.mode === "markup"
+      ? markupGlyph(source, from, to, symbol.glyph)
+      : symbol.glyph;
   return { from, to, insert, caret: from + insert.length };
 }
 
