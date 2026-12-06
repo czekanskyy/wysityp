@@ -5,9 +5,11 @@ import {
   completionStatus,
   hasNextSnippetField,
   hasPrevSnippetField,
+  pickedCompletion,
+  snippet,
 } from "@codemirror/autocomplete";
-import { EditorState } from "@codemirror/state";
-import type { Transaction, TransactionSpec } from "@codemirror/state";
+import { EditorSelection, EditorState, Transaction } from "@codemirror/state";
+import type { TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MathFormula } from "./math";
@@ -987,5 +989,368 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
     // Tab switch (setState) closes any open completion popup cleanly.
     ed.setState(createEditorState("other tab"));
     expect(completionStatus(ed.getState())).toBeNull();
+  });
+
+  // covers: spec 0014 AC-1, AC-4, AC-5
+  it("retriggers dotted completion on module accept, accepts on mouse click, keeps literal snippet braces, preserves list continuation, and handles Esc/punctuation/multi-selection", async () => {
+    const bridge: EditorSuggestBridge = {
+      getCompletions: () => [
+        {
+          name: "emph",
+          scope: "global",
+          kind: "func",
+          signature: "(body)",
+          docs: "Emphasizes content.",
+        },
+        {
+          name: "calc",
+          scope: "global",
+          kind: "module",
+          signature: "",
+          docs: "",
+        },
+        {
+          name: "calc.pi",
+          scope: "global",
+          kind: "constant",
+          signature: "",
+          docs: "",
+        },
+      ],
+      getSymbols: () => [],
+      getRecentSymbols: () => [],
+      getLocale: () => "pl",
+    };
+
+    const waitForActive = async (editor: EditorHandle): Promise<void> => {
+      const deadline = Date.now() + 1500;
+      while (completionStatus(editor.getState()) !== "active") {
+        if (Date.now() > deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+    };
+
+    const { handle: ed, host } = mountEditor("#cal", {
+      rendered: false,
+      suggest: bridge,
+    });
+    const cmContent = host.querySelector<HTMLElement>(".cm-content")!;
+    const view = EditorView.findFromDOM(
+      host.querySelector<HTMLElement>(".cm-editor")!,
+    )!;
+
+    // 1. Accepting module `calc` inserts `calc.` and re-opens dotted `#calc.*` completion.
+    ed.setSelection(4);
+    ed.triggerSuggest();
+    await waitForActive(ed);
+    expect(completionStatus(ed.getState())).toBe("active");
+
+    const seenTransactions: Transaction[] = [];
+    const origDispatch = view.dispatch.bind(view);
+    view.dispatch = ((...specs: readonly TransactionSpec[]) => {
+      const tr = view.state.update(...specs);
+      seenTransactions.push(tr);
+      origDispatch(tr);
+    }) as typeof view.dispatch;
+
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+    );
+    expect(ed.getText()).toBe("#calc.");
+    expect(ed.getPlace().head).toBe(6);
+    expect(
+      seenTransactions.some(
+        (tr) =>
+          tr.annotation(pickedCompletion) !== undefined &&
+          tr.isUserEvent("input.complete"),
+      ),
+    ).toBe(true);
+    await waitForActive(ed);
+    expect(completionStatus(ed.getState())).toBe("active");
+    expect(host.querySelector(".cm-completionLabel")?.textContent).toBe(
+      "calc.pi",
+    );
+
+    // 2. Mouse click on a completion row accepts it without stealing editor focus.
+    cmContent.focus();
+    const row = host.querySelector<HTMLElement>('li[role="option"]')!;
+    row.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(ed.getText()).toBe("#calc.pi");
+    expect(completionStatus(ed.getState())).toBeNull();
+    expect(document.activeElement).toBe(cmContent);
+
+    // 3. Esc, punctuation, and zero-match dismiss synchronously without breaking immediate triggerSuggest.
+    ed.setText("#em");
+    ed.setSelection(3);
+    ed.triggerSuggest();
+    await waitForActive(ed);
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    expect(ed.getText()).toBe("#em");
+    expect(completionStatus(ed.getState())).toBeNull();
+
+    ed.triggerSuggest();
+    await waitForActive(ed);
+    expect(completionStatus(ed.getState())).toBe("active");
+    ed.replaceRange(3, 3, ",", 4, 4);
+    expect(completionStatus(ed.getState())).toBeNull();
+
+    ed.setText("#em");
+    ed.setSelection(3);
+    ed.triggerSuggest();
+    await waitForActive(ed);
+    ed.replaceRange(3, 3, "zzz", 6, 6);
+    expect(completionStatus(ed.getState())).toBeNull();
+
+    // Immediate manual re-open after synchronous dismissal works with no 50 ms lockout.
+    ed.setText("#em");
+    ed.setSelection(3);
+    ed.triggerSuggest();
+    await waitForActive(ed);
+    expect(completionStatus(ed.getState())).toBe("active");
+    ed.closeSuggest();
+
+    // 4. Multiple selections suppress both manual triggerSuggest and active completion update.
+    ed.setText("#em #em");
+    view.dispatch({
+      selection: EditorSelection.create([
+        EditorSelection.cursor(3),
+        EditorSelection.cursor(7),
+      ]),
+    });
+    ed.triggerSuggest();
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    expect(completionStatus(ed.getState())).toBeNull();
+
+    // 5. Snippet with escaped literal braces preserves `{` / `}` while stepping placeholders,
+    // and moving caret outside exits snippet mode.
+    ed.setText("prefix ");
+    ed.setSelection(7);
+    snippet("#\\{ let ${1:x} = ${2:1} \\}${0}")(view, { label: "block" }, 7, 7);
+    expect(ed.getText()).toBe("prefix #{ let x = 1 }");
+    expect(hasNextSnippetField(ed.getState())).toBe(true);
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+    );
+    expect(hasPrevSnippetField(ed.getState())).toBe(true);
+    // Moving caret outside the snippet clears snippet mode.
+    ed.setSelection(0);
+    expect(hasNextSnippetField(ed.getState())).toBe(false);
+    expect(hasPrevSnippetField(ed.getState())).toBe(false);
+
+    // 6. Normal list continuation and Tab/Shift+Tab still work when no completion or snippet is active.
+    ed.setText("- item");
+    ed.setSelection(6);
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    expect(ed.getText()).toBe("- item\n- ");
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+    );
+    expect(ed.getText()).toBe("- item\n  - ");
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
+    expect(ed.getText()).toBe("- item\n- ");
+  });
+
+  // covers: spec 0014 AC-10
+  it("auto-labels an unlabelled #figure above or below the caret with emoji in one undo step", async () => {
+    const enc = new TextEncoder();
+    const waitForActive = async (editor: EditorHandle): Promise<void> => {
+      const deadline = Date.now() + 1500;
+      while (completionStatus(editor.getState()) !== "active") {
+        if (Date.now() > deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+    };
+
+    // Case A: figure BELOW caret with emoji + Polish caption
+    const below =
+      "🚀 Zobacz @\n\n#figure(\n  rect(),\n  caption: [Wykres całki],\n)\n";
+    const figStart = enc.encode("🚀 Zobacz @\n\n").length;
+    const figEnd = enc.encode(
+      "🚀 Zobacz @\n\n#figure(\n  rect(),\n  caption: [Wykres całki],\n)",
+    ).length;
+    const bridgeBelow: EditorSuggestBridge = {
+      getCompletions: () => [],
+      getSymbols: () => [],
+      getRecentSymbols: () => [],
+      getLocale: () => "pl",
+      getNoteRefs: () => ({
+        source: below,
+        refs: {
+          targets: [
+            {
+              kind: "figure",
+              label: null,
+              title: "Wykres całki",
+              file: "notes/a.typ",
+              line: 3,
+              start_byte: figStart,
+              end_byte: figEnd,
+              insert_byte: figEnd,
+            },
+          ],
+          linked_files: [],
+        },
+      }),
+      getWorkspaceRefs: () => [],
+    };
+
+    const { handle: ed, host } = mountEditor(below, {
+      rendered: false,
+      suggest: bridgeBelow,
+    });
+    const atCaret = below.indexOf("@") + 1;
+    ed.setSelection(atCaret);
+    ed.triggerSuggest();
+    await waitForActive(ed);
+
+    const cmContent = host.querySelector<HTMLElement>(".cm-content")!;
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    expect(ed.getText()).toBe(
+      "🚀 Zobacz @fig-wykres-calki\n\n#figure(\n  rect(),\n  caption: [Wykres całki],\n) <fig-wykres-calki>\n",
+    );
+    // Single Ctrl+Z reverts BOTH `@fig-wykres-calki` and `<fig-wykres-calki>`.
+    ed.undo();
+    expect(ed.getText()).toBe(below);
+  });
+
+  // covers: spec 0014 AC-16, AC-18
+  it("clamps suggestTooltipSpace for null .editor and overflowing viewports, exposes aria-activedescendant, and escapes HTML in ref titles/paths", async () => {
+    // 1. Null `.editor` ancestor falls back to viewport inset by 8px
+    const { handle: bare, host: bareHost } = mountEditor("hello", {
+      rendered: false,
+    });
+    const bareView = EditorView.findFromDOM(
+      bareHost.querySelector<HTMLElement>(".cm-editor")!,
+    )!;
+    expect(bareView.dom.closest(".editor")).toBeNull();
+    expect(suggestTooltipSpace(bareView)).toEqual({
+      top: 8,
+      left: 8,
+      right: Math.max(9, window.innerWidth - 8),
+      bottom: Math.max(9, window.innerHeight - 8),
+    });
+    bare.destroy();
+
+    // 2. Narrow/short viewport clamps overflowing `.editor` bounds to 8px viewport inset
+    const origW = window.innerWidth;
+    const origH = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", {
+      value: 760,
+      configurable: true,
+    });
+    Object.defineProperty(window, "innerHeight", {
+      value: 500,
+      configurable: true,
+    });
+    const editorBox = document.createElement("div");
+    editorBox.className = "editor";
+    document.body.append(editorBox);
+    const inner = document.createElement("div");
+    editorBox.append(inner);
+    editorBox.getBoundingClientRect = () =>
+      ({
+        top: -20,
+        left: -10,
+        right: 900,
+        bottom: 700,
+        width: 910,
+        height: 720,
+        x: -10,
+        y: -20,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const clampedEd = createEditor(inner, "hi", () => {}, { rendered: false });
+    const clampedView = EditorView.findFromDOM(
+      inner.querySelector<HTMLElement>(".cm-editor")!,
+    )!;
+    try {
+      expect(suggestTooltipSpace(clampedView)).toEqual({
+        top: 8,
+        left: 8,
+        right: 752,
+        bottom: 492,
+      });
+    } finally {
+      clampedEd.destroy();
+      editorBox.remove();
+      Object.defineProperty(window, "innerWidth", {
+        value: origW,
+        configurable: true,
+      });
+      Object.defineProperty(window, "innerHeight", {
+        value: origH,
+        configurable: true,
+      });
+    }
+
+    // 3. ARIA activedescendant + text-node-only rendering of HTML/script strings in ref heading titles and file paths
+    const xss = "<script>alert(1)</script><img src=x onerror=alert(1)>";
+    const refSource = "Zobacz @";
+    const refBridge: EditorSuggestBridge = {
+      getCompletions: () => [],
+      getSymbols: () => [],
+      getRecentSymbols: () => [],
+      getLocale: () => "pl",
+      getNoteRefs: () => ({
+        source: refSource,
+        refs: { targets: [], linked_files: [] },
+      }),
+      getWorkspaceRefs: () => [
+        {
+          path: `notes/${xss}.typ`,
+          targets: [
+            {
+              kind: "heading",
+              label: "sec-xss",
+              title: `Tytuł ${xss}`,
+              file: `notes/${xss}.typ`,
+              line: 4,
+              start_byte: null,
+              end_byte: null,
+              insert_byte: null,
+            },
+          ],
+        },
+      ],
+    };
+    const { handle: refEd, host: refHost } = mountEditor(refSource, {
+      rendered: false,
+      suggest: refBridge,
+    });
+    refEd.setSelection(refSource.length);
+    refEd.triggerSuggest();
+    const deadline = Date.now() + 1500;
+    while (completionStatus(refEd.getState()) !== "active") {
+      if (Date.now() > deadline) break;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    const content = refHost.querySelector<HTMLElement>(".cm-content")!;
+    const activeOpt = refHost.querySelector<HTMLElement>(
+      'li[role="option"][aria-selected="true"]',
+    )!;
+    expect(activeOpt).not.toBeNull();
+    expect(activeOpt.id).toBeTruthy();
+    expect(content.getAttribute("aria-activedescendant")).toBe(activeOpt.id);
+
+    const tooltip = refHost.querySelector<HTMLElement>(".cm-tooltip")!;
+    expect(tooltip.querySelector("script")).toBeNull();
+    expect(tooltip.querySelector("img")).toBeNull();
+    expect(
+      tooltip.querySelector(".cm-completionDetail")?.textContent,
+    ).toContain(xss);
+    expect(tooltip.querySelector(".cm-sg-src")?.textContent).toContain(xss);
   });
 });

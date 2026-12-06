@@ -707,6 +707,25 @@ describe("NoteStage page-view break guides, click-at-end, and Ctrl+Wheel zoom", 
     expect(session.dismissSelectionToolbar).toHaveBeenCalledTimes(1);
   });
 
+  // covers: spec 0014 AC-16
+  it("requests editor measurement on page scroll in rendered view so fixed completion tooltips stay aligned", async () => {
+    const { session, editor } = fakeSession({ viewMode: "rendered" });
+    const scroll = document.querySelector<HTMLElement>(".pg-scroll")!;
+    editor.requestMeasure.mockClear();
+
+    scroll.dispatchEvent(new Event("scroll"));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(editor.requestMeasure).toHaveBeenCalledTimes(1);
+
+    // In split view, scrolling the SVG preview pane does not re-measure the separate source editor.
+    session.viewMode = "split";
+    flushSync();
+    editor.requestMeasure.mockClear();
+    scroll.dispatchEvent(new Event("scroll"));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(editor.requestMeasure).not.toHaveBeenCalled();
+  });
+
   // covers: spec 0012 AC-20, AC-21
   it("keeps ProblemsPanel mounted inside .dock even when status_bar is off", () => {
     const { session } = fakeSession({ statusBarOn: false, problemsOpen: true });

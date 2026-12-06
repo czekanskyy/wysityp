@@ -859,4 +859,107 @@ mod tests {
         let ins = refs.targets[1].insert_byte.expect("insert_byte") as usize;
         assert_eq!(&source[ins - 1..ins], "]");
     }
+
+    // covers: spec 0014 AC-8, AC-9
+    #[test]
+    fn handles_figure_newline_labels_heading_comments_math_and_nested_escape_links() {
+        let source = concat!(
+            "= Całka $x^2$   /* uwaga */\r\n",
+            "<not-attached-to-heading>\r\n\r\n",
+            "#figure(rect(), caption: [Następny wiersz])\n<fig-next>\n\n",
+            "#figure(rect(), caption: [Po pustym wierszu])\n\n<detached-label>\n",
+        );
+        let refs = index_note("note.typ", source, None, None);
+
+        // 1. Heading with inline math + block comment: `<not-attached-to-heading>` on next line is NOT attached.
+        let h = &refs.targets[0];
+        assert_eq!(h.kind, "heading");
+        assert_eq!(h.label, None);
+        assert_eq!(h.title, "Całka x^2");
+        let h_ins = h.insert_byte.expect("heading insert_byte") as usize;
+        assert!(source[..h_ins].ends_with("$x^2$"));
+        assert!(source[h_ins..].starts_with("   /* uwaga */\r\n"));
+
+        // 2. Standalone label on line after heading.
+        assert_eq!(refs.targets[1].kind, "label");
+        assert_eq!(
+            refs.targets[1].label.as_deref(),
+            Some("not-attached-to-heading")
+        );
+
+        // 3. Figure with `<fig-next>` on single next line IS attached.
+        let fig1 = &refs.targets[2];
+        assert_eq!(fig1.kind, "figure");
+        assert_eq!(fig1.label.as_deref(), Some("fig-next"));
+        assert_eq!(fig1.title, "Następny wiersz");
+        assert_eq!(fig1.insert_byte, None);
+
+        // 4. Figure separated by blank line is unlabelled; `<detached-label>` is standalone.
+        let fig2 = &refs.targets[3];
+        assert_eq!(fig2.kind, "figure");
+        assert_eq!(fig2.label, None);
+        assert!(fig2.insert_byte.is_some());
+        assert_eq!(refs.targets[4].kind, "label");
+        assert_eq!(refs.targets[4].label.as_deref(), Some("detached-label"));
+
+        // Nested and leading-slash traversal escapes are silently skipped.
+        let dir = tempfile::tempdir().unwrap();
+        files::write_note(dir.path(), "a/b.typ", "= B\n").unwrap();
+        let escape_src = concat!(
+            "#include \"a/../../../secret.typ\"\n",
+            "#import \"/../secret.typ\"\n",
+            "#include \"\"\n",
+        );
+        let esc_refs = index_note("a/b.typ", escape_src, Some(dir.path()), Some("a/b.typ"));
+        assert!(esc_refs.linked_files.is_empty());
+    }
+
+    // covers: spec 0014 AC-8
+    #[test]
+    fn workspace_index_skips_dotfiles_non_typ_symlinks_and_missing_roots() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        files::write_note(dir.path(), "ok.typ", "= OK <ok-1>\n").unwrap();
+        std::fs::write(dir.path().join(".dot.typ"), "= Dot <dot>\n").unwrap();
+        std::fs::write(dir.path().join("notes.md"), "= MD <md>\n").unwrap();
+
+        let outside_file = outside.path().join("ext.typ");
+        std::fs::write(&outside_file, "= Ext <ext-1>\n").unwrap();
+        let outside_dir = outside.path().join("extdir");
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        std::fs::write(outside_dir.join("in.typ"), "= In <ext-dir>\n").unwrap();
+
+        #[cfg(windows)]
+        {
+            let _ = std::os::windows::fs::symlink_file(&outside_file, dir.path().join("link.typ"));
+            let _ = std::os::windows::fs::symlink_dir(&outside_dir, dir.path().join("linkdir"));
+        }
+        #[cfg(unix)]
+        {
+            let _ = std::os::unix::fs::symlink(&outside_file, dir.path().join("link.typ"));
+            let _ = std::os::unix::fs::symlink(&outside_dir, dir.path().join("linkdir"));
+        }
+
+        let ws = index_workspace(dir.path());
+        let paths: Vec<&str> = ws.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, vec!["ok.typ"]);
+
+        // Nonexistent workspace root returns empty cleanly.
+        let missing = index_workspace(&dir.path().join("does-not-exist"));
+        assert!(missing.files.is_empty());
+    }
+
+    // covers: spec 0014 AC-8
+    #[test]
+    fn workspace_index_caps_at_500_typ_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for idx in 0..505 {
+            let name = format!("n{idx:03}.typ");
+            std::fs::write(dir.path().join(name), format!("= N{idx} <l-{idx:03}>\n")).unwrap();
+        }
+        let ws = index_workspace(dir.path());
+        assert_eq!(ws.files.len(), MAX_WORKSPACE_FILES);
+        assert_eq!(ws.files.first().unwrap().path, "n000.typ");
+        assert_eq!(ws.files.last().unwrap().path, "n499.typ");
+    }
 }

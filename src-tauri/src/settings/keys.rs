@@ -444,6 +444,10 @@ mod tests {
     fn a_binding_may_be_empty_to_remove_a_shortcut() {
         assert!(is_valid_binding("save", ""));
         assert!(is_valid_binding("save", "Ctrl+S"));
+        assert!(is_valid_binding("trigger-suggest", "Ctrl+Space"));
+        assert!(is_valid_binding("trigger-suggest", ""));
+        assert!(!is_valid_binding("trigger-suggest", "Alt+Space"));
+        assert!(!is_valid_binding("trigger-suggest", "Space"));
         assert!(!is_valid_binding("save", "S"));
         assert!(!is_valid_binding("Save", "Ctrl+S"));
     }

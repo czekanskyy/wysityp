@@ -38,6 +38,7 @@ const hoisted = vi.hoisted(() => ({
     openNote: vi.fn(),
     createFolder: vi.fn(),
     renameEntry: vi.fn(),
+    deleteEntry: vi.fn(),
     listSymbols: vi.fn(),
     listTypstCompletions: vi.fn(),
     indexNoteRefs: vi.fn(),
@@ -3949,5 +3950,113 @@ describe("trigger-suggest action and autocomplete setting", () => {
 
     session.showStart();
     expect(closeSuggest).toHaveBeenCalledTimes(8);
+  });
+
+  // covers: spec 0014 AC-11, AC-17
+  it("debounces note refs at 300ms on edits, refreshes workspace refs on create/rename/delete/save, and refreshes/clears note refs on tab switch/close", async () => {
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+
+    const makeNote = (path: string, text: string) => ({
+      path,
+      text,
+      fingerprint: { size: text.length, modified: 1 },
+      draft: false,
+      template: false,
+    });
+    api.openWorkspace.mockResolvedValue({
+      root_name: "Semestr",
+      notes: ["a.typ", "b.typ"],
+    });
+    api.listTree.mockResolvedValue([
+      { name: "a.typ", path: "a.typ", kind: "note", children: [] },
+      { name: "b.typ", path: "b.typ", kind: "note", children: [] },
+    ]);
+    api.adoptOpenPaths.mockImplementation(async (keys: string[]) => keys);
+    api.releaseWorkspacePaths.mockImplementation(
+      async (keys: string[]) => keys,
+    );
+    api.restoreSession.mockResolvedValue({
+      files: [makeNote("a.typ", "= A\n"), makeNote("b.typ", "= B\n")],
+      active: "a.typ",
+    });
+    api.saveNote.mockResolvedValue({ size: 20, modified: 2 });
+    api.noteChangedOnDisk.mockResolvedValue(false);
+    api.renderNote.mockResolvedValue({
+      pages: [],
+      diagnostics: [],
+      revision: 1,
+    });
+    api.createBlankNote.mockResolvedValue(makeNote("unsaved.typ", "= \n"));
+    api.renameEntry.mockResolvedValue("b2.typ");
+    api.deleteEntry.mockResolvedValue(undefined);
+    api.openNote.mockImplementation(async (path: string) =>
+      makeNote(path, `= ${path}\n`),
+    );
+
+    const session = await start(settings({ autosave: false }));
+    const stage = render(NoteStage, { session });
+    await settle();
+    await session.openFolder();
+    await settle();
+
+    // 1. 300 ms debounce on live editor edits
+    vi.useFakeTimers();
+    try {
+      api.indexNoteRefs.mockClear();
+      session.editor?.insertText("= Nowy\n");
+      flushSync();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(api.indexNoteRefs).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(api.indexNoteRefs).toHaveBeenCalledTimes(1);
+      expect(api.indexNoteRefs).toHaveBeenLastCalledWith(
+        "a.typ",
+        expect.stringContaining("= Nowy"),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // 2. Workspace refs refresh on save, create, rename, and delete
+    api.indexWorkspaceRefs.mockClear();
+    await session.saveActive();
+    await settle();
+    expect(api.indexWorkspaceRefs).toHaveBeenCalledTimes(1);
+
+    await session.requestNewNote();
+    await settle();
+    session.highlight = 0;
+    await session.confirmNewNote();
+    await settle();
+    expect(api.indexWorkspaceRefs).toHaveBeenCalledTimes(2);
+
+    session.startRename("b.typ");
+    session.sidebarRename?.onInput("b2");
+    await session.applyRename();
+    await settle();
+    expect(api.indexWorkspaceRefs).toHaveBeenCalledTimes(3);
+
+    session.askDelete("b2.typ");
+    await session.confirmDelete();
+    await settle();
+    expect(api.indexWorkspaceRefs).toHaveBeenCalledTimes(4);
+
+    // 3. Tab switch calls closeSuggest + refreshNoteRefs; closing last tab clears cachedNoteRefs
+    const closeSpy = vi.spyOn(session.editor!, "closeSuggest");
+    api.indexNoteRefs.mockClear();
+    const otherTab = session.tabs.find((t) => t.id !== session.activeId)!;
+    await session.focusTab(otherTab.id);
+    await settle();
+    expect(closeSpy).toHaveBeenCalled();
+    expect(api.indexNoteRefs).toHaveBeenCalled();
+
+    while (session.tabs.length > 0) {
+      await session.closeTab(session.activeId);
+      await settle();
+    }
+    expect(session.cachedNoteRefs).toBeNull();
+    stage.unmount();
   });
 });

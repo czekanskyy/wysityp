@@ -584,6 +584,62 @@ mod tests {
         assert_eq!(KEYWORDS.len(), 22);
     }
 
+    // covers: spec 0014 AC-6
+    #[test]
+    fn includes_prelude_constants_skips_deprecations_and_formats_compact_signatures() {
+        // OnceLock returns the exact same static slice across calls.
+        assert!(std::ptr::eq(list().as_ptr(), list().as_ptr()));
+
+        // Prelude constants exist in global scope; literal keywords are NOT duplicated there.
+        for name in ["red", "left", "center", "ltr"] {
+            let item = find("global", name).unwrap_or_else(|| panic!("missing constant {name}"));
+            assert_eq!(item.kind, "constant", "{name} should be constant");
+            assert!(item.signature.is_empty());
+        }
+        for literal in ["none", "auto", "true", "false"] {
+            assert!(
+                find("global", literal).is_none(),
+                "literal keyword {literal} must not duplicate in global scope"
+            );
+            assert!(find("keyword", literal).is_some());
+        }
+
+        // Compact signatures: named params end with `:`, variadic start with `..`, >4 params end with `…`.
+        let figure = find("global", "figure").expect("missing figure");
+        assert!(
+            figure.signature.contains("…"),
+            "figure: {}",
+            figure.signature
+        );
+        let table = find("global", "table").expect("missing table");
+        assert!(
+            table.signature.contains("columns:") || table.signature.contains(".."),
+            "table: {}",
+            table.signature
+        );
+
+        // No deprecated binding from bundled Typst 0.15 appears in `list()`.
+        let library = Library::builder().build();
+        for (name, binding) in library.global.scope().iter() {
+            if binding.deprecation().is_some() {
+                assert!(
+                    find("global", name.as_str()).is_none(),
+                    "deprecated global {} leaked",
+                    name.as_str()
+                );
+            }
+        }
+        for (name, binding) in library.math.scope().iter() {
+            if binding.deprecation().is_some() {
+                assert!(
+                    find("math", name.as_str()).is_none(),
+                    "deprecated math {} leaked",
+                    name.as_str()
+                );
+            }
+        }
+    }
+
     #[test]
     fn has_no_duplicates_and_no_raw_doc_macros() {
         let items = list();
@@ -619,6 +675,17 @@ mod tests {
     fn strips_internal_typst_doc_markup() {
         let raw = "Creates a #short-or-long[figure][graphical figure] with @reference:model/caption[a caption].\n\n= Example\n```example\n#figure[]\n```";
         assert_eq!(clean_docs(raw), "Creates a figure with a caption.");
+        assert_eq!(clean_docs("   \n\t "), "");
+        assert_eq!(
+            clean_docs(
+                "See @reference:model/heading. Also **bold** `code` and [docs](https://typst.app)."
+            ),
+            "See heading. Also bold code and docs."
+        );
+        let long = format!("{} tail", "word ".repeat(60));
+        let cleaned = clean_docs(&long);
+        assert!(cleaned.chars().count() <= 220);
+        assert!(cleaned.ends_with('…'));
     }
 
     #[derive(Deserialize)]
@@ -717,7 +784,23 @@ mod tests {
                         .template
                         .as_ref()
                         .expect("template alias needs template");
-                    format!("$ {} $\n", instantiate_snippet(&tpl.en))
+                    for (locale, raw) in [("pl", &tpl.pl), ("en", &tpl.en)] {
+                        let source = format!("$ {} $\n", instantiate_snippet(raw));
+                        let result = engine
+                            .render(dir.path(), "note.typ", &source, 1)
+                            .expect("engine should run");
+                        let problems: Vec<String> = result
+                            .diagnostics
+                            .iter()
+                            .map(|d| format!("{}: {}", d.severity, d.message))
+                            .collect();
+                        assert!(
+                            problems.is_empty(),
+                            "latex template alias \\{} ({locale}) failed:\n{source}\n{problems:?}",
+                            alias.latex
+                        );
+                    }
+                    continue;
                 }
                 other => panic!("unexpected latex alias kind {other}"),
             };

@@ -264,7 +264,7 @@ As a student types, offer Typst functions, math symbols, ready made pieces of co
   - [x] Settings switch, `"Space"` shortcut support, and `trigger-suggest` action (milestone 3: AC-12 to AC-15)
   - [x] Cross view polish, overlay safety, and native verification (milestone 4: AC-16 to AC-18)
 - [ ] Verify it: `/check verify smart suggestions for Typst and math`
-- [ ] Test it: `/test smart suggestions for Typst and math`
+- [x] Test it: `/test smart suggestions for Typst and math`
 
 ### 11. Spell checking in Polish and English · needs a decision
 Check spelling as students type, in Polish and in English, underline mistakes on the rendered page, offer corrections, respect math and Typst commands, and let students teach the checker words from their own subjects.

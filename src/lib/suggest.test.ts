@@ -1,11 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FileRefs, NoteRefs, TypstCompletion } from "../bindings";
+import { api } from "./api";
 import { classifySpans } from "./spans";
 import {
   SPACE_KEYWORDS,
+  SUGGEST_LIMIT,
   computeAcceptance,
   detectTrigger,
+  loadTypstCompletions,
   localLabelChanges,
+  resetTypstCompletionsCache,
   slugifyLabel,
   suggestAt,
   type SuggestData,
@@ -851,5 +855,378 @@ describe("slugifyLabel, localLabelChanges, and 4-tier @ ranking", () => {
       }),
     );
     expect(filtered.map((item) => item.label)).toEqual(["@calka-oznaczona"]);
+  });
+});
+
+// covers: spec 0014 AC-1, AC-2, AC-3, AC-4, AC-6, AC-7, AC-8, AC-9, AC-10
+describe("additional edge cases across triggers, ranking, acceptance, and refs", () => {
+  afterEach(() => {
+    resetTypstCompletionsCache();
+    vi.restoreAllMocks();
+  });
+
+  it("triggers # inside math, keeps bare # before delimiters quiet, and handles #let and dotted sym. in code", () => {
+    expect(triggerAt("$#f|$", false)).toMatchObject({
+      kind: "hash",
+      from: 2,
+      to: 3,
+      query: "f",
+    });
+    expect(triggerAt("$#calc.|$", false)).toMatchObject({
+      kind: "hash",
+      dottedScope: "calc",
+      query: "",
+    });
+    expect(triggerAt("$#sym.al|$", false)).toMatchObject({
+      kind: "hash",
+      dottedScope: "sym",
+      query: "al",
+    });
+    // Bare # followed by opening delimiters never auto-opens
+    for (const sample of ["#[|", "#{|", "#(|", '#"|']) {
+      expect(triggerAt(sample, false), sample).toBeNull();
+    }
+    // Inside `#let` code expression: 1 char stays quiet, 2+ chars opens `"code"`
+    expect(triggerAt("#let x = f|", false)).toBeNull();
+    expect(triggerAt("#let x = fi|", false)).toMatchObject({
+      kind: "code",
+      query: "fi",
+    });
+    expect(triggerAt("#{ sym.al| }", false)).toMatchObject({
+      kind: "code",
+      dottedScope: "sym",
+      query: "al",
+    });
+  });
+
+  it("keeps single math variables quiet, opens unclosed math spans, and checks even/odd slashes for LaTeX", () => {
+    for (const v of ["$x|$", "$y|$", "$n|$"]) {
+      expect(triggerAt(v, false), v).toBeNull();
+    }
+    // Unclosed math spans (e.g. autopair off)
+    expect(triggerAt("$al|", false)).toMatchObject({
+      kind: "math",
+      from: 1,
+      to: 3,
+      query: "al",
+    });
+    expect(triggerAt("$\\leq|", false)).toMatchObject({
+      kind: "latex",
+      from: 1,
+      to: 5,
+      query: "leq",
+    });
+    // Even number of preceding backslashes (2 before `\alpha`) triggers LaTeX; odd (3) suppresses
+    expect(triggerAt("$\\\\\\alpha|$", false)).toMatchObject({
+      kind: "latex",
+      from: 3,
+      to: 9,
+      query: "alpha",
+    });
+    expect(triggerAt("$\\\\\\\\alpha|$", false)).toBeNull();
+  });
+
+  it("triggers @ after every opening boundary and never treats emails as ref triggers", () => {
+    for (const boundary of ["", " ", "\t", "(", "[", "{", ",", ";", ":", "$"]) {
+      const sample = boundary === "$" ? `${boundary}@x|$` : `${boundary}@|`;
+      expect(triggerAt(sample, false)?.kind, JSON.stringify(sample)).toBe(
+        "ref",
+      );
+    }
+    for (const email of [
+      "jan@example.com|",
+      "a.b@c.pl|",
+      "user1@domain.org|",
+    ]) {
+      expect(triggerAt(email, false), `auto ${email}`).toBeNull();
+      expect(triggerAt(email, true)?.kind, `manual ${email}`).not.toBe("ref");
+    }
+  });
+
+  it("enforces strict # ranking tiers, matchRanges, Polish alias folding, and 50-item cap", () => {
+    // Prefix tiers for `#c`: func/keyword prefix (`context`/`continue`) ahead of type/module/constant (`content`/`calc`)
+    const cList = suggestAt(triggerAt("#c|", false)!, dataWith());
+    const contextIdx = cList.findIndex((i) => i.label === "context");
+    const contentIdx = cList.findIndex((i) => i.label === "content");
+    const calcIdx = cList.findIndex((i) => i.label === "calc");
+    expect(contextIdx).toBeGreaterThanOrEqual(0);
+    expect(contentIdx).toBeGreaterThan(contextIdx);
+    expect(calcIdx).toBeGreaterThan(contextIdx);
+    expect(cList[contextIdx]?.matchRanges).toEqual([0, 1]);
+
+    // Dotted `#calc.si` shifts matchRanges past `"calc."` (offset 5)
+    const calcSin = suggestAt(triggerAt("#calc.si|", false)!, dataWith())[0]!;
+    expect(calcSin.label).toBe("calc.sin");
+    expect(calcSin.matchRanges).toEqual([5, 7]);
+
+    // Polish diacritic folding matches snippet Polish labels/aliases from ASCII queries
+    // and folds diacritics in direct suggestAt queries.
+    expect(
+      suggestAt(triggerAt("#wyrownanie|", false)!, dataWith())[0]?.id,
+    ).toBe("snippet:markup:align");
+    expect(suggestAt(triggerAt("#spis|", false)!, dataWith())[0]?.id).toBe(
+      "snippet:markup:outline",
+    );
+    expect(
+      suggestAt(
+        {
+          kind: "hash",
+          from: 1,
+          to: 9,
+          query: "wyrównaj",
+          prefix: "wyrównaj",
+          dottedScope: null,
+          explicit: false,
+          leadingHash: false,
+        },
+        dataWith(),
+      )[0]?.id,
+    ).toBe("snippet:markup:align");
+    expect(
+      suggestAt(
+        {
+          kind: "hash",
+          from: 1,
+          to: 6,
+          query: "dowód",
+          prefix: "dowód",
+          dottedScope: null,
+          explicit: false,
+          leadingHash: false,
+        },
+        dataWith(),
+      )[0]?.id,
+    ).toBe("snippet:markup:proof");
+
+    // Cap at SUGGEST_LIMIT (50)
+    const many: TypstCompletion[] = Array.from({ length: 80 }, (_, idx) => ({
+      name: `fn${String(idx).padStart(2, "0")}`,
+      scope: "global",
+      kind: "func",
+      signature: "(x)",
+      docs: "",
+    }));
+    const capped = suggestAt(
+      triggerAt("#fn|", false)!,
+      dataWith({ completions: many }),
+    );
+    expect(capped).toHaveLength(SUGGEST_LIMIT);
+  });
+
+  it("ranks math tiers: recents > math snippets > math funcs/ops > catalog symbols > engine symbols", () => {
+    const mathAl = suggestAt(
+      triggerAt("$al|$", false)!,
+      dataWith({ recentSymbols: [] }),
+    );
+    // Catalog symbol `aleph` / `alpha` ranks ahead of uncategorized engine symbol `alt.extra`
+    const alphaIdx = mathAl.findIndex((i) => i.label === "alpha");
+    const extraIdx = mathAl.findIndex((i) => i.label === "alt.extra");
+    expect(alphaIdx).toBeGreaterThanOrEqual(0);
+    expect(extraIdx).toBeGreaterThan(alphaIdx);
+
+    // Recent uncategorized symbol `alt.extra` beats non-recent catalog symbols in the same match tier
+    const boosted = suggestAt(
+      triggerAt("$al|$", false)!,
+      dataWith({ recentSymbols: ["alt.extra"] }),
+    );
+    expect(boosted[0]?.label).toBe("alt.extra");
+
+    // Curated math snippet `frac` ranks ahead of engine math func `frac`
+    const fr = suggestAt(triggerAt("$frac|$", false)!, dataWith());
+    expect(fr[0]?.kind).toBe("snippet");
+    expect(fr[0]?.label).toBe("frac");
+    expect(fr[1]?.kind).toBe("func");
+    expect(fr[1]?.label).toBe("frac");
+  });
+
+  it("supports supplemental LaTeX aliases, math func/spacing acceptance, constructor parens, and all 16 space keywords", () => {
+    const sinHits = suggestAt(triggerAt("$\\sin|$", false)!, dataWith());
+    expect(sinHits[0]).toMatchObject({ label: "sin", kind: "operator" });
+    expect(computeAcceptance("$\\sin$", 1, 5, [], sinHits[0]!)).toMatchObject({
+      insert: "sin",
+      caret: 4,
+    });
+
+    const qquadHits = suggestAt(triggerAt("$\\qquad|$", false)!, dataWith());
+    expect(qquadHits[0]).toMatchObject({ label: "wide", kind: "spacing" });
+    expect(
+      computeAcceptance("$\\qquad$", 1, 7, [], qquadHits[0]!),
+    ).toMatchObject({ insert: "wide", caret: 5 });
+
+    const hatHits = suggestAt(triggerAt("$\\hat|$", false)!, dataWith());
+    expect(hatHits[0]).toMatchObject({ label: "hat", kind: "func" });
+    expect(computeAcceptance("$\\hat$", 1, 5, [], hatHits[0]!)).toMatchObject({
+      insert: "hat()",
+      caret: 5,
+    });
+    expect(
+      computeAcceptance("$\\hat(x)$", 1, 5, [], hatHits[0]!),
+    ).toMatchObject({
+      insert: "hat",
+      caret: 4,
+    });
+
+    const textPl = suggestAt(
+      triggerAt("$\\text|$", false)!,
+      dataWith({ locale: "pl" }),
+    )[0]!;
+    expect(textPl.kind).toBe("snippet");
+    expect(textPl.snippetTemplate).toContain("tekst");
+    const textEn = suggestAt(
+      triggerAt("$\\text|$", false)!,
+      dataWith({ locale: "en" }),
+    )[0]!;
+    expect(textEn.snippetTemplate).toContain("text");
+
+    // Math spacing plain acceptance
+    const quadItem = suggestAt(triggerAt("$quad|$", false)!, dataWith()).find(
+      (i) => i.label === "quad",
+    )!;
+    expect(computeAcceptance("$quad$", 1, 5, [], quadItem)).toMatchObject({
+      insert: "quad",
+      caret: 5,
+    });
+
+    // Type constructor skips parens when '(' already follows
+    const intItem = suggestAt(triggerAt("#int|", false)!, dataWith())[0]!;
+    expect(computeAcceptance("#int(1)", 1, 4, [], intItem)).toMatchObject({
+      insert: "int",
+      caret: 4,
+    });
+
+    // Every one of the 16 statement/clause keywords appends space unless whitespace (\t, \n, ' ') follows
+    for (const kw of SPACE_KEYWORDS) {
+      const item = suggestAt(triggerAt(`#${kw}|`, false)!, dataWith()).find(
+        (i) => i.kind === "keyword" && i.label === kw,
+      )!;
+      expect(
+        computeAcceptance(`#${kw}`, 1, 1 + kw.length, [], item).insert,
+        kw,
+      ).toBe(`${kw} `);
+      expect(
+        computeAcceptance(`#${kw}\tx`, 1, 1 + kw.length, [], item).insert,
+        `${kw} tab`,
+      ).toBe(kw);
+      expect(
+        computeAcceptance(`#${kw}\nx`, 1, 1 + kw.length, [], item).insert,
+        `${kw} nl`,
+      ).toBe(kw);
+    }
+  });
+
+  it("handles emoji + Polish UTF-8/UTF-16 offsets in localLabelChanges and figure self-exclusion + untitled fallback", () => {
+    // 4-byte UTF-8 emoji (2 UTF-16 code units) + 2-byte Polish chars before CRLF
+    const doc = "= 🚀 Łódź\r\n\r\nZobacz @";
+    const enc = new TextEncoder();
+    const insertByte = enc.encode("= 🚀 Łódź").length;
+    const at = doc.indexOf("@");
+    const edit = localLabelChanges(doc, at, at + 1, insertByte, "lodz");
+    expect(edit.changes).toEqual([
+      { from: "= 🚀 Łódź".length, to: "= 🚀 Łódź".length, insert: " <lodz>" },
+      { from: at, to: at + 1, insert: "@lodz" },
+    ]);
+    expect(edit.caret).toBe(at + " <lodz>".length + "@lodz".length);
+
+    // Target after caret with emoji preceding both caret and target
+    const docAfter = "🚀 Zobacz @\r\n\r\n#figure(rect())\r\n";
+    const figInsertByte = enc.encode(
+      "🚀 Zobacz @\r\n\r\n#figure(rect())",
+    ).length;
+    const atAfter = docAfter.indexOf("@");
+    const editAfter = localLabelChanges(
+      docAfter,
+      atAfter,
+      atAfter + 1,
+      figInsertByte,
+      "fig",
+    );
+    const figEndUtf16 = docAfter.indexOf("\r\n", atAfter + 5);
+    expect(editAfter.changes).toEqual([
+      { from: atAfter, to: atAfter + 1, insert: "@fig" },
+      { from: figEndUtf16, to: figEndUtf16, insert: " <fig>" },
+    ]);
+    expect(editAfter.caret).toBe(atAfter + "@fig".length);
+
+    // Inclusive self-exclusion inside unlabelled `#figure(...)` caption + untitled fallback deduplication
+    const figSrc = "#figure(rect(), caption: [Zobacz @])\n#figure(rect())\n";
+    const f1End = enc.encode("#figure(rect(), caption: [Zobacz @])").length;
+    const f2Start = enc.encode("#figure(rect(), caption: [Zobacz @])\n").length;
+    const f2End = enc.encode(
+      "#figure(rect(), caption: [Zobacz @])\n#figure(rect())",
+    ).length;
+    const caretInF1 = figSrc.indexOf("@") + 1;
+    const noteRefs: NoteRefs = {
+      targets: [
+        {
+          kind: "figure",
+          label: null,
+          title: "Zobacz",
+          file: "a.typ",
+          line: 1,
+          start_byte: 0,
+          end_byte: f1End,
+          insert_byte: f1End,
+        },
+        {
+          kind: "figure",
+          label: null,
+          title: "",
+          file: "a.typ",
+          line: 2,
+          start_byte: f2Start,
+          end_byte: f2End,
+          insert_byte: f2End,
+        },
+      ],
+      linked_files: [],
+    };
+    const workspaceRefs: FileRefs[] = [
+      {
+        path: "other.typ",
+        targets: [
+          {
+            kind: "figure",
+            label: "fig",
+            title: "Existing",
+            file: "other.typ",
+            line: 1,
+            start_byte: null,
+            end_byte: null,
+            insert_byte: null,
+          },
+        ],
+      },
+    ];
+    const trig = detectTrigger(figSrc, caretInF1, [], false)!;
+    const results = suggestAt(
+      trig,
+      dataWith({
+        noteRefs,
+        workspaceRefs,
+        activePath: "a.typ",
+        source: figSrc,
+        locale: "pl",
+      }),
+    );
+    // First figure excluded because caret is inside its span; second untitled figure deduplicates `<fig>` -> `fig-2`
+    expect(results.map((r) => r.label)).toEqual(["@fig-2", "@fig"]);
+    expect(results[0]?.detail).toBe("Rysunek");
+    expect(results[0]?.autoLabel?.slug).toBe("fig-2");
+    expect(results[1]?.autoLabel).toBeUndefined();
+  });
+
+  it("caches loadTypstCompletions on success and retries after a rejection", async () => {
+    resetTypstCompletionsCache();
+    const spy = vi
+      .spyOn(api, "listTypstCompletions")
+      .mockRejectedValueOnce(new Error("transient"))
+      .mockResolvedValueOnce(SAMPLE_COMPLETIONS);
+
+    await expect(loadTypstCompletions()).rejects.toThrow("transient");
+    const first = await loadTypstCompletions();
+    const second = await loadTypstCompletions();
+    expect(first).toBe(SAMPLE_COMPLETIONS);
+    expect(second).toBe(SAMPLE_COMPLETIONS);
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 });

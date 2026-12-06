@@ -1764,5 +1764,17 @@ mod tests {
 
         // Disallowed path outside workspace is refused.
         assert!(index_note_refs_in(&state, &outside.to_string_lossy(), src).is_err());
+
+        // Allowed draft and loose notes parse in memory with empty linked_files.
+        let draft = drafts.path().join("szkic.typ");
+        std::fs::write(&draft, "= Draft\n").unwrap();
+        let draft_refs = index_note_refs_in(&state, &draft.to_string_lossy(), src).unwrap();
+        assert!(draft_refs.linked_files.is_empty());
+        assert_eq!(draft_refs.targets.len(), 1);
+
+        let loose_key = state.access.lock().unwrap().allow_file(&outside).unwrap();
+        let loose_refs = index_note_refs_in(&state, &loose_key, src).unwrap();
+        assert!(loose_refs.linked_files.is_empty());
+        assert_eq!(loose_refs.targets.len(), 1);
     }
 }

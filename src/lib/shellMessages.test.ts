@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
+import { m } from "../paraglide/messages.js";
 
 const polish = pl as Record<string, string>;
 const english = en as Record<string, string>;
@@ -148,5 +149,46 @@ describe("shell copy", () => {
       expect(polish[name], `pl ${name}`).not.toContain("{key}");
       expect(english[name], `en ${name}`).not.toContain("{key}");
     }
+  });
+
+  // covers: spec 0014 AC-15
+  it("defines every spec 0014 smart suggestion copy key in Polish and English with literal backslash in suggest_latex_from", () => {
+    const spec0014Keys: Record<string, string[]> = {
+      trigger_suggest: [],
+      settings_autocomplete: [],
+      settings_autocomplete_hint: [],
+      suggest_listbox_label: [],
+      suggest_kind_snippet: [],
+      suggest_kind_func: [],
+      suggest_kind_keyword: [],
+      suggest_kind_operator: [],
+      suggest_kind_symbol: [],
+      suggest_kind_heading: [],
+      suggest_kind_figure: [],
+      suggest_kind_label: [],
+      suggest_untitled_figure: [],
+      suggest_auto_label_hint: ["line", "slug"],
+      suggest_from_file: ["file", "line"],
+      suggest_latex_from: ["alias"],
+    };
+
+    for (const [name, expectedPlaceholders] of Object.entries(spec0014Keys)) {
+      expect(polish[name]?.trim(), `pl ${name}`).toBeTruthy();
+      expect(english[name]?.trim(), `en ${name}`).toBeTruthy();
+      expect(placeholders(polish[name]!), `pl placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+      expect(placeholders(english[name]!), `en placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+    }
+
+    // Paraglide renders the literal leading backslash before `{alias}` in both locales.
+    expect(m.suggest_latex_from({ alias: "alpha" }, { locale: "pl" })).toBe(
+      "Alias LaTeX: \\alpha",
+    );
+    expect(m.suggest_latex_from({ alias: "alpha" }, { locale: "en" })).toBe(
+      "LaTeX alias: \\alpha",
+    );
   });
 });

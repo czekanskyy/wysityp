@@ -909,6 +909,19 @@ describe("Edytor źródła", () => {
     }
     const hint = document.getElementById("st-autocomplete-hint");
     expect(hint?.querySelector("code")?.textContent).toBe("@");
+    const autoSwitch = byName('[role="switch"]', copy.autocomplete);
+    expect(autoSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(autoSwitch.getAttribute("aria-describedby")).toBe(
+      "st-autocomplete-hint",
+    );
+    props.view.prefs = { ...props.view.prefs, autocomplete: false };
+    await settle();
+    expect(autoSwitch.getAttribute("aria-checked")).toBe("false");
+    autoSwitch.click();
+    expect(props.onSetting).toHaveBeenLastCalledWith({
+      key: "autocomplete",
+      value: true,
+    });
   });
 
   // covers: AC-18

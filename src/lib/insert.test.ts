@@ -462,4 +462,64 @@ describe("mathSymbolInsertion", () => {
       caret: 7,
     });
   });
+
+  it("preserves display math edge spacing, handles unclosed trailing identifiers, and falls back to glyph in prose", () => {
+    // Display math preserves outer spaces around `$ ... $`
+    const displayExpr = "$ x al $";
+    const displaySpans = classifySpans(
+      displayExpr,
+      0,
+      displayExpr.length,
+    ).spans;
+    const displayEdit = mathSymbolInsertion(
+      displayExpr,
+      4,
+      6,
+      displaySpans,
+      alpha,
+    );
+    expect(
+      displayExpr.slice(0, displayEdit.from) +
+        displayEdit.insert +
+        displayExpr.slice(displayEdit.to),
+    ).toBe("$ x alpha $");
+
+    // Inline math right after operator needs no leading space
+    const inlineOp = "$x+al$";
+    const inlineOpSpans = classifySpans(inlineOp, 0, inlineOp.length).spans;
+    expect(mathSymbolInsertion(inlineOp, 3, 5, inlineOpSpans, alpha)).toEqual({
+      from: 3,
+      to: 5,
+      insert: "alpha",
+      caret: 8,
+    });
+
+    // Unclosed math with following identifier adds trailing space
+    expect(mathSymbolInsertion("$al x", 1, 3, [], alpha)).toEqual({
+      from: 1,
+      to: 3,
+      insert: "alpha",
+      caret: 6,
+    });
+    expect(mathSymbolInsertion("$alx", 1, 3, [], alpha)).toEqual({
+      from: 1,
+      to: 3,
+      insert: "alpha ",
+      caret: 7,
+    });
+    expect(mathSymbolInsertion("$\\leq", 1, 5, [], leq)).toEqual({
+      from: 1,
+      to: 5,
+      insert: "lt.eq",
+      caret: 6,
+    });
+
+    // Outside math delegates to symbolInsertion (glyph)
+    expect(mathSymbolInsertion("Kąt ", 4, 4, [], alpha)).toEqual({
+      from: 4,
+      to: 4,
+      insert: "α",
+      caret: 5,
+    });
+  });
 });
