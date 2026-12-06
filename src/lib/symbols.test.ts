@@ -289,6 +289,18 @@ describe("searchSymbols", () => {
     expect(searchSymbols(words, "equal")).toEqual([]);
   });
 
+  // covers: AC-5 (spec 0013), review 2026-12-05 minor 2
+  it("ranks a LaTeX name with the same letter case first", () => {
+    expect(searchSymbols(entries, "\\Delta")[0].name).toBe("Delta");
+    expect(searchSymbols(entries, "\\delta")[0].name).toBe("delta");
+    expect(searchSymbols(entries, "\\Rightarrow")[0].name).toBe(
+      "arrow.r.double",
+    );
+    expect(searchSymbols(entries, "\\rightarrow")[0].name).toBe("arrow.r");
+    expect(searchSymbols(entries, "\\De")[0].name).toBe("Delta");
+    expect(names(searchSymbols(entries, "\\Delta"))).toContain("delta");
+  });
+
   // covers: AC-5 (spec 0013)
   it("matches a LaTeX name by its start, with at most one leading backslash", () => {
     expect(names(searchSymbols(entries, "\\le"))).toContain("lt.eq");

@@ -88,7 +88,8 @@ const RANK_EXACT = 0;
 const RANK_EXACT_FOLDED = 1;
 const RANK_PREFIX = 2;
 const RANK_WORD = 3;
-const RANK_SUBSTRING = 4;
+const RANK_LATEX_OTHER_CASE = 4;
+const RANK_SUBSTRING = 5;
 
 function wordMatches(entry: SymbolEntry, needle: string): boolean {
   return [...entry.pl, ...entry.en].some((word) =>
@@ -105,14 +106,20 @@ function rankOf(
   entry: SymbolEntry,
   raw: string,
   folded: string,
+  latexRaw: string,
   latexNeedle: string,
 ): number | null {
   if (entry.name === raw || entry.glyph === raw) return RANK_EXACT;
   const name = entry.name.toLowerCase();
   if (name === folded) return RANK_EXACT_FOLDED;
   if (name.startsWith(folded)) return RANK_PREFIX;
-  if (wordMatches(entry, folded) || latexMatches(entry, latexNeedle)) {
-    return RANK_WORD;
+  if (wordMatches(entry, folded)) return RANK_WORD;
+  if (latexMatches(entry, latexNeedle)) {
+    // LaTeX names are case sensitive: `\Delta` is not `\delta`, so a match
+    // only after folding the case ranks after one with the same case.
+    return entry.latex?.startsWith(latexRaw)
+      ? RANK_WORD
+      : RANK_LATEX_OTHER_CASE;
   }
   if (name.includes(folded)) return RANK_SUBSTRING;
   return null;
@@ -120,8 +127,9 @@ function rankOf(
 
 /**
  * Search the whole engine list (AC-5). Ranks an exact name (or glyph) first,
- * then a name prefix, then a catalog word or LaTeX match, then a name
- * substring. Ties keep engine order. A blank query finds nothing.
+ * then a name prefix, then a catalog word or LaTeX match with the same letter
+ * case, then a LaTeX match in another case, then a name substring. Ties keep
+ * engine order. A blank query finds nothing.
  */
 export function searchSymbols(
   entries: readonly SymbolEntry[],
@@ -132,9 +140,10 @@ export function searchSymbols(
   if (!raw) return [];
   const folded = foldPolish(raw);
   const latexNeedle = folded.startsWith("\\") ? folded.slice(1) : folded;
+  const latexRaw = raw.startsWith("\\") ? raw.slice(1) : raw;
   const hits: { entry: SymbolEntry; rank: number; index: number }[] = [];
   entries.forEach((entry, index) => {
-    const rank = rankOf(entry, raw, folded, latexNeedle);
+    const rank = rankOf(entry, raw, folded, latexRaw, latexNeedle);
     if (rank !== null) hits.push({ entry, rank, index });
   });
   hits.sort((a, b) => a.rank - b.rank || a.index - b.index);
