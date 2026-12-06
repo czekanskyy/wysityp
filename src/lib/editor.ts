@@ -52,6 +52,8 @@ import {
   computeAcceptance,
   detectTrigger,
   localLabelChanges,
+  remapByteOffset,
+  remapNoteRefs,
   suggestAt,
 } from "./suggest";
 import type { RankedSuggestion, SuggestTrigger } from "./suggest";
@@ -463,6 +465,7 @@ function buildSuggestInfoNode(item: RankedSuggestion): HTMLElement | null {
 function toSuggestCompletion(
   item: RankedSuggestion,
   live: LiveEditor,
+  builtSource: string,
 ): SuggestCompletion {
   const apply = (
     view: EditorView,
@@ -471,11 +474,33 @@ function toSuggestCompletion(
     to: number,
   ) => {
     if (item.autoLabel) {
+      const currentSource = view.state.doc.toString();
+      const insertByte =
+        currentSource === builtSource
+          ? item.autoLabel.insertByte
+          : remapByteOffset(
+              builtSource,
+              currentSource,
+              item.autoLabel.insertByte,
+            );
+      if (insertByte === null) {
+        const refInsert = `@${item.autoLabel.slug}`;
+        view.dispatch({
+          changes: { from, to, insert: refInsert },
+          selection: { anchor: from + refInsert.length },
+          scrollIntoView: true,
+          annotations: [
+            pickedCompletion.of(completion),
+            Transaction.userEvent.of("input.complete"),
+          ],
+        });
+        return;
+      }
       const edit = localLabelChanges(
-        view.state.doc.toString(),
+        currentSource,
         from,
         to,
-        item.autoLabel.insertByte,
+        insertByte,
         item.autoLabel.slug,
       );
       view.dispatch({
@@ -546,10 +571,17 @@ function buildSuggestResult(
 ): CompletionResult | null {
   const bridge = live.suggest;
   if (!bridge) return null;
-  const noteRefs =
+  const liveCached = bridge.getNoteRefs?.() ?? null;
+  const anchor =
     overrideNoteRefs !== undefined
       ? overrideNoteRefs
-      : (bridge.getNoteRefs?.()?.refs ?? null);
+        ? { source, refs: overrideNoteRefs }
+        : null
+      : liveCached;
+  const noteRefs =
+    trigger.kind === "ref" && anchor
+      ? remapNoteRefs(anchor.source, anchor.refs, source)
+      : (anchor?.refs ?? null);
   const ranked = suggestAt(trigger, {
     completions: bridge.getCompletions(),
     symbols: bridge.getSymbols(),
@@ -562,7 +594,7 @@ function buildSuggestResult(
     untitledFigure: m.suggest_untitled_figure(),
   });
   if (ranked.length === 0) return null;
-  const options = ranked.map((item) => toSuggestCompletion(item, live));
+  const options = ranked.map((item) => toSuggestCompletion(item, live, source));
   return {
     from: trigger.from,
     to: trigger.to,
@@ -596,6 +628,46 @@ function buildSuggestResult(
           filter: false,
         };
       }
+      if (nextTrigger.kind === "ref") {
+        const currentCached = bridge.getNoteRefs?.() ?? null;
+        const nextAnchor =
+          currentCached && currentCached.source === nextSource
+            ? currentCached
+            : (currentCached ?? (noteRefs ? { source, refs: noteRefs } : null));
+        if (!nextAnchor) {
+          return bridge.refreshNoteRefs
+            ? null
+            : (buildSuggestResult(nextTrigger, live, nextSource, null) ?? {
+                from: nextContext.pos,
+                to: nextContext.pos,
+                options: [],
+                filter: false,
+              });
+        }
+        const remapped = remapNoteRefs(
+          nextAnchor.source,
+          nextAnchor.refs,
+          nextSource,
+        );
+        if (remapped === null) {
+          return bridge.refreshNoteRefs
+            ? null
+            : (buildSuggestResult(nextTrigger, live, nextSource, null) ?? {
+                from: nextContext.pos,
+                to: nextContext.pos,
+                options: [],
+                filter: false,
+              });
+        }
+        return (
+          buildSuggestResult(nextTrigger, live, nextSource, remapped) ?? {
+            from: nextContext.pos,
+            to: nextContext.pos,
+            options: [],
+            filter: false,
+          }
+        );
+      }
       return (
         buildSuggestResult(nextTrigger, live, nextSource) ?? {
           from: nextContext.pos,
@@ -624,16 +696,23 @@ function suggestCompletionSource(live: LiveEditor) {
       if ((!cached || cached.source !== source) && bridge.refreshNoteRefs) {
         return bridge.refreshNoteRefs(source).then((refs) => {
           if (context.aborted) return null;
-          return buildSuggestResult(trigger, live, source, refs);
+          const fallback = bridge.getNoteRefs?.();
+          const resolved =
+            refs ??
+            (fallback && fallback.source === source ? fallback.refs : null);
+          return buildSuggestResult(trigger, live, source, resolved);
         });
       }
       return buildSuggestResult(trigger, live, source);
     }
-    if (
-      bridge.getCompletions().length === 0 &&
-      bridge.getSymbols().length === 0 &&
-      bridge.ensureLoaded
-    ) {
+    const needsCompletions =
+      trigger.kind !== "prose" && bridge.getCompletions().length === 0;
+    const needsSymbols =
+      (trigger.kind === "math" ||
+        trigger.kind === "latex" ||
+        trigger.dottedScope === "sym") &&
+      bridge.getSymbols().length === 0;
+    if ((needsCompletions || needsSymbols) && bridge.ensureLoaded) {
       return bridge.ensureLoaded().then(() => {
         if (context.aborted) return null;
         return buildSuggestResult(trigger, live, source);

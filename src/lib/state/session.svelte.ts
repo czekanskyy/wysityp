@@ -321,8 +321,19 @@ export class Session {
   private typstCompletions: TypstCompletion[] = [];
   private symbolEntries: SymbolEntry[] = [];
   /** Cached references for the active tab's live buffer (spec 0014, AC-11). */
-  private noteRefs: { tabId: number; source: string; refs: NoteRefs } | null =
-    null;
+  private noteRefs: {
+    tabId: number;
+    path: string;
+    source: string;
+    refs: NoteRefs;
+  } | null = null;
+  private noteRefsPending: {
+    tabId: number;
+    path: string;
+    source: string;
+    turn: number;
+    promise: Promise<NoteRefs | null>;
+  } | null = null;
   /** Cached read-only `<label>` references for the open workspace folder. */
   private workspaceRefs: FileRefs[] = [];
   private noteRefsTurn = 0;
@@ -377,10 +388,14 @@ export class Session {
       getSymbols: () => this.symbolEntries,
       getRecentSymbols: () => this.recentSymbols,
       getLocale: () => this.locale,
-      getNoteRefs: () =>
-        this.noteRefs && this.noteRefs.tabId === this.activeId
+      getNoteRefs: () => {
+        const active = this.active;
+        if (!active || !this.noteRefs) return null;
+        return this.noteRefs.tabId === active.id &&
+          this.noteRefs.path === this.noteRefPathOf(active)
           ? { source: this.noteRefs.source, refs: this.noteRefs.refs }
-          : null,
+          : null;
+      },
       getWorkspaceRefs: () => this.workspaceRefs,
       ensureLoaded: () => this.ensureSuggestLoaded(),
       refreshNoteRefs: (source) => this.refreshNoteRefs(source),
@@ -1500,9 +1515,14 @@ export class Session {
     await Promise.all(tasks);
   }
 
+  private noteRefPathOf(tab: TabModel): string {
+    return tab.kind === "template" ? `template:${tab.key}` : tab.key;
+  }
+
   /** Memory-only reference caches exposed for tests and inspection (spec 0014, AC-11). */
   get cachedNoteRefs(): {
     tabId: number;
+    path: string;
     source: string;
     refs: NoteRefs;
   } | null {
@@ -1519,24 +1539,53 @@ export class Session {
     if (!tab) {
       this.noteRefsTurn += 1;
       this.noteRefs = null;
+      this.noteRefsPending = null;
       return null;
     }
     const tabId = tab.id;
-    const path = tab.kind === "template" ? `template:${tab.key}` : tab.key;
+    const path = this.noteRefPathOf(tab);
     const source = sourceOverride ?? this.editor?.getText() ?? tab.text;
-    const turn = ++this.noteRefsTurn;
-    try {
-      const refs = await Promise.resolve().then(() =>
-        api.indexNoteRefs(path, source),
-      );
-      if (turn === this.noteRefsTurn && this.activeId === tabId) {
-        this.noteRefs = { tabId, source, refs };
-        return refs;
-      }
-      return null;
-    } catch {
-      return null;
+    if (
+      this.noteRefsPending &&
+      this.noteRefsPending.tabId === tabId &&
+      this.noteRefsPending.path === path &&
+      this.noteRefsPending.source === source
+    ) {
+      return this.noteRefsPending.promise;
     }
+    const turn = ++this.noteRefsTurn;
+    const promise = (async (): Promise<NoteRefs | null> => {
+      try {
+        const refs = await Promise.resolve().then(() =>
+          api.indexNoteRefs(path, source),
+        );
+        const activeNow = this.active;
+        const stillMatchesActive =
+          activeNow?.id === tabId && this.noteRefPathOf(activeNow) === path;
+        if (turn === this.noteRefsTurn && stillMatchesActive) {
+          this.noteRefs = { tabId, path, source, refs };
+          return refs;
+        }
+        if (
+          stillMatchesActive &&
+          this.noteRefs &&
+          this.noteRefs.tabId === tabId &&
+          this.noteRefs.path === path &&
+          this.noteRefs.source === source
+        ) {
+          return this.noteRefs.refs;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        if (this.noteRefsPending?.turn === turn) {
+          this.noteRefsPending = null;
+        }
+      }
+    })();
+    this.noteRefsPending = { tabId, path, source, turn, promise };
+    return promise;
   }
 
   /** Walks `.typ` files in the open workspace via Rust; drops stale async replies. */
@@ -2270,6 +2319,7 @@ export class Session {
     if (!editor) return;
     this.selectionToolbar = null;
     if (action === "color") {
+      editor.closeSuggest();
       this.colorMenuOpen = true;
       return;
     }
@@ -2484,19 +2534,10 @@ export class Session {
         this.editor?.focus();
         return false;
       case "trigger-suggest":
-        if (
-          this.startVisible ||
-          !this.editor ||
-          this.settingsOpen ||
-          this.symbolsOpen ||
-          this.shortcutsOpen ||
-          this.newNoteOpen ||
-          this.pendingDelete !== ""
-        ) {
-          return false;
-        }
+        if (!this.canTriggerSuggest()) return false;
         this.palette = "closed";
         requestAnimationFrame(() => {
+          if (!this.canTriggerSuggest() || this.palette !== "closed") return;
           this.editor?.focus();
           this.editor?.triggerSuggest();
         });
@@ -2504,6 +2545,18 @@ export class Session {
       default:
         return false;
     }
+  }
+
+  private canTriggerSuggest(): boolean {
+    return (
+      !this.startVisible &&
+      this.editor !== undefined &&
+      !this.settingsOpen &&
+      !this.symbolsOpen &&
+      !this.shortcutsOpen &&
+      !this.newNoteOpen &&
+      this.pendingDelete === ""
+    );
   }
 
   private returnFocus(): void {
@@ -3569,6 +3622,7 @@ export class Session {
       } else {
         this.noteRefsTurn += 1;
         this.noteRefs = null;
+        this.noteRefsPending = null;
       }
     }
     this.persist();
@@ -3819,7 +3873,15 @@ export class Session {
         });
         this.applyEditorChrome();
       }
-      if (!placed.draft) await this.refreshRecents();
+      if (!placed.draft) {
+        await this.refreshRecents();
+        if (this.activeId === id) {
+          this.noteRefsTurn += 1;
+          this.noteRefs = null;
+          this.noteRefsPending = null;
+          void this.refreshNoteRefs();
+        }
+      }
       await this.refreshDrafts();
       if (this.rootName) {
         await this.refreshTree();
@@ -3915,6 +3977,10 @@ export class Session {
     if (notePath !== before) {
       this.editorShared.notePath = notePath;
       this.editor?.setNotePath(notePath);
+      this.noteRefsTurn += 1;
+      this.noteRefs = null;
+      this.noteRefsPending = null;
+      void this.refreshNoteRefs();
     }
   }
 

@@ -12,6 +12,7 @@ import { EditorSelection, EditorState, Transaction } from "@codemirror/state";
 import type { TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { NoteRefs } from "../bindings";
 import type { MathFormula } from "./math";
 import { EDITOR_PREF_DEFAULTS } from "./editorPrefs";
 import {
@@ -1224,6 +1225,209 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
     // Single Ctrl+Z reverts BOTH `@fig-wykres-calki` and `<fig-wykres-calki>`.
     ed.undo();
     expect(ed.getText()).toBe(below);
+  });
+
+  // covers: spec 0014 AC-9, AC-10, AC-11
+  it("remaps stale noteRefs offsets while typing @prefix before debounce flush and keeps heading self-exclusion", async () => {
+    const waitForActive = async (editor: EditorHandle): Promise<void> => {
+      const deadline = Date.now() + 1500;
+      while (completionStatus(editor.getState()) !== "active") {
+        if (Date.now() > deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+    };
+
+    // Case 1: typing `@hea` above an unlabelled heading while getNoteRefs still holds pre-edit bytes
+    const initial = "Zobacz @\n\n= Heading\n";
+    const headingStart = initial.indexOf("= Heading");
+    const headingEnd = initial.indexOf("\n", headingStart);
+    const cachedSnapshot: NoteRefs = {
+      targets: [
+        {
+          kind: "heading",
+          label: null,
+          title: "Heading",
+          file: "a.typ",
+          line: 3,
+          start_byte: headingStart,
+          end_byte: headingEnd,
+          insert_byte: headingEnd,
+        },
+      ],
+      linked_files: [],
+    };
+    const { handle: ed, host } = mountEditor(initial, {
+      rendered: false,
+      suggest: {
+        getCompletions: () => [],
+        getSymbols: () => [],
+        getRecentSymbols: () => [],
+        getLocale: () => "pl",
+        getNoteRefs: () => ({ source: initial, refs: cachedSnapshot }),
+        getWorkspaceRefs: () => [],
+      },
+    });
+    const atCaret = initial.indexOf("@") + 1;
+    ed.setSelection(atCaret);
+    ed.triggerSuggest();
+    await waitForActive(ed);
+
+    const view = EditorView.findFromDOM(
+      host.querySelector<HTMLElement>(".cm-editor")!,
+    )!;
+    view.dispatch({
+      changes: { from: atCaret, to: atCaret, insert: "hea" },
+      selection: { anchor: atCaret + 3 },
+      userEvent: "input.type",
+    });
+    await waitForActive(ed);
+
+    const cmContent = host.querySelector<HTMLElement>(".cm-content")!;
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    expect(ed.getText()).toBe("Zobacz @heading\n\n= Heading <heading>\n");
+    ed.undo();
+    expect(ed.getText()).toBe("Zobacz @hea\n\n= Heading\n");
+
+    // Case 2: typing `@h` inside `= Heading @` still excludes `= Heading` itself
+    const selfSrc = "= Heading @";
+    const selfRefs: NoteRefs = {
+      targets: [
+        {
+          kind: "heading",
+          label: null,
+          title: "Heading @",
+          file: "a.typ",
+          line: 1,
+          start_byte: 0,
+          end_byte: selfSrc.length,
+          insert_byte: selfSrc.length,
+        },
+      ],
+      linked_files: [],
+    };
+    const { handle: selfEd, host: selfHost } = mountEditor(selfSrc, {
+      rendered: false,
+      suggest: {
+        getCompletions: () => [],
+        getSymbols: () => [],
+        getRecentSymbols: () => [],
+        getLocale: () => "pl",
+        getNoteRefs: () => ({ source: selfSrc, refs: selfRefs }),
+        getWorkspaceRefs: () => [],
+      },
+    });
+    selfEd.setSelection(selfSrc.length);
+    selfEd.triggerSuggest();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const selfView = EditorView.findFromDOM(
+      selfHost.querySelector<HTMLElement>(".cm-editor")!,
+    )!;
+    selfView.dispatch({
+      changes: {
+        from: selfSrc.length,
+        to: selfSrc.length,
+        insert: "h",
+      },
+      selection: { anchor: selfSrc.length + 1 },
+      userEvent: "input.type",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(completionStatus(selfEd.getState())).toBeNull();
+  });
+
+  // covers: spec 0014 AC-6
+  it("retries ensureLoaded on partial startup failure when either completions or symbols are missing", async () => {
+    const waitForActive = async (editor: EditorHandle): Promise<void> => {
+      const deadline = Date.now() + 1500;
+      while (completionStatus(editor.getState()) !== "active") {
+        if (Date.now() > deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+    };
+
+    // 1. Symbols loaded, completions empty -> `#em` retries ensureLoaded
+    let completionsLoaded = false;
+    const ensureCompletions = vi.fn(async () => {
+      completionsLoaded = true;
+    });
+    const { handle: hashEd } = mountEditor("#em", {
+      rendered: false,
+      suggest: {
+        getCompletions: () =>
+          completionsLoaded
+            ? [
+                {
+                  name: "emph",
+                  scope: "global",
+                  kind: "func",
+                  signature: "(body)",
+                  docs: "Emphasis.",
+                },
+              ]
+            : [],
+        getSymbols: () => [
+          {
+            name: "alpha",
+            glyph: "α",
+            category: "greek",
+            pl: [],
+            en: [],
+            latex: "alpha",
+          },
+        ],
+        getRecentSymbols: () => [],
+        getLocale: () => "pl",
+        ensureLoaded: ensureCompletions,
+      },
+    });
+    hashEd.setSelection(3);
+    hashEd.triggerSuggest();
+    await waitForActive(hashEd);
+    expect(ensureCompletions).toHaveBeenCalledTimes(1);
+    expect(completionStatus(hashEd.getState())).toBe("active");
+
+    // 2. Completions loaded, symbols empty -> `$al$` retries ensureLoaded
+    let symbolsLoaded = false;
+    const ensureSymbols = vi.fn(async () => {
+      symbolsLoaded = true;
+    });
+    const { handle: mathEd } = mountEditor("$al$", {
+      rendered: false,
+      suggest: {
+        getCompletions: () => [
+          {
+            name: "emph",
+            scope: "global",
+            kind: "func",
+            signature: "(body)",
+            docs: "Emphasis.",
+          },
+        ],
+        getSymbols: () =>
+          symbolsLoaded
+            ? [
+                {
+                  name: "alpha",
+                  glyph: "α",
+                  category: "greek",
+                  pl: [],
+                  en: [],
+                  latex: "alpha",
+                },
+              ]
+            : [],
+        getRecentSymbols: () => [],
+        getLocale: () => "pl",
+        ensureLoaded: ensureSymbols,
+      },
+    });
+    mathEd.setSelection(3);
+    mathEd.triggerSuggest();
+    await waitForActive(mathEd);
+    expect(ensureSymbols).toHaveBeenCalledTimes(1);
+    expect(completionStatus(mathEd.getState())).toBe("active");
   });
 
   // covers: spec 0014 AC-16, AC-18

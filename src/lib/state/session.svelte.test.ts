@@ -3784,6 +3784,76 @@ describe("reference cache lifecycle and turn counters", () => {
     expect(session.cachedNoteRefs?.refs.targets[0]?.label).toBe("new-h");
     expect(session.cachedNoteRefs?.refs.linked_files).toEqual([]);
   });
+
+  it("coalesces overlapping same-source refreshNoteRefs calls without nulling results", async () => {
+    const session = await start();
+    session.tabs = [
+      {
+        id: 1,
+        kind: "note",
+        key: "a.typ",
+        title: "a.typ",
+        text: "= Sam\n",
+        eol: "\n",
+        origin: "",
+        dirty: false,
+        savePhase: "saved",
+        conflict: false,
+        reloadArmed: false,
+        saveFailed: false,
+        preview: false,
+        revision: 0,
+        epoch: 1,
+        place: { anchor: 0, head: 0, scrollTop: 0, scrollLeft: 0 },
+      },
+    ];
+    session.activeId = 1;
+
+    let resolveShared!: (refs: {
+      targets: {
+        kind: "heading";
+        label: string | null;
+        title: string;
+        file: string;
+        line: number;
+        start_byte: number | null;
+        end_byte: number | null;
+        insert_byte: number | null;
+      }[];
+      linked_files: string[];
+    }) => void;
+    api.indexNoteRefs.mockClear();
+    api.indexNoteRefs.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveShared = resolve;
+        }),
+    );
+
+    const first = session.refreshNoteRefs("= Sam\n");
+    const second = session.refreshNoteRefs("= Sam\n");
+    await Promise.resolve();
+    expect(api.indexNoteRefs).toHaveBeenCalledTimes(1);
+
+    const resolvedRefs = {
+      targets: [
+        {
+          kind: "heading" as const,
+          label: "sam",
+          title: "Sam",
+          file: "a.typ",
+          line: 1,
+          start_byte: 0,
+          end_byte: 5,
+          insert_byte: null,
+        },
+      ],
+      linked_files: ["inc.typ"],
+    };
+    resolveShared(resolvedRefs);
+    expect(await first).toEqual(resolvedRefs);
+    expect(await second).toEqual(resolvedRefs);
+  });
 });
 
 // covers: spec 0014 AC-12, AC-14, AC-15
@@ -3872,6 +3942,20 @@ describe("trigger-suggest action and autocomplete setting", () => {
       rafCallbacks[0]!(0);
       expect(focus).toHaveBeenCalledTimes(1);
       expect(triggerSuggest).toHaveBeenCalledTimes(1);
+
+      // Re-checking inside rAF aborts if a modal or start page opened before the frame ran.
+      session.palette = "commands";
+      expect(session.perform("trigger-suggest")).toBe(true);
+      session.settingsOpen = true;
+      rafCallbacks[1]!(0);
+      expect(triggerSuggest).toHaveBeenCalledTimes(1);
+      session.settingsOpen = false;
+
+      // Opening colour menu from the editor closes any active suggestion popup.
+      session.runEditorFormat("color");
+      expect(closeSuggest).toHaveBeenCalledTimes(1);
+      expect(session.colorMenuOpen).toBe(true);
+      session.colorMenuOpen = false;
 
       // Toggling autocomplete pushes live prefs to the editor.
       api.setSetting.mockResolvedValue(settings({ autocomplete: false }));
@@ -4058,5 +4142,104 @@ describe("trigger-suggest action and autocomplete setting", () => {
     }
     expect(session.cachedNoteRefs).toBeNull();
     stage.unmount();
+  });
+
+  it("refreshes noteRefs when openFolderNow adopts an open loose note or saveDraftAs saves into the workspace", async () => {
+    const loosePath = "C:\\Temp\\loose.typ";
+    const adoptedPath = "loose.typ";
+    api.openWorkspace.mockResolvedValue({
+      root_name: "Semestr",
+      notes: [adoptedPath],
+    });
+    api.listTree.mockResolvedValue([
+      { name: adoptedPath, path: adoptedPath, kind: "note", children: [] },
+    ]);
+    api.adoptOpenPaths.mockResolvedValue([adoptedPath]);
+    api.releaseWorkspacePaths.mockImplementation(
+      async (keys: string[]) => keys,
+    );
+    api.listRecentNotes.mockResolvedValue([]);
+    api.renderNote.mockResolvedValue({
+      pages: [],
+      diagnostics: [],
+      revision: 1,
+    });
+    api.indexWorkspaceRefs.mockResolvedValue({ files: [] });
+    api.indexNoteRefs.mockImplementation(async (path: string) => ({
+      targets: [],
+      linked_files: path === adoptedPath ? ["defs.typ"] : [],
+    }));
+
+    const session = await start(settings({ autosave: false }));
+    session.tabs = [
+      {
+        id: 1,
+        kind: "note",
+        key: loosePath,
+        title: "loose.typ",
+        text: '#include "defs.typ"\n',
+        eol: "\n",
+        origin: "",
+        dirty: false,
+        savePhase: "saved",
+        conflict: false,
+        reloadArmed: false,
+        saveFailed: false,
+        preview: false,
+        revision: 0,
+        epoch: 1,
+        place: { anchor: 0, head: 0, scrollTop: 0, scrollLeft: 0 },
+      },
+    ];
+    session.activeId = 1;
+    await session.refreshNoteRefs('#include "defs.typ"\n');
+    expect(session.cachedNoteRefs?.refs.linked_files).toEqual([]);
+
+    api.indexNoteRefs.mockClear();
+    await session.openFolder();
+    await settle();
+    expect(api.indexNoteRefs).toHaveBeenCalledWith(
+      adoptedPath,
+      '#include "defs.typ"\n',
+    );
+    expect(session.cachedNoteRefs?.refs.linked_files).toEqual(["defs.typ"]);
+
+    // Draft saved as workspace note refreshes noteRefs too
+    const draftPath = "C:\\Data\\drafts\\draft.typ";
+    session.tabs = [
+      {
+        id: 2,
+        kind: "draft",
+        key: draftPath,
+        title: "draft.typ",
+        text: '#import "macros.typ": *\n',
+        eol: "\n",
+        origin: "",
+        dirty: false,
+        savePhase: "saved",
+        conflict: false,
+        reloadArmed: false,
+        saveFailed: false,
+        preview: false,
+        revision: 0,
+        epoch: 1,
+        place: { anchor: 0, head: 0, scrollTop: 0, scrollLeft: 0 },
+      },
+    ];
+    session.activeId = 2;
+    api.saveDraftAs.mockResolvedValue({
+      path: "saved.typ",
+      text: '#import "macros.typ": *\n',
+      fingerprint: { size: 24, modified: 2 },
+      draft: false,
+      template: false,
+    });
+    api.indexNoteRefs.mockClear();
+    await session.saveActive();
+    await settle();
+    expect(api.indexNoteRefs).toHaveBeenCalledWith(
+      "saved.typ",
+      '#import "macros.typ": *\n',
+    );
   });
 });

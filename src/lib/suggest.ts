@@ -1183,6 +1183,149 @@ export function slugifyLabel(
   }
 }
 
+type SingleTextDiff = {
+  editStartByte: number;
+  oldEndByte: number;
+  deltaByte: number;
+  structural: boolean;
+};
+
+function clampHighSurrogate(text: string, index: number): number {
+  if (index <= 0 || index >= text.length) return index;
+  const code = text.charCodeAt(index - 1);
+  return code >= 0xd800 && code <= 0xdbff ? index - 1 : index;
+}
+
+function diffSingleEdit(oldSource: string, newSource: string): SingleTextDiff {
+  const minLen = Math.min(oldSource.length, newSource.length);
+  let prefixLen = 0;
+  while (
+    prefixLen < minLen &&
+    oldSource.charCodeAt(prefixLen) === newSource.charCodeAt(prefixLen)
+  ) {
+    prefixLen += 1;
+  }
+  prefixLen = clampHighSurrogate(oldSource, prefixLen);
+
+  let suffixLen = 0;
+  const maxSuffix = minLen - prefixLen;
+  while (
+    suffixLen < maxSuffix &&
+    oldSource.charCodeAt(oldSource.length - 1 - suffixLen) ===
+      newSource.charCodeAt(newSource.length - 1 - suffixLen)
+  ) {
+    suffixLen += 1;
+  }
+  if (suffixLen > 0) {
+    const oldLow = oldSource.charCodeAt(oldSource.length - suffixLen);
+    if (oldLow >= 0xdc00 && oldLow <= 0xdfff) suffixLen -= 1;
+  }
+
+  const oldEndIdx = oldSource.length - suffixLen;
+  const newEndIdx = newSource.length - suffixLen;
+  const deleted = oldSource.slice(prefixLen, oldEndIdx);
+  const inserted = newSource.slice(prefixLen, newEndIdx);
+  const structural = /[\r\n<>#=]/.test(deleted) || /[\r\n<>#=]/.test(inserted);
+
+  const editStartByte = utf8Encoder.encode(
+    oldSource.slice(0, prefixLen),
+  ).length;
+  const oldEndByte = utf8Encoder.encode(oldSource.slice(0, oldEndIdx)).length;
+  const newEndByte = utf8Encoder.encode(newSource.slice(0, newEndIdx)).length;
+
+  return {
+    editStartByte,
+    oldEndByte,
+    deltaByte: newEndByte - oldEndByte,
+    structural,
+  };
+}
+
+/**
+ * Remaps cached current-note ref byte offsets across a single non-structural
+ * edit (such as typing `@prefix`). Returns `null` when a structural character
+ * changed or an edit crosses a target boundary so callers refresh from Rust.
+ */
+export function remapNoteRefs(
+  cachedSource: string,
+  cachedRefs: NoteRefs,
+  nextSource: string,
+): NoteRefs | null {
+  if (cachedSource === nextSource) return cachedRefs;
+  const diff = diffSingleEdit(cachedSource, nextSource);
+  if (diff.structural) return null;
+
+  const { editStartByte, oldEndByte, deltaByte } = diff;
+  const remappedTargets: RefTarget[] = [];
+
+  for (const target of cachedRefs.targets) {
+    if (target.start_byte == null || target.end_byte == null) {
+      remappedTargets.push(target);
+      continue;
+    }
+    const {
+      start_byte: startByte,
+      end_byte: endByte,
+      insert_byte: insertByte,
+    } = target;
+    if (endByte < editStartByte) {
+      remappedTargets.push(target);
+      continue;
+    }
+    if (startByte > oldEndByte) {
+      remappedTargets.push({
+        ...target,
+        start_byte: startByte + deltaByte,
+        end_byte: endByte + deltaByte,
+        insert_byte: insertByte == null ? null : insertByte + deltaByte,
+      });
+      continue;
+    }
+    if (editStartByte > startByte && oldEndByte <= endByte) {
+      const nextEnd = Math.max(startByte, endByte + deltaByte);
+      const nextInsert =
+        insertByte == null
+          ? null
+          : insertByte >= oldEndByte
+            ? Math.max(startByte, insertByte + deltaByte)
+            : insertByte;
+      remappedTargets.push({
+        ...target,
+        end_byte: nextEnd,
+        insert_byte: nextInsert,
+      });
+      continue;
+    }
+    return null;
+  }
+
+  return {
+    targets: remappedTargets,
+    linked_files: cachedRefs.linked_files,
+  };
+}
+
+/**
+ * Remaps a single UTF-8 byte offset across a non-structural single edit,
+ * returning `null` if the edit invalidated or crossed that offset.
+ */
+export function remapByteOffset(
+  oldSource: string,
+  newSource: string,
+  byteOffset: number,
+): number | null {
+  if (oldSource === newSource) return byteOffset;
+  const diff = diffSingleEdit(oldSource, newSource);
+  if (diff.structural) return null;
+  if (byteOffset < diff.editStartByte) return byteOffset;
+  if (byteOffset >= diff.oldEndByte) {
+    return diff.editStartByte <= diff.oldEndByte
+      ? Math.max(diff.editStartByte, byteOffset + diff.deltaByte)
+      : null;
+  }
+  return null;
+}
+
 export type LocalLabelEdit = {
   changes: ChangeSpec[];
   caret: number;

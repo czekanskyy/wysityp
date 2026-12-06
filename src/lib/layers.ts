@@ -79,7 +79,9 @@ function fieldTakesEscape(event: KeyboardEvent): boolean {
     // Leave the key to CodeMirror, which closes the tooltip, snippet, or panel.
     return (
       field !== null ||
-      editor.querySelector(".cm-tooltip, .cm-snippetField") !== null
+      editor.querySelector(
+        ".cm-tooltip, .cm-snippetField, .cm-snippetFieldPosition",
+      ) !== null
     );
   }
   if (!field || field.readOnly || field.disabled) return false;

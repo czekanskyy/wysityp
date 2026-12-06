@@ -233,6 +233,28 @@ describe("Esc from a field under the sidebar and start layers", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  // covers: spec 0014 AC-5, AC-17
+  it("leaves Esc to the editor while an empty snippet placeholder is active", () => {
+    const close = vi.fn();
+    open("sidebar", close);
+    const editor = mount(document.createElement("div"));
+    editor.className = "cm-editor";
+    const content = document.createElement("div");
+    content.className = "cm-content";
+    const pos = document.createElement("span");
+    pos.className = "cm-snippetFieldPosition";
+    content.append(pos);
+    editor.append(content);
+
+    const event = pressOn(content);
+    expect(close).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+
+    pos.remove();
+    pressOn(content);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves Esc to a field inside the editor, such as its search panel", () => {
     const close = vi.fn();
     open("start", close);

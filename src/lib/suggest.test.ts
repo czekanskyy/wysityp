@@ -9,6 +9,8 @@ import {
   detectTrigger,
   loadTypstCompletions,
   localLabelChanges,
+  remapByteOffset,
+  remapNoteRefs,
   resetTypstCompletionsCache,
   slugifyLabel,
   suggestAt,
@@ -1228,5 +1230,91 @@ describe("additional edge cases across triggers, ranking, acceptance, and refs",
     expect(first).toBe(SAMPLE_COMPLETIONS);
     expect(second).toBe(SAMPLE_COMPLETIONS);
     expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it("remaps downstream, interior, and upstream ref byte offsets across non-structural edits and rejects structural edits", () => {
+    const enc = new TextEncoder();
+    const base = "= Wstęp <wstep>\n\n🚀 Zobacz @\n\n= Całka oznaczona\n";
+    const wstepEnd = enc.encode("= Wstęp <wstep>").length;
+    const calkaStart = enc.encode("= Wstęp <wstep>\n\n🚀 Zobacz @\n\n").length;
+    const calkaEnd = enc.encode(
+      "= Wstęp <wstep>\n\n🚀 Zobacz @\n\n= Całka oznaczona",
+    ).length;
+    const cached: NoteRefs = {
+      targets: [
+        {
+          kind: "heading",
+          label: "wstep",
+          title: "Wstęp",
+          file: "a.typ",
+          line: 1,
+          start_byte: 0,
+          end_byte: wstepEnd,
+          insert_byte: null,
+        },
+        {
+          kind: "heading",
+          label: null,
+          title: "Całka oznaczona",
+          file: "a.typ",
+          line: 5,
+          start_byte: calkaStart,
+          end_byte: calkaEnd,
+          insert_byte: calkaEnd,
+        },
+      ],
+      linked_files: ["other.typ"],
+    };
+
+    // Typing non-ASCII text at `@` shifts downstream `Całka oznaczona` by UTF-8 byte delta
+    const typed = "= Wstęp <wstep>\n\n🚀 Zobacz @cał\n\n= Całka oznaczona\n";
+    const delta = enc.encode("cał").length;
+    const remapped = remapNoteRefs(base, cached, typed)!;
+    expect(remapped.targets[0]).toEqual(cached.targets[0]);
+    expect(remapped.targets[1]?.start_byte).toBe(calkaStart + delta);
+    expect(remapped.targets[1]?.end_byte).toBe(calkaEnd + delta);
+    expect(remapped.targets[1]?.insert_byte).toBe(calkaEnd + delta);
+    expect(remapByteOffset(base, typed, calkaEnd)).toBe(calkaEnd + delta);
+
+    // Backspacing back removes the delta cleanly
+    const backspaced = remapNoteRefs(typed, remapped, base)!;
+    expect(backspaced.targets[1]?.insert_byte).toBe(calkaEnd);
+
+    // Typing `@h` inside `= Heading @` stretches end_byte & insert_byte so self-exclusion stays inclusive
+    const headingBase = "= Heading @";
+    const hLen = enc.encode(headingBase).length;
+    const hCached: NoteRefs = {
+      targets: [
+        {
+          kind: "heading",
+          label: null,
+          title: "Heading @",
+          file: "a.typ",
+          line: 1,
+          start_byte: 0,
+          end_byte: hLen,
+          insert_byte: hLen,
+        },
+      ],
+      linked_files: [],
+    };
+    const headingTyped = "= Heading @h";
+    const hRemapped = remapNoteRefs(headingBase, hCached, headingTyped)!;
+    expect(hRemapped.targets[0]?.start_byte).toBe(0);
+    expect(hRemapped.targets[0]?.end_byte).toBe(hLen + 1);
+    expect(hRemapped.targets[0]?.insert_byte).toBe(hLen + 1);
+
+    // Editing at byte 0 (`x= Heading`) alters syntax boundary -> null
+    expect(remapNoteRefs("= Heading", hCached, "x= Heading")).toBeNull();
+
+    // Structural edits (`\n`, `<`, `>`, `#`, `=`) return null so Rust re-parses
+    expect(
+      remapNoteRefs(
+        base,
+        cached,
+        "= Wstęp <wstep>\n\n🚀 Zobacz @\n= New\n\n= Całka oznaczona\n",
+      ),
+    ).toBeNull();
+    expect(remapByteOffset(base, `${base}\n`, calkaEnd)).toBeNull();
   });
 });
