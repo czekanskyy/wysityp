@@ -266,10 +266,18 @@ As a student types, offer Typst functions, math symbols, ready made pieces of co
 - [x] Verify it: `/check verify smart suggestions for Typst and math`
 - [x] Test it: `/test smart suggestions for Typst and math`
 
-### 11. Spell checking in Polish and English · needs a decision
+### 11. Spell checking in Polish and English
 Check spelling as students type, in Polish and in English, underline mistakes on the rendered page, offer corrections, respect math and Typst commands, and let students teach the checker words from their own subjects.
 **Done when:** a Polish paragraph and an English paragraph in one note are each checked in their own language, symbols and commands are never flagged, and a word a student adds stays accepted across notes.
-- [ ] Design it (spec): `/architect spell checking in Polish and English`
+**Spec:** [0015. Spell checking in Polish and English](../specs/0015-spell-checking/index.md)
+- [x] Design it (spec): `/architect spell checking in Polish and English`
+- [ ] Build it: `/develop spell checking in Polish and English`
+  - [ ] Rust Hunspell engine, bundled dictionaries, CST prose extractor, and personal dictionary (milestone 1: AC-1 to AC-6)
+  - [ ] Editor underlines, live debounced checking, active word protection, and `spellcheck` toggle (milestone 2: AC-8, AC-9, AC-12, part of AC-16)
+  - [ ] Corrections menu (right click and `Alt+Enter`), `"Enter"` shortcut support, and session ignore (milestone 3: AC-7, AC-10, AC-11, AC-14, AC-15, part of AC-16)
+  - [ ] Personal dictionary UI in Settings, complete PL/EN copy, and cross view verification (milestone 4: AC-13, AC-16, full AC-1 to AC-16)
+- [ ] Verify it: `/check verify spell checking in Polish and English`
+- [ ] Test it: `/test spell checking in Polish and English`
 
 ### 8. Tables, code, images and links
 Grow the page beyond prose and math with tables you can edit on the page, code blocks with clear structure, images you paste or drop into a note, and links that open where they promise.
