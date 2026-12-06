@@ -252,10 +252,18 @@ Full math support that feels quick in a lecture: insert math inline or as its ow
 - [x] Verify it: `/check verify math editing`
 - [x] Test it: `/test math editing`
 
-### 13. Smart suggestions for Typst and math · needs a decision
+### 13. Smart suggestions for Typst and math
 As a student types, offer Typst functions, math symbols, ready made pieces of content, and pointers to headings, labels and figures in their own notes, ranked so the likely thing comes first and the list never gets in the way of fast typing.
 **Done when:** a student can complete a command or symbol without leaving the keyboard, insert a reference to an earlier figure from the same folder of notes, and dismiss suggestions instantly when they just want to write.
-- [ ] Design it (spec): `/architect smart suggestions for Typst and math`
+**Spec:** [0014. Smart suggestions for Typst and math](../specs/0014-smart-suggestions/index.md)
+- [x] Design it (spec): `/architect smart suggestions for Typst and math`
+- [ ] Build it: `/develop smart suggestions for Typst and math`
+  - [ ] Engine completions, curated snippets, and `#` / math popup (milestone 1: AC-1 to AC-7, part of AC-16 and AC-17)
+  - [ ] `@` reference indexer and atomic local auto labelling (milestone 2: AC-8 to AC-11)
+  - [ ] Settings switch, `"Space"` shortcut support, and `trigger-suggest` action (milestone 3: AC-12 to AC-15)
+  - [ ] Cross view polish, overlay safety, and native verification (milestone 4: AC-16 to AC-18)
+- [ ] Verify it: `/check verify smart suggestions for Typst and math`
+- [ ] Test it: `/test smart suggestions for Typst and math`
 
 ### 11. Spell checking in Polish and English · needs a decision
 Check spelling as students type, in Polish and in English, underline mistakes on the rendered page, offer corrections, respect math and Typst commands, and let students teach the checker words from their own subjects.
