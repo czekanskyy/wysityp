@@ -218,12 +218,19 @@ export function symbolInsertion(
       span.kind === "math" && span.closed && from > span.from && to < span.to,
   );
   if (math && at.mode === "math" && end.mode === "math") {
-    const insert = named(
-      symbol.name,
-      charBefore(source, from),
-      charAt(source, to),
-    );
-    return { from, to, insert, caret: from + insert.length };
+    const prev = charBefore(source, from);
+    const next = charAt(source, to);
+    const keepOpenSpace = math.block && from === math.from + 1;
+    const keepCloseSpace = math.block && to === math.to - 1;
+    const before = keepOpenSpace || spaceBeforeName(prev) ? " " : "";
+    const after = keepCloseSpace || spaceAfterName(next) ? " " : "";
+    const insert = `${before}${symbol.name}${after}`;
+    const caret =
+      from +
+      before.length +
+      symbol.name.length +
+      (keepCloseSpace ? 0 : after.length);
+    return { from, to, insert, caret };
   }
   const insert =
     at.mode === "markup"

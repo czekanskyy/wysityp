@@ -277,6 +277,15 @@ describe("symbolInsertion", () => {
     expect(insertAt("$ [x + y] $")).toBe("$ alpha| $");
   });
 
+  // covers: AC-10 (spec 0013), review 2026-12-06 nit 4
+  it("keeps block math delimiters when replacing or inserting at the edge spaces", () => {
+    expect(insertAt("$ [x ]$")).toBe("$ alpha| $");
+    expect(insertAt("$[ x] $")).toBe("$ alpha| $");
+    expect(insertAt("$[ x ]$")).toBe("$ alpha| $");
+    expect(insertAt("$| x $")).toBe("$ alpha| x $");
+    expect(insertAt("$ x |$")).toBe("$ x alpha| $");
+  });
+
   // covers: AC-8, AC-9, AC-10 (spec 0013)
   it("works the same in a CRLF note and leaves its line breaks alone", () => {
     expect(insertAt("$x|\r\n$")).toBe("$x alpha|\r\n$");

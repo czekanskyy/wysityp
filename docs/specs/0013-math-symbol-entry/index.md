@@ -370,6 +370,7 @@ Review fixes (`docs/reviews/2026-12-05-feat-math-symbol-entry.md`):
 - The tabs were a `tablist` without a `tabpanel` or arrow keys. They are now toggle buttons with `aria-pressed` (AC-3), because a query leaves no tab shown, which a tablist cannot say. The search box is a `combobox`, so screen readers follow `aria-activedescendant` (AC-6).
 - The insertion transaction carries `isolateHistory.of("full")`, so typing right before or after it is never joined into its undo step (AC-10).
 - In code (`#let x = |`, `#{|}`, `#box(|)`, and `$#|$`), `symbolInsertion` writes `sym.<name>` instead of the glyph, appending `;` right after `#` when the next character would continue the expression. Inside content blocks in math (`$#box[|]$`) it writes the escaped glyph, and inside backticks in math (`` $`x|`$ ``) it keeps the Typst name, matching Typst's parser (checked by Rust compile tests).
+- Inside block math (`math.block`), replacing a selection that reaches either `$` delimiter (or inserting right beside a delimiter) preserves one space next to that `$`, keeping the caret before a preserved closing space so block math never collapses into inline math (AC-10).
 
 ## Rationale
 
