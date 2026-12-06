@@ -561,5 +561,18 @@
   "sym_detail_latex": "LaTeX",
   "sym_hint": "Enter wstaw · ←→↑↓ wybór · podwójne kliknięcie wstawia",
   "sym_insert": "Wstaw",
-  "sym_load_failed": "Nie udało się wczytać symboli."
+  "sym_load_failed": "Nie udało się wczytać symboli.",
+  "suggest_listbox_label": "Podpowiedzi",
+  "suggest_kind_snippet": "Szablon",
+  "suggest_kind_func": "Funkcja",
+  "suggest_kind_keyword": "Słowo kluczowe",
+  "suggest_kind_operator": "Operator",
+  "suggest_kind_symbol": "Symbol",
+  "suggest_kind_heading": "Nagłówek",
+  "suggest_kind_figure": "Rysunek",
+  "suggest_kind_label": "Etykieta",
+  "suggest_untitled_figure": "Rysunek",
+  "suggest_auto_label_hint": "Doda etykietę <{slug}> w wierszu {line}",
+  "suggest_from_file": "Plik: {file}, wiersz {line}",
+  "suggest_latex_from": "Alias LaTeX: \\\\{alias}"
 }

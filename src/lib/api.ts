@@ -130,6 +130,9 @@ export const api = {
   async listSymbols() {
     return unwrap(await commands.listSymbols());
   },
+  async listTypstCompletions() {
+    return unwrap(await commands.listTypstCompletions());
+  },
   async listRecentSymbols() {
     return unwrap(await commands.listRecentSymbols());
   },

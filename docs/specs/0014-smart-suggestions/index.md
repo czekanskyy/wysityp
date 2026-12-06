@@ -1,7 +1,7 @@
 # 0014. Smart suggestions for Typst and math
 
 **Date**: 2026-12-06
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

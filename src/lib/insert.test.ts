@@ -4,6 +4,7 @@ import {
   dollarEdit,
   linkSkeleton,
   mathSkeleton,
+  mathSymbolInsertion,
   symbolInsertion,
   tableSkeleton,
 } from "./insert";
@@ -413,5 +414,52 @@ describe("symbolInsertion", () => {
     });
     const next = source.slice(0, at) + edit.insert + source.slice(at);
     expect(next).toBe("Przed $x arrow.r$ i $ y $ po");
+  });
+});
+
+// covers: spec 0014 AC-2, AC-3
+describe("mathSymbolInsertion", () => {
+  const alpha = { name: "alpha", glyph: "α" };
+  const leq = { name: "lt.eq", glyph: "≤" };
+
+  it("delegates to symbolInsertion inside closed inline and display math spans", () => {
+    const inline = "$al$";
+    const inlineSpans = classifySpans(inline, 0, inline.length).spans;
+    expect(mathSymbolInsertion(inline, 1, 3, inlineSpans, alpha)).toEqual({
+      from: 1,
+      to: 3,
+      insert: "alpha",
+      caret: 6,
+    });
+
+    const display = "$ al $";
+    const displaySpans = classifySpans(display, 0, display.length).spans;
+    expect(mathSymbolInsertion(display, 2, 4, displaySpans, alpha)).toEqual({
+      from: 2,
+      to: 4,
+      insert: "alpha",
+      caret: 7,
+    });
+  });
+
+  it("inserts the Typst symbol name with safe spacing inside unclosed math spans", () => {
+    expect(mathSymbolInsertion("$al", 1, 3, [], alpha)).toEqual({
+      from: 1,
+      to: 3,
+      insert: "alpha",
+      caret: 6,
+    });
+    expect(mathSymbolInsertion("$x\\leq", 2, 6, [], leq)).toEqual({
+      from: 2,
+      to: 6,
+      insert: " lt.eq",
+      caret: 8,
+    });
+    expect(mathSymbolInsertion("$\\leqy", 1, 5, [], leq)).toEqual({
+      from: 1,
+      to: 5,
+      insert: "lt.eq ",
+      caret: 7,
+    });
   });
 });

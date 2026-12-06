@@ -12,6 +12,7 @@ import type {
   Settings,
   SettingsFileText,
   TreeNode,
+  TypstCompletion,
 } from "../../bindings";
 import {
   DRAFTS_UNSAVED,
@@ -97,7 +98,8 @@ import {
   type ViewZoomState,
 } from "../pageView";
 import { diagnosticApplies } from "../spans";
-import { pushRecentSymbol, type SymbolEntry } from "../symbols";
+import { loadTypstCompletions } from "../suggest";
+import { loadSymbols, pushRecentSymbol, type SymbolEntry } from "../symbols";
 import {
   childrenOf,
   clampSidebarWidth,
@@ -314,6 +316,8 @@ export class Session {
   recentSymbols = $state.raw<string[]>([]);
   /** Counts recent symbol reads and writes, so only the newest answer lands. */
   private recentSymbolsTurn = 0;
+  private typstCompletions: TypstCompletion[] = [];
+  private symbolEntries: SymbolEntry[] = [];
   highlight = $state(0);
   tabs = $state<TabModel[]>([]);
   activeId = $state(0);
@@ -359,6 +363,16 @@ export class Session {
     notePath: "",
     pageColor: "white",
     services: createAppEditorServices(),
+    suggest: {
+      getCompletions: () => this.typstCompletions,
+      getSymbols: () => this.symbolEntries,
+      getRecentSymbols: () => this.recentSymbols,
+      getLocale: () => this.locale,
+      ensureLoaded: () => this.ensureSuggestLoaded(),
+      onSymbolAccepted: (name) => {
+        this.recordRecentSymbol(name);
+      },
+    },
     onNotice: (message) => {
       this.notify("err", message);
     },
@@ -926,6 +940,7 @@ export class Session {
   /** Cover the tabs with the start page. The tabs and the active tab stay. */
   showStart(): void {
     if (!this.active) return;
+    this.editor?.closeSuggest();
     this.colorMenuOpen = false;
     this.startShown = true;
   }
@@ -1383,6 +1398,7 @@ export class Session {
 
   openSymbols(): void {
     if (this.symbolsOpen || !this.canOpenSymbols) return;
+    this.editor?.closeSuggest();
     this.selectionToolbar = null;
     this.colorMenuOpen = false;
     this.symbolsOpen = true;
@@ -1436,6 +1452,32 @@ export class Session {
     } catch {
       // An unreadable settings file opens the dialog on Greckie (D14).
     }
+  }
+
+  /** Preloads Typst engine completions and symbols once for smart suggestions (spec 0014). */
+  private async ensureSuggestLoaded(): Promise<void> {
+    const tasks: Promise<void>[] = [];
+    if (this.typstCompletions.length === 0) {
+      tasks.push(
+        Promise.resolve()
+          .then(() => loadTypstCompletions())
+          .then((list) => {
+            this.typstCompletions = list;
+          })
+          .catch(() => undefined),
+      );
+    }
+    if (this.symbolEntries.length === 0) {
+      tasks.push(
+        Promise.resolve()
+          .then(() => loadSymbols())
+          .then((list) => {
+            this.symbolEntries = list;
+          })
+          .catch(() => undefined),
+      );
+    }
+    await Promise.all(tasks);
   }
 
   moveHighlight(delta: number): void {
@@ -1847,6 +1889,7 @@ export class Session {
 
   setView(next: NoteView): void {
     if (next === this.viewMode) return;
+    this.editor?.closeSuggest();
     this.selectionToolbar = null;
     this.viewMode = next;
     this.editor?.setRendered(next === "rendered");
@@ -2017,6 +2060,7 @@ export class Session {
 
   openSettings(): void {
     if (this.settingsOpen) return;
+    this.editor?.closeSuggest();
     const active = document.activeElement;
     this.settingsTrigger =
       active instanceof HTMLElement && active !== document.body ? active : null;
@@ -2037,6 +2081,7 @@ export class Session {
   }
 
   openPalette(mode: "commands" | "notes"): void {
+    this.editor?.closeSuggest();
     this.shortcutsOpen = false;
     this.palette = this.palette === mode ? "closed" : mode;
     if (this.palette === "closed") this.returnFocus();
@@ -2049,6 +2094,7 @@ export class Session {
   }
 
   openShortcuts(): void {
+    this.editor?.closeSuggest();
     this.palette = "closed";
     if (this.shortcutsOpen) {
       this.shortcutsOpen = false;
@@ -2466,6 +2512,7 @@ export class Session {
         this.locale = saved.locale === "en" ? "en" : "pl";
         applyLocale(this.locale);
         this.applySettings(saved);
+        this.editor?.refreshSuggestLocale();
         this.settingsError = "";
         await this.refreshTemplates();
       } catch (error) {
@@ -2744,6 +2791,7 @@ export class Session {
 
   private async boot(): Promise<void> {
     void this.loadRecentSymbols();
+    void this.ensureSuggestLoaded();
     await this.refreshTemplates();
     await this.refreshRecents();
     await this.refreshDrafts();
@@ -3329,6 +3377,7 @@ export class Session {
     }
     const next = this.tabById(id);
     if (!next) return;
+    this.editor?.closeSuggest();
     await this.flushActive(false);
     if (!this.tabById(id) || this.activeId === id) return;
     this.activeId = id;

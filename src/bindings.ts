@@ -73,6 +73,11 @@ export const commands = {
 	 */
 	listSymbols: () => typedError<SymbolInfo[], string>(__TAURI_INVOKE("list_symbols")),
 	/**
+	 *  Every non-deprecated Typst function, type, module, constant, math operator,
+	 *  math spacing, and keyword from the bundled engine (spec 0014, AC-6).
+	 */
+	listTypstCompletions: () => typedError<TypstCompletion[], string>(__TAURI_INVOKE("list_typst_completions")),
+	/**
 	 *  Recent symbols, newest first (spec 0013, AC-13). Names the bundled
 	 *  engine does not know are skipped. Never writes the settings file.
 	 */
@@ -346,6 +351,19 @@ export type TreeNode = {
 	/**  `folder` or `note`. */
 	kind: string,
 	children: TreeNode[],
+};
+
+/**  One completion item read from bundled Typst `0.15` or the keyword table. */
+export type TypstCompletion = {
+	name: string,
+	/**  `"global"`, `"math"`, or `"keyword"`. */
+	scope: string,
+	/**  `"func"`, `"type"`, `"module"`, `"operator"`, `"spacing"`, `"keyword"`, or `"constant"`. */
+	kind: string,
+	/**  Compact parameter signature for functions and type constructors, e.g. `"(body, caption:)"`. */
+	signature: string,
+	/**  Plain single-paragraph summary with Typst internal doc markup stripped. */
+	docs: string,
 };
 
 export type WorkspaceInfo = {

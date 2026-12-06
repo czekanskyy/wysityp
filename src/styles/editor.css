@@ -376,3 +376,175 @@
   margin-inline: 0;
   padding: 0;
 }
+
+/* Smart suggestions popup and info card (spec 0014, AC-16, AC-18).
+   Specificity (0, 3, 0) beats CodeMirror's runtime .ͼN.cm-tooltip { z-index: 500 }
+   (specificity 0, 2, 0) and stays below --z-pop (70), --z-menu (80), --z-toast (90).
+   Explicit chrome font size avoids inheriting .pg-sheet --pz zoom. */
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete {
+  z-index: 66;
+  min-width: 240px;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  transition: none;
+  animation: none;
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  max-height: 260px;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  font-size: calc(12.5px * var(--ui-zoom, 1));
+  line-height: 1.4;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li:hover {
+  background: var(--color-hover);
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-text);
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete .cm-sg-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  background: var(--color-surface-sunken);
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: calc(11px * var(--ui-zoom, 1));
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-text-muted);
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete .cm-sg-badge-symbol {
+  font-family: var(--font-math);
+  font-size: calc(14px * var(--ui-zoom, 1));
+  font-weight: 400;
+  color: var(--color-math);
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete .cm-sg-badge-func {
+  color: var(--syntax-function);
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete .cm-sg-badge-keyword {
+  color: var(--syntax-keyword);
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete .cm-sg-badge-snippet {
+  color: var(--color-accent-text);
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete .cm-sg-badge-ref {
+  color: var(--syntax-label);
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete .cm-completionLabel {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-weight: 500;
+  color: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete .cm-completionMatchedText {
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--color-accent-text);
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail {
+  font-size: 0.92em;
+  font-style: normal;
+  margin-left: 4px;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete .cm-sg-src {
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 0.88em;
+  color: var(--color-text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 2;
+}
+
+.cm-editor .cm-tooltip.cm-completionInfo {
+  z-index: 66;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  max-width: min(320px, calc(100vw - 24px));
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  font-size: calc(12px * var(--ui-zoom, 1));
+  line-height: 1.45;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  transition: none;
+  animation: none;
+}
+
+.cm-editor .cm-tooltip.cm-completionInfo .cm-sg-info-sig {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 0.94em;
+  font-weight: 600;
+  color: var(--color-text);
+  margin-bottom: 4px;
+  word-break: break-word;
+}
+
+.cm-editor .cm-tooltip.cm-completionInfo .cm-sg-info-doc {
+  color: var(--color-text-muted);
+}
+
+.cm-editor .cm-tooltip.cm-completionInfo .cm-sg-info-meta {
+  margin-top: 4px;
+  font-size: 0.9em;
+  color: var(--color-text-faint);
+}
+
+.cm-editor .cm-snippetField {
+  background: var(--color-selection);
+  border-radius: var(--radius-xs);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-editor .cm-tooltip.cm-tooltip-autocomplete,
+  .cm-editor .cm-tooltip.cm-completionInfo {
+    transition: none;
+    animation: none;
+  }
+}

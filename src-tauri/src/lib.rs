@@ -1,6 +1,7 @@
 mod access;
 mod close_guard;
 mod commands;
+mod completions;
 mod drafts;
 mod error;
 mod files;
@@ -98,6 +99,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::list_packages,
         commands::clear_package_cache,
         commands::list_symbols,
+        commands::list_typst_completions,
         commands::list_recent_symbols,
         commands::record_recent_symbol,
         commands::create_draft,

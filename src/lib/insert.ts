@@ -243,6 +243,37 @@ export function symbolInsertion(
   return { from, to, insert, caret: from + insert.length };
 }
 
+/**
+ * Math-mode completion insertion for symbols (spec 0014, AC-2, AC-3).
+ * Inside a closed math span this delegates to `symbolInsertion` so inline vs
+ * display `$` spacing rules match spec 0013 AC-8 and AC-10. Inside an unclosed
+ * `$` math span (such as when `autopair` is off), it still inserts `symbol.name`
+ * with safe word spacing instead of falling back to a raw Unicode glyph.
+ */
+export function mathSymbolInsertion(
+  source: string,
+  from: number,
+  to: number,
+  spans: Span[],
+  symbol: SymbolText,
+): SymbolInsertion {
+  const math = spans.find(
+    (span) =>
+      span.kind === "math" && span.closed && from > span.from && to < span.to,
+  );
+  if (math) {
+    return symbolInsertion(source, from, to, spans, symbol);
+  }
+  const at = contextAt(source, from);
+  if (at.mode === "math") {
+    const prev = charBefore(source, from);
+    const next = charAt(source, to);
+    const insert = named(symbol.name, prev, next);
+    return { from, to, insert, caret: from + insert.length };
+  }
+  return symbolInsertion(source, from, to, spans, symbol);
+}
+
 function clampCount(value: number, max: number): number {
   if (!Number.isFinite(value)) return 1;
   const whole = Math.floor(value);

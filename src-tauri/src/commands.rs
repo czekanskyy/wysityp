@@ -8,6 +8,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::AppState;
 use crate::access::{self, AccessGate, DraftEntry, PlacedNote, SessionRestore};
+use crate::completions::{self, TypstCompletion};
 use crate::drafts;
 use crate::error::{AppError, AppResult};
 use crate::files::{self, Note, SAMPLE_PATH, SAMPLE_TEXT, SearchHit, TreeNode, WorkspaceInfo};
@@ -1004,6 +1005,16 @@ pub async fn list_packages() -> Result<Vec<packages::PackageInfo>, String> {
 #[specta::specta]
 pub async fn list_symbols() -> Result<Vec<SymbolInfo>, String> {
     tauri::async_runtime::spawn_blocking(|| symbols::list().to_vec())
+        .await
+        .map_err(|err| AppError::Message(err.to_string()).to_string())
+}
+
+/// Every non-deprecated Typst function, type, module, constant, math operator,
+/// math spacing, and keyword from the bundled engine (spec 0014, AC-6).
+#[tauri::command]
+#[specta::specta]
+pub async fn list_typst_completions() -> Result<Vec<TypstCompletion>, String> {
+    tauri::async_runtime::spawn_blocking(|| completions::list().to_vec())
         .await
         .map_err(|err| AppError::Message(err.to_string()).to_string())
 }

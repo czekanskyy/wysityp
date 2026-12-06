@@ -561,5 +561,18 @@
   "sym_detail_latex": "LaTeX",
   "sym_hint": "Enter inserts · ←→↑↓ choose · double click inserts",
   "sym_insert": "Insert",
-  "sym_load_failed": "Could not load the symbols."
+  "sym_load_failed": "Could not load the symbols.",
+  "suggest_listbox_label": "Suggestions",
+  "suggest_kind_snippet": "Snippet",
+  "suggest_kind_func": "Function",
+  "suggest_kind_keyword": "Keyword",
+  "suggest_kind_operator": "Operator",
+  "suggest_kind_symbol": "Symbol",
+  "suggest_kind_heading": "Heading",
+  "suggest_kind_figure": "Figure",
+  "suggest_kind_label": "Label",
+  "suggest_untitled_figure": "Figure",
+  "suggest_auto_label_hint": "Adds label <{slug}> on line {line}",
+  "suggest_from_file": "File: {file}, line {line}",
+  "suggest_latex_from": "LaTeX alias: \\\\{alias}"
 }

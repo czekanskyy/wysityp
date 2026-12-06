@@ -1,0 +1,374 @@
+{
+  "snippets": [
+    {
+      "id": "figure",
+      "scope": "markup",
+      "trigger": "figure",
+      "aliases": ["rysunek", "wykres", "fig"],
+      "label": { "pl": "Rysunek z podpisem", "en": "Figure with caption" },
+      "docs": {
+        "pl": "Wstawia blok #figure z podpisem i etykietą do cytowania przez @.",
+        "en": "Inserts a #figure block with a caption and label for @ references."
+      },
+      "template": {
+        "pl": "figure(\n\t${1:[Treść]},\n\tcaption: [${2:Opis}],\n) <${3:fig-etykieta}>${0}",
+        "en": "figure(\n\t${1:[Content]},\n\tcaption: [${2:Caption}],\n) <${3:fig-label}>${0}"
+      }
+    },
+    {
+      "id": "table",
+      "scope": "markup",
+      "trigger": "table",
+      "aliases": ["tabela", "tab"],
+      "label": { "pl": "Tabela 2×2", "en": "2×2 table" },
+      "docs": {
+        "pl": "Wstawia prostą tabelę dwukolumnową z polami do uzupełnienia.",
+        "en": "Inserts a simple two column table with placeholders."
+      },
+      "template": {
+        "pl": "table(\n\tcolumns: (${1:1fr, 1fr}),\n\t[${2:A}], [${3:B}],\n\t[${4:1}], [${5:2}],\n)${0}",
+        "en": "table(\n\tcolumns: (${1:1fr, 1fr}),\n\t[${2:A}], [${3:B}],\n\t[${4:1}], [${5:2}],\n)${0}"
+      }
+    },
+    {
+      "id": "image",
+      "scope": "markup",
+      "trigger": "image",
+      "aliases": ["obraz", "obrazek", "img"],
+      "label": { "pl": "Obraz", "en": "Image" },
+      "docs": {
+        "pl": "Wstawia obraz z pliku o zadanej szerokości.",
+        "en": "Inserts an image file with a given width."
+      },
+      "template": {
+        "pl": "image(\"${1:plik.png}\", width: ${2:80%})${0}",
+        "en": "image(\"${1:file.png}\", width: ${2:80%})${0}"
+      }
+    },
+    {
+      "id": "outline",
+      "scope": "markup",
+      "trigger": "outline",
+      "aliases": ["spis", "toc"],
+      "label": { "pl": "Spis treści", "en": "Table of contents" },
+      "docs": {
+        "pl": "Generuje spis treści dokumentu z automatycznymi wcięciami.",
+        "en": "Generates a document table of contents with automatic indentation."
+      },
+      "template": {
+        "pl": "outline(title: [${1:Spis treści}], indent: auto)${0}",
+        "en": "outline(title: [${1:Contents}], indent: auto)${0}"
+      }
+    },
+    {
+      "id": "align",
+      "scope": "markup",
+      "trigger": "align",
+      "aliases": ["wyrownaj", "center"],
+      "label": { "pl": "Wyrównanie bloku", "en": "Aligned block" },
+      "docs": {
+        "pl": "Wyrównuje blok treści do środka, lewej lub prawej.",
+        "en": "Aligns a content block to centre, left, or right."
+      },
+      "template": {
+        "pl": "align(${1:center})[\n\t${2:Treść}\n]${0}",
+        "en": "align(${1:center})[\n\t${2:Content}\n]${0}"
+      }
+    },
+    {
+      "id": "grid",
+      "scope": "markup",
+      "trigger": "grid",
+      "aliases": ["siatka", "kolumny"],
+      "label": { "pl": "Siatka kolumn", "en": "Column grid" },
+      "docs": {
+        "pl": "Układa treść w dwukolumnowej siatce z odstępem.",
+        "en": "Arranges content in a two column grid with a gutter."
+      },
+      "template": {
+        "pl": "grid(\n\tcolumns: (${1:1fr, 1fr}),\n\tgutter: ${2:1em},\n\t[${3}], [${4}],\n)${0}",
+        "en": "grid(\n\tcolumns: (${1:1fr, 1fr}),\n\tgutter: ${2:1em},\n\t[${3}], [${4}],\n)${0}"
+      }
+    },
+    {
+      "id": "theorem",
+      "scope": "markup",
+      "trigger": "theorem",
+      "aliases": ["twierdzenie", "tw", "thm"],
+      "label": { "pl": "Blok twierdzenia", "en": "Theorem block" },
+      "docs": {
+        "pl": "Wyróżniony blok z nazwą i treścią twierdzenia.",
+        "en": "Highlighted callout block for a theorem statement."
+      },
+      "template": {
+        "pl": "block(width: 100%, inset: 10pt, radius: 4pt, stroke: (left: 2.5pt + rgb(\"#2a4fbf\")), fill: rgb(\"#f6f4ef\"))[\n\t*Twierdzenie (${1:nazwa}).* ${2:Treść}\n]${0}",
+        "en": "block(width: 100%, inset: 10pt, radius: 4pt, stroke: (left: 2.5pt + rgb(\"#2a4fbf\")), fill: rgb(\"#f6f4ef\"))[\n\t*Theorem (${1:name}).* ${2:Statement}\n]${0}"
+      }
+    },
+    {
+      "id": "definition",
+      "scope": "markup",
+      "trigger": "definition",
+      "aliases": ["definicja", "def"],
+      "label": { "pl": "Blok definicji", "en": "Definition block" },
+      "docs": {
+        "pl": "Wyróżniony blok z pojęciem i treścią definicji.",
+        "en": "Highlighted callout block for a definition."
+      },
+      "template": {
+        "pl": "block(width: 100%, inset: 10pt, radius: 4pt, stroke: (left: 2.5pt + rgb(\"#0e6470\")), fill: rgb(\"#f6f4ef\"))[\n\t*Definicja (${1:pojęcie}).* ${2:Treść}\n]${0}",
+        "en": "block(width: 100%, inset: 10pt, radius: 4pt, stroke: (left: 2.5pt + rgb(\"#0e6470\")), fill: rgb(\"#f6f4ef\"))[\n\t*Definition (${1:term}).* ${2:Body}\n]${0}"
+      }
+    },
+    {
+      "id": "proof",
+      "scope": "markup",
+      "trigger": "proof",
+      "aliases": ["dowod", "dow", "qed"],
+      "label": { "pl": "Blok dowodu", "en": "Proof block" },
+      "docs": {
+        "pl": "Blok dowodu z lewym obramowaniem i symbolem QED.",
+        "en": "Proof block with a left border and QED symbol."
+      },
+      "template": {
+        "pl": "block(inset: (left: 10pt), stroke: (left: 1.5pt + luma(180)))[\n\t_Dowód._ ${1:Treść} #h(1fr) $qed$\n]${0}",
+        "en": "block(inset: (left: 10pt), stroke: (left: 1.5pt + luma(180)))[\n\t_Proof._ ${1:Body} #h(1fr) $qed$\n]${0}"
+      }
+    },
+    {
+      "id": "set-page",
+      "scope": "markup",
+      "trigger": "set-page",
+      "aliases": ["strona", "margines", "page"],
+      "label": { "pl": "Ustawienia strony", "en": "Page setup" },
+      "docs": {
+        "pl": "Ustawia format papieru i marginesy dokumentu.",
+        "en": "Sets document paper size and page margins."
+      },
+      "template": {
+        "pl": "set page(paper: \"${1:a4}\", margin: ${2:2.5cm})${0}",
+        "en": "set page(paper: \"${1:a4}\", margin: ${2:2.5cm})${0}"
+      }
+    },
+    {
+      "id": "frac",
+      "scope": "math",
+      "trigger": "frac",
+      "aliases": ["ulamek"],
+      "latex": "frac",
+      "label": { "pl": "Ułamek", "en": "Fraction" },
+      "docs": {
+        "pl": "Ułamek frac(licznik, mianownik).",
+        "en": "Fraction frac(numerator, denominator)."
+      },
+      "template": {
+        "pl": "frac(${1:a}, ${2:b})${0}",
+        "en": "frac(${1:a}, ${2:b})${0}"
+      }
+    },
+    {
+      "id": "sqrt",
+      "scope": "math",
+      "trigger": "sqrt",
+      "aliases": ["pierwiastek"],
+      "latex": "sqrt",
+      "label": { "pl": "Pierwiastek kwadratowy", "en": "Square root" },
+      "docs": {
+        "pl": "Pierwiastek kwadratowy sqrt(x).",
+        "en": "Square root sqrt(x)."
+      },
+      "template": {
+        "pl": "sqrt(${1:x})${0}",
+        "en": "sqrt(${1:x})${0}"
+      }
+    },
+    {
+      "id": "root",
+      "scope": "math",
+      "trigger": "root",
+      "aliases": ["pierwiastekn"],
+      "latex": "root",
+      "label": { "pl": "Pierwiastek stopnia n", "en": "nth root" },
+      "docs": {
+        "pl": "Pierwiastek n-tego stopnia root(n, x).",
+        "en": "nth root root(n, x)."
+      },
+      "template": {
+        "pl": "root(${1:n}, ${2:x})${0}",
+        "en": "root(${1:n}, ${2:x})${0}"
+      }
+    },
+    {
+      "id": "sum",
+      "scope": "math",
+      "trigger": "sum",
+      "aliases": ["suma"],
+      "latex": "sum",
+      "label": { "pl": "Suma z granicami", "en": "Sum with limits" },
+      "docs": {
+        "pl": "Suma z dolną i górną granicą.",
+        "en": "Summation with lower and upper bounds."
+      },
+      "template": {
+        "pl": "sum_(${1:k=1})^(${2:n}) ${3:a_k}${0}",
+        "en": "sum_(${1:k=1})^(${2:n}) ${3:a_k}${0}"
+      }
+    },
+    {
+      "id": "integral",
+      "scope": "math",
+      "trigger": "integral",
+      "aliases": ["calka", "int"],
+      "latex": "int",
+      "label": { "pl": "Całka oznaczona", "en": "Definite integral" },
+      "docs": {
+        "pl": "Całka oznaczona z granicami i różniczką dif.",
+        "en": "Definite integral with bounds and dif differential."
+      },
+      "template": {
+        "pl": "integral_(${1:a})^(${2:b}) ${3:f(x)} dif ${4:x}${0}",
+        "en": "integral_(${1:a})^(${2:b}) ${3:f(x)} dif ${4:x}${0}"
+      }
+    },
+    {
+      "id": "lim",
+      "scope": "math",
+      "trigger": "lim",
+      "aliases": ["granica"],
+      "latex": "lim",
+      "label": { "pl": "Granica ciągu", "en": "Limit" },
+      "docs": {
+        "pl": "Granica z wyrażeniem pod lim.",
+        "en": "Limit with subscript condition."
+      },
+      "template": {
+        "pl": "lim_(${1:n -> infinity}) ${2:a_n}${0}",
+        "en": "lim_(${1:n -> infinity}) ${2:a_n}${0}"
+      }
+    },
+    {
+      "id": "vec",
+      "scope": "math",
+      "trigger": "vec",
+      "aliases": ["wektor"],
+      "latex": "vec",
+      "label": { "pl": "Wektor kolumnowy", "en": "Column vector" },
+      "docs": {
+        "pl": "Wektor kolumnowy vec(x_1, x_2).",
+        "en": "Column vector vec(x_1, x_2)."
+      },
+      "template": {
+        "pl": "vec(${1:x_1}, ${2:x_2})${0}",
+        "en": "vec(${1:x_1}, ${2:x_2})${0}"
+      }
+    },
+    {
+      "id": "mat",
+      "scope": "math",
+      "trigger": "mat",
+      "aliases": ["macierz"],
+      "latex": "mat",
+      "label": { "pl": "Macierz 2×2", "en": "2×2 matrix" },
+      "docs": {
+        "pl": "Macierz 2×2 z polami na elementy.",
+        "en": "2×2 matrix with element placeholders."
+      },
+      "template": {
+        "pl": "mat(${1:a}, ${2:b}; ${3:c}, ${4:d})${0}",
+        "en": "mat(${1:a}, ${2:b}; ${3:c}, ${4:d})${0}"
+      }
+    },
+    {
+      "id": "cases",
+      "scope": "math",
+      "trigger": "cases",
+      "aliases": ["przypadki", "klamra"],
+      "latex": "cases",
+      "label": { "pl": "Funkcja klamrowa", "en": "Piecewise cases" },
+      "docs": {
+        "pl": "Definicja funkcji z podziałem na przypadki.",
+        "en": "Piecewise function definition with cases."
+      },
+      "template": {
+        "pl": "cases(${1:x} & \"dla\" ${2:x >= 0}, ${3:-x} & \"dla\" ${4:x < 0})${0}",
+        "en": "cases(${1:x} & \"if\" ${2:x >= 0}, ${3:-x} & \"if\" ${4:x < 0})${0}"
+      }
+    },
+    {
+      "id": "binom",
+      "scope": "math",
+      "trigger": "binom",
+      "aliases": ["dwumian", "newton"],
+      "latex": "binom",
+      "label": { "pl": "Symbol Newtona", "en": "Binomial coefficient" },
+      "docs": {
+        "pl": "Współczynnik dwumianowy binom(n, k).",
+        "en": "Binomial coefficient binom(n, k)."
+      },
+      "template": {
+        "pl": "binom(${1:n}, ${2:k})${0}",
+        "en": "binom(${1:n}, ${2:k})${0}"
+      }
+    }
+  ],
+  "latexAliases": [
+    { "latex": "sin", "target": "sin", "kind": "operator" },
+    { "latex": "cos", "target": "cos", "kind": "operator" },
+    { "latex": "tan", "target": "tan", "kind": "operator" },
+    { "latex": "cot", "target": "cot", "kind": "operator" },
+    { "latex": "sec", "target": "sec", "kind": "operator" },
+    { "latex": "csc", "target": "csc", "kind": "operator" },
+    { "latex": "arcsin", "target": "arcsin", "kind": "operator" },
+    { "latex": "arccos", "target": "arccos", "kind": "operator" },
+    { "latex": "arctan", "target": "arctan", "kind": "operator" },
+    { "latex": "sinh", "target": "sinh", "kind": "operator" },
+    { "latex": "cosh", "target": "cosh", "kind": "operator" },
+    { "latex": "tanh", "target": "tanh", "kind": "operator" },
+    { "latex": "ln", "target": "ln", "kind": "operator" },
+    { "latex": "log", "target": "log", "kind": "operator" },
+    { "latex": "exp", "target": "exp", "kind": "operator" },
+    { "latex": "det", "target": "det", "kind": "operator" },
+    { "latex": "dim", "target": "dim", "kind": "operator" },
+    { "latex": "ker", "target": "ker", "kind": "operator" },
+    { "latex": "deg", "target": "deg", "kind": "operator" },
+    { "latex": "gcd", "target": "gcd", "kind": "operator" },
+    { "latex": "min", "target": "min", "kind": "operator" },
+    { "latex": "max", "target": "max", "kind": "operator" },
+    { "latex": "sup", "target": "sup", "kind": "operator" },
+    { "latex": "inf", "target": "inf", "kind": "operator" },
+    { "latex": "arg", "target": "arg", "kind": "operator" },
+    { "latex": "liminf", "target": "liminf", "kind": "operator" },
+    { "latex": "limsup", "target": "limsup", "kind": "operator" },
+    { "latex": "quad", "target": "quad", "kind": "spacing" },
+    { "latex": "qquad", "target": "wide", "kind": "spacing" },
+    { "latex": "hat", "target": "hat", "kind": "func" },
+    { "latex": "tilde", "target": "tilde", "kind": "func" },
+    { "latex": "bar", "target": "macron", "kind": "func" },
+    { "latex": "overline", "target": "overline", "kind": "func" },
+    { "latex": "underline", "target": "underline", "kind": "func" },
+    { "latex": "dot", "target": "dot", "kind": "func" },
+    { "latex": "ddot", "target": "dot.double", "kind": "func" },
+    { "latex": "acute", "target": "acute", "kind": "func" },
+    { "latex": "grave", "target": "grave", "kind": "func" },
+    { "latex": "breve", "target": "breve", "kind": "func" },
+    { "latex": "check", "target": "caron", "kind": "func" },
+    { "latex": "arrow", "target": "arrow", "kind": "func" },
+    { "latex": "mathbf", "target": "bold", "kind": "func" },
+    { "latex": "boldsymbol", "target": "bold", "kind": "func" },
+    { "latex": "mathcal", "target": "cal", "kind": "func" },
+    { "latex": "mathbb", "target": "bb", "kind": "func" },
+    { "latex": "mathrm", "target": "upright", "kind": "func" },
+    { "latex": "mathsf", "target": "sans", "kind": "func" },
+    { "latex": "mathtt", "target": "mono", "kind": "func" },
+    { "latex": "mathfrak", "target": "frak", "kind": "func" },
+    { "latex": "cancel", "target": "cancel", "kind": "func" },
+    { "latex": "abs", "target": "abs", "kind": "func" },
+    { "latex": "norm", "target": "norm", "kind": "func" },
+    {
+      "latex": "text",
+      "target": "text",
+      "kind": "template",
+      "template": { "pl": "\"${1:tekst}\"${0}", "en": "\"${1:text}\"${0}" }
+    }
+  ]
+}

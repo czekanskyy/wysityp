@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 // @ts-expect-error node:fs is available at test time and is not a project dependency.
 import { readFileSync } from "node:fs";
+import {
+  completionStatus,
+  hasNextSnippetField,
+  hasPrevSnippetField,
+} from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 import type { Transaction, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -16,6 +21,7 @@ import {
   type EditorHandle,
   type EditorSelectionRect,
   type EditorShared,
+  type EditorSuggestBridge,
 } from "./editor";
 
 describe("rendered editor state", () => {
@@ -233,6 +239,7 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       rendered?: boolean;
       onSelection?: (sel: EditorSelectionRect | null) => void;
       services?: EditorShared["services"];
+      suggest?: EditorSuggestBridge;
     } = {},
   ) {
     host = document.createElement("div");
@@ -241,6 +248,7 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       notePath: "notes/a.typ",
       pageColor: "white",
       services: options.services,
+      suggest: options.suggest,
       onSelection: options.onSelection,
     };
     handle = createEditor(host, doc, () => {}, {
@@ -557,5 +565,149 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  // covers: spec 0014 AC-1, AC-2, AC-3, AC-5, AC-17, AC-18
+  it("accepts completions immediately on Tab/Enter, navigates snippet stops, and suppresses SelectionToolbar", async () => {
+    const recorded: string[] = [];
+    const selections: (EditorSelectionRect | null)[] = [];
+    const bridge: EditorSuggestBridge = {
+      getCompletions: () => [
+        {
+          name: "emph",
+          scope: "global",
+          kind: "func",
+          signature: "(body)",
+          docs: "Emphasizes content.",
+        },
+        {
+          name: "calc",
+          scope: "global",
+          kind: "module",
+          signature: "",
+          docs: "",
+        },
+        {
+          name: "calc.pi",
+          scope: "global",
+          kind: "constant",
+          signature: "",
+          docs: "",
+        },
+        {
+          name: "frac",
+          scope: "math",
+          kind: "func",
+          signature: "(num, denom)",
+          docs: "Fraction.",
+        },
+      ],
+      getSymbols: () => [
+        {
+          name: "alpha",
+          glyph: "α",
+          category: "greek",
+          pl: ["alfa"],
+          en: ["alpha"],
+          latex: "alpha",
+        },
+      ],
+      getRecentSymbols: () => [],
+      getLocale: () => "pl",
+      onSymbolAccepted: (name) => recorded.push(name),
+    };
+
+    async function waitForActive(editor: EditorHandle): Promise<void> {
+      const deadline = Date.now() + 500;
+      while (completionStatus(editor.getState()) !== "active") {
+        if (Date.now() > deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+    }
+
+    const { handle: ed, host } = mountEditor("#em", {
+      rendered: true,
+      suggest: bridge,
+      onSelection: (sel) => selections.push(sel),
+    });
+    ed.setSelection(3);
+    ed.triggerSuggest();
+    await waitForActive(ed);
+
+    expect(completionStatus(ed.getState())).toBe("active");
+    const listbox = host.querySelector('[role="listbox"]');
+    expect(listbox).not.toBeNull();
+    expect(listbox?.getAttribute("aria-label")).toBeTruthy();
+
+    // Press Tab immediately (interactionDelay: 0) -> inserts emph() with caret inside.
+    const cmContent = host.querySelector<HTMLElement>(".cm-content")!;
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+    );
+    expect(ed.getText()).toBe("#emph()");
+    expect(ed.getPlace().head).toBe(6);
+    expect(completionStatus(ed.getState())).toBeNull();
+
+    // Accept a curated math snippet (`frac`), step through placeholders with Tab/Shift+Tab,
+    // verify SelectionToolbar stays suppressed while stepping, and exit on Esc.
+    ed.setText("$fr$");
+    ed.setSelection(3);
+    ed.triggerSuggest();
+    await waitForActive(ed);
+    expect(completionStatus(ed.getState())).toBe("active");
+    selections.length = 0;
+
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    expect(ed.getText()).toBe("$frac(a, b)$");
+    expect(hasNextSnippetField(ed.getState())).toBe(true);
+    // Placeholder "a" is selected, yet SelectionToolbar receives null (suppressed).
+    expect(ed.getPlace().anchor).not.toBe(ed.getPlace().head);
+    expect(selections.every((sel) => sel === null)).toBe(true);
+
+    // Tab advances to placeholder "b"
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+    );
+    expect(hasPrevSnippetField(ed.getState())).toBe(true);
+
+    // Shift+Tab moves back to placeholder "a"
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
+    expect(hasNextSnippetField(ed.getState())).toBe(true);
+
+    // Esc clears snippet mode
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    expect(hasNextSnippetField(ed.getState())).toBe(false);
+    expect(hasPrevSnippetField(ed.getState())).toBe(false);
+
+    // Space dismisses active completion synchronously and does not break later triggerSuggest.
+    ed.setText("#em");
+    ed.setSelection(3);
+    ed.triggerSuggest();
+    await waitForActive(ed);
+    expect(completionStatus(ed.getState())).toBe("active");
+    ed.replaceRange(3, 3, " ", 4, 4);
+    expect(completionStatus(ed.getState())).toBeNull();
+
+    // Accepting a math symbol records it via onSymbolAccepted.
+    ed.setText("$\\al$");
+    ed.setSelection(4);
+    ed.triggerSuggest();
+    await waitForActive(ed);
+    expect(completionStatus(ed.getState())).toBe("active");
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+    );
+    expect(ed.getText()).toBe("$alpha$");
+    expect(recorded).toEqual(["alpha"]);
   });
 });

@@ -1,4 +1,24 @@
 import {
+  acceptCompletion,
+  autocompletion,
+  clearSnippet,
+  closeCompletion,
+  completionStatus,
+  hasNextSnippetField,
+  hasPrevSnippetField,
+  moveCompletionSelection,
+  nextSnippetField,
+  pickedCompletion,
+  prevSnippetField,
+  snippet,
+  startCompletion,
+} from "@codemirror/autocomplete";
+import type {
+  Completion,
+  CompletionContext,
+  CompletionResult,
+} from "@codemirror/autocomplete";
+import {
   isolateHistory,
   redo as redoCommand,
   undo as undoCommand,
@@ -15,9 +35,26 @@ import {
   Transaction,
 } from "@codemirror/state";
 import type { Extension, TransactionSpec } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType, keymap } from "@codemirror/view";
-import type { DecorationSet } from "@codemirror/view";
+import {
+  Decoration,
+  EditorView,
+  WidgetType,
+  keymap,
+  tooltips,
+} from "@codemirror/view";
+import type { DecorationSet, Rect } from "@codemirror/view";
 import { basicSetup } from "codemirror";
+import type { TypstCompletion } from "../bindings";
+import { m } from "../paraglide/messages.js";
+import type { AppLocale } from "./locale";
+import {
+  SUGGEST_LIMIT,
+  computeAcceptance,
+  detectTrigger,
+  suggestAt,
+} from "./suggest";
+import type { RankedSuggestion, SuggestTrigger } from "./suggest";
+import type { SymbolEntry } from "./symbols";
 import {
   EDITOR_PREF_DEFAULTS,
   pairedBrackets,
@@ -129,6 +166,9 @@ export interface EditorHandle {
   insertLink(): void;
   setNotePath(path: string): void;
   setPageColor(pageColor: NotePageColor): void;
+  triggerSuggest(): void;
+  closeSuggest(): void;
+  refreshSuggestLocale(): void;
   undo(): void;
   redo(): void;
   replaceRange(
@@ -158,6 +198,15 @@ export type EditorServices = {
   openLink: (url: string) => Promise<void>;
 };
 
+export type EditorSuggestBridge = {
+  getCompletions: () => readonly TypstCompletion[];
+  getSymbols: () => readonly SymbolEntry[];
+  getRecentSymbols: () => readonly string[];
+  getLocale: () => AppLocale;
+  ensureLoaded?: () => Promise<void>;
+  onSymbolAccepted?: (name: string) => void;
+};
+
 /**
  * One mutable bag for every tab. The math cache and the picture cache
  * live on the single editor, and each tab's state reads this same object.
@@ -166,6 +215,7 @@ export type EditorShared = {
   notePath: string;
   pageColor: NotePageColor;
   services?: EditorServices;
+  suggest?: EditorSuggestBridge;
   onNotice?: (message: string) => void;
   /**
    * Asked first when an editor owned format chord runs. True means the
@@ -262,6 +312,322 @@ const prefsCompartment = new Compartment();
 
 /** One compartment for the shortcut keymap, rebuilt when `keys` changes. */
 const keysCompartment = new Compartment();
+
+/** One compartment for smart suggestions and tooltip positioning (spec 0014). */
+const suggestCompartment = new Compartment();
+
+type SuggestCompletion = Completion & {
+  ranked: RankedSuggestion;
+};
+
+function suggestSuppressesSelection(state: EditorState): boolean {
+  return (
+    completionStatus(state) !== null ||
+    hasNextSnippetField(state) ||
+    hasPrevSnippetField(state)
+  );
+}
+
+function suggestTooltipSpace(view: EditorView): Rect {
+  const inset = 8;
+  const host = view.dom.closest(".editor");
+  if (host) {
+    const box = host.getBoundingClientRect();
+    if (box.width > inset * 2 && box.height > inset * 2) {
+      return {
+        top: box.top + inset,
+        left: box.left + inset,
+        right: box.right - inset,
+        bottom: box.bottom - inset,
+      };
+    }
+  }
+  const width = typeof window === "undefined" ? 1024 : window.innerWidth;
+  const height = typeof window === "undefined" ? 768 : window.innerHeight;
+  return {
+    top: inset,
+    left: inset,
+    right: Math.max(inset + 1, width - inset),
+    bottom: Math.max(inset + 1, height - inset),
+  };
+}
+
+function suggestKindLabel(kind: RankedSuggestion["kind"]): string {
+  switch (kind) {
+    case "snippet":
+      return m.suggest_kind_snippet();
+    case "func":
+    case "type":
+    case "module":
+    case "constant":
+      return m.suggest_kind_func();
+    case "keyword":
+      return m.suggest_kind_keyword();
+    case "operator":
+    case "spacing":
+      return m.suggest_kind_operator();
+    case "symbol":
+      return m.suggest_kind_symbol();
+    case "heading":
+      return m.suggest_kind_heading();
+    case "figure":
+      return m.suggest_kind_figure();
+    case "label":
+      return m.suggest_kind_label();
+  }
+}
+
+function suggestBadgeFor(item: RankedSuggestion): {
+  text: string;
+  variant: string;
+} {
+  switch (item.kind) {
+    case "symbol":
+      return { text: item.glyph || "α", variant: "symbol" };
+    case "snippet":
+      return { text: "⊞", variant: "snippet" };
+    case "keyword":
+      return { text: "kw", variant: "keyword" };
+    case "func":
+      return { text: "ƒ", variant: "func" };
+    case "type":
+      return { text: "T", variant: "func" };
+    case "module":
+      return { text: "M", variant: "func" };
+    case "constant":
+      return { text: "c", variant: "func" };
+    case "operator":
+      return { text: "op", variant: "func" };
+    case "spacing":
+      return { text: "␣", variant: "func" };
+    case "heading":
+      return { text: "=", variant: "ref" };
+    case "figure":
+      return { text: "fig", variant: "ref" };
+    case "label":
+      return { text: "@", variant: "ref" };
+  }
+}
+
+function buildSuggestInfoNode(item: RankedSuggestion): HTMLElement | null {
+  const metaParts: string[] = [];
+  if (item.latexAlias) {
+    metaParts.push(m.suggest_latex_from({ alias: item.latexAlias }));
+  }
+  if (!item.signature && !item.docs && metaParts.length === 0) {
+    return null;
+  }
+  metaParts.push(suggestKindLabel(item.kind));
+  const box = document.createElement("div");
+  if (item.signature) {
+    const sig = document.createElement("div");
+    sig.className = "cm-sg-info-sig";
+    sig.appendChild(document.createTextNode(item.signature));
+    box.appendChild(sig);
+  }
+  if (item.docs) {
+    const doc = document.createElement("div");
+    doc.className = "cm-sg-info-doc";
+    doc.appendChild(document.createTextNode(item.docs));
+    box.appendChild(doc);
+  }
+  const meta = document.createElement("div");
+  meta.className = "cm-sg-info-meta";
+  meta.appendChild(document.createTextNode(metaParts.join(" · ")));
+  box.appendChild(meta);
+  return box;
+}
+
+function toSuggestCompletion(
+  item: RankedSuggestion,
+  live: LiveEditor,
+): SuggestCompletion {
+  const apply = (
+    view: EditorView,
+    completion: Completion,
+    from: number,
+    to: number,
+  ) => {
+    if (item.snippetTemplate !== null) {
+      snippet(item.snippetTemplate)(view, completion, from, to);
+      return;
+    }
+    const page = view.state.field(pageField, false);
+    const edit = computeAcceptance(
+      view.state.doc.toString(),
+      from,
+      to,
+      page?.spans ?? [],
+      item,
+    );
+    view.dispatch({
+      changes: { from: edit.from, to: edit.to, insert: edit.insert },
+      selection: { anchor: edit.caret },
+      scrollIntoView: true,
+      annotations: [
+        pickedCompletion.of(completion),
+        Transaction.userEvent.of("input.complete"),
+      ],
+    });
+    if (edit.recordSymbol) {
+      live.suggest?.onSymbolAccepted?.(edit.recordSymbol);
+    }
+    if (edit.retrigger) {
+      queueMicrotask(() => {
+        if (view.dom.isConnected) startCompletion(view);
+      });
+    }
+  };
+
+  const hasInfo = Boolean(item.signature || item.docs || item.latexAlias);
+  return {
+    label: item.label,
+    detail: item.detail || undefined,
+    type: item.kind,
+    info: hasInfo ? () => buildSuggestInfoNode(item) : undefined,
+    apply,
+    ranked: item,
+  };
+}
+
+function buildSuggestResult(
+  trigger: SuggestTrigger,
+  live: LiveEditor,
+): CompletionResult | null {
+  const bridge = live.suggest;
+  if (!bridge) return null;
+  const ranked = suggestAt(trigger, {
+    completions: bridge.getCompletions(),
+    symbols: bridge.getSymbols(),
+    recentSymbols: bridge.getRecentSymbols(),
+    locale: bridge.getLocale(),
+  });
+  if (ranked.length === 0) return null;
+  const options = ranked.map((item) => toSuggestCompletion(item, live));
+  return {
+    from: trigger.from,
+    to: trigger.to,
+    options,
+    filter: false,
+    getMatch(completion) {
+      return (completion as SuggestCompletion).ranked?.matchRanges ?? [];
+    },
+    update(_current, _from, _to, nextContext) {
+      if (nextContext.state.selection.ranges.length !== 1) {
+        return {
+          from: nextContext.pos,
+          to: nextContext.pos,
+          options: [],
+          filter: false,
+        };
+      }
+      const nextSource = nextContext.state.doc.toString();
+      const nextSpans = nextContext.state.field(pageField, false)?.spans ?? [];
+      const nextTrigger = detectTrigger(
+        nextSource,
+        nextContext.pos,
+        nextSpans,
+        nextContext.explicit,
+      );
+      if (!nextTrigger) {
+        return {
+          from: nextContext.pos,
+          to: nextContext.pos,
+          options: [],
+          filter: false,
+        };
+      }
+      return (
+        buildSuggestResult(nextTrigger, live) ?? {
+          from: nextContext.pos,
+          to: nextContext.pos,
+          options: [],
+          filter: false,
+        }
+      );
+    },
+  };
+}
+
+function suggestCompletionSource(live: LiveEditor) {
+  return (
+    context: CompletionContext,
+  ): CompletionResult | null | Promise<CompletionResult | null> => {
+    const bridge = live.suggest;
+    if (!bridge) return null;
+    if (context.state.selection.ranges.length !== 1) return null;
+    const source = context.state.doc.toString();
+    const spans = context.state.field(pageField, false)?.spans ?? [];
+    const trigger = detectTrigger(source, context.pos, spans, context.explicit);
+    if (!trigger) return null;
+    if (
+      bridge.getCompletions().length === 0 &&
+      bridge.getSymbols().length === 0 &&
+      bridge.ensureLoaded
+    ) {
+      return bridge.ensureLoaded().then(() => {
+        if (context.aborted) return null;
+        return buildSuggestResult(trigger, live);
+      });
+    }
+    return buildSuggestResult(trigger, live);
+  };
+}
+
+function suggestOptionAddons() {
+  return [
+    {
+      position: 20,
+      render(completion: Completion) {
+        const ranked = (completion as SuggestCompletion).ranked;
+        if (!ranked) return null;
+        const badge = suggestBadgeFor(ranked);
+        const span = document.createElement("span");
+        span.className = `cm-sg-badge cm-sg-badge-${badge.variant}`;
+        span.setAttribute("aria-hidden", "true");
+        span.appendChild(document.createTextNode(badge.text));
+        return span;
+      },
+    },
+    {
+      position: 90,
+      render(completion: Completion) {
+        const ranked = (completion as SuggestCompletion).ranked;
+        if (!ranked?.sourceFile) return null;
+        const span = document.createElement("span");
+        span.className = "cm-sg-src";
+        span.appendChild(document.createTextNode(ranked.sourceFile));
+        return span;
+      },
+    },
+  ];
+}
+
+function suggestExtensions(
+  live: LiveEditor,
+  activateOnTyping = true,
+): Extension {
+  return [
+    autocompletion({
+      defaultKeymap: false,
+      icons: false,
+      interactionDelay: 0,
+      activateOnTypingDelay: 50,
+      activateOnTyping,
+      closeOnBlur: true,
+      override: [suggestCompletionSource(live)],
+      addToOptions: suggestOptionAddons(),
+      maxRenderedOptions: SUGGEST_LIMIT,
+    }),
+    tooltips({
+      position: "fixed",
+      tooltipSpace: suggestTooltipSpace,
+    }),
+    EditorState.phrases.of({
+      Completions: m.suggest_listbox_label(),
+    }),
+  ];
+}
 
 /**
  * The editor owned shortcuts. Matching reads `KeyboardEvent.code`, as the
@@ -1108,6 +1474,7 @@ function editorExtensions(
     }),
     basicSetup,
     prefsCompartment.of(prefsExtensions(prefs)),
+    suggestCompartment.of(suggestExtensions(live, true)),
     pageField,
     EditorView.decorations.compute(
       [pageField],
@@ -1131,10 +1498,35 @@ function editorExtensions(
     EditorState.transactionFilter.of(mathSelection),
     Prec.highest(
       keymap.of([
-        { key: "Enter", run: runStructure("Enter", false) },
+        { key: "ArrowDown", run: moveCompletionSelection(true) },
+        { key: "ArrowUp", run: moveCompletionSelection(false) },
+        { key: "PageDown", run: moveCompletionSelection(true, "page") },
+        { key: "PageUp", run: moveCompletionSelection(false, "page") },
+        {
+          key: "Escape",
+          run: (view) => closeCompletion(view) || clearSnippet(view),
+        },
+        {
+          key: "Enter",
+          run: (view) =>
+            (completionStatus(view.state) === "active" &&
+              acceptCompletion(view)) ||
+            runStructure("Enter", false)(view),
+        },
         { key: "Backspace", run: runStructure("Backspace", false) },
-        { key: "Tab", run: runStructure("Tab", false) },
-        { key: "Shift-Tab", run: runStructure("Tab", true) },
+        {
+          key: "Tab",
+          run: (view) =>
+            (completionStatus(view.state) === "active" &&
+              acceptCompletion(view)) ||
+            nextSnippetField(view) ||
+            runStructure("Tab", false)(view),
+        },
+        {
+          key: "Shift-Tab",
+          run: (view) =>
+            prevSnippetField(view) || runStructure("Tab", true)(view),
+        },
       ]),
     ),
     keysCompartment.of(keysExtension(options?.keys ?? DEFAULT_BINDINGS, live)),
@@ -1436,7 +1828,11 @@ export function createEditor(
         live.onCaret(caretOf(editorView.state));
       }
       if (live.onSelection) {
-        if (suppressSelection || docChanged) {
+        if (
+          suppressSelection ||
+          docChanged ||
+          suggestSuppressesSelection(editorView.state)
+        ) {
           cancelAnimationFrame(selectionRaf);
           selectionRaf = 0;
           live.onSelection(null);
@@ -1512,7 +1908,11 @@ export function createEditor(
   function emitSelectionNow() {
     if (!live.onSelection) return;
     const page = view.state.field(pageField, false);
-    if (!page?.rendered || !view.hasFocus) {
+    if (
+      !page?.rendered ||
+      !view.hasFocus ||
+      suggestSuppressesSelection(view.state)
+    ) {
       live.onSelection(null);
       return;
     }
@@ -1851,6 +2251,17 @@ export function createEditor(
     setPageColor: (pageColor) => {
       live.pageColor = pageColor;
       collectMath(view.state);
+    },
+    triggerSuggest: () => {
+      startCompletion(view);
+    },
+    closeSuggest: () => {
+      closeCompletion(view);
+    },
+    refreshSuggestLocale: () => {
+      view.dispatch({
+        effects: suggestCompartment.reconfigure(suggestExtensions(live, true)),
+      });
     },
     undo: () => {
       undoCommand(view);
