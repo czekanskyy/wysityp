@@ -352,7 +352,7 @@ export class ModeTracker {
 
   mode(): ScanMode {
     const top = this.top();
-    if (top.kind === "paren" || top.kind === "brace") return "code";
+    if (!("expr" in top)) return "code";
     if (top.expr !== "none") return "code";
     return top.kind === "math" ? "math" : "markup";
   }
@@ -392,7 +392,7 @@ export class ModeTracker {
   step(source: string, index: number): number {
     const top = this.top();
     const ch = source[index];
-    if (top.kind === "paren" || top.kind === "brace") {
+    if (!("expr" in top)) {
       if (ch === "(" || ch === "{" || ch === "[") return this.open(ch, index);
       if (
         (ch === ")" && top.kind === "paren") ||
