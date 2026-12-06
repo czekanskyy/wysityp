@@ -82,3 +82,65 @@ Every finding above is resolved on `feat/math-symbol-entry`:
 - **Nit 4 (`src/lib/insert.ts:127` — block math edge delimiter spaces)** → fixed in `5870824` (`fix(math): keep block math delimiters when replacing edge spaces`) and recorded in spec 0013.
 
 All 8 checks pass after the final code edit (`24ef799`): `bun run check` (0 errors, 0 warnings), `bun run lint`, `bun run format:check`, `bun run test` (52 files, 1052 tests), `bun run build`, `bun run rust:fmt:check`, `bun run rust:clippy`, and `bun run rust:test` (265 tests).
+
+## Re-review (2026-12-06)
+
+**Reviewed by**: fable (claude-fable-5-2), run as the review sub-agent. The author model was not confirmed, so the cross model guarantee of `/check review` is not proven for this run either.
+**Scope**: 17 files, `git diff 3ac9d5e..927ab07` (fix commits `d8fea1f` to `24ef799`, plus the resolution note `927ab07`), against this review, spec 0013 (`AC-1` to `AC-15`, D11, Build notes, Review fixes), and the `AGENTS.md` invariants
+**Verdict**: Approve with nits
+
+### Summary
+
+The nine findings were worked through one commit each, with tests, and the major one (a markup glyph going into prose unescaped) is fixed well: the escape lists are checked against the real Typst parser in Rust for every listed glyph. Eight findings are resolved and one nit is resolved in part. Two of the fixes brought a new problem each, both minor: the code rule from `ac6df06` writes `sym.<name>` as visible text when the caret sits right after an embedded expression in prose, and the shared scanner change from `d8fea1f` makes the page view misread strings when its scan window starts inside a call or code block. Neither breaks a note or touches an `AGENTS.md` invariant, so they do not block the merge, but both are regressions and should be fixed soon. Counts: 0 blocking, 0 major, 2 minor, 3 nits.
+
+How this was checked: the diff and every changed file were read in full. `symbolInsertion`, `contextAt`, and `classifySpans` were run on about 80 cases with throwaway scripts outside the repo, and `classifySpans` was compared with its `3ac9d5e` version on the same input. Every output quoted below comes from those runs. Six checks were run again at `927ab07` and pass: `bun run check` (0 errors, 0 warnings), `bun run lint`, `bun run format:check`, `bun run test` (52 files, 1052 tests), `bun run rust:fmt:check`, and `bun run rust:test` (265 tests). `bun run build` and `bun run rust:clippy` were not run again. What Typst does with the quoted sources was read from its parser rules, not run through the engine.
+
+### Status of the nine findings
+
+| Finding | Fix | Status |
+|---|---|---|
+| Major, markup glyph unescaped in prose | `5d3f5f4` | Resolved. `Cena: \|` with `dollar` gives `Cena: \$\|`. The contextual cases live in one JSON file that both the Vitest and the Rust parser tests read, so the page rule cannot drift from Typst unseen. |
+| Minor 1, math after a `"` in prose | `d8fea1f`, `24ef799` | Resolved for both reported sentences. The fix changed the shared scanner, which the first review advised against, and that brought the second minor finding below. |
+| Minor 2, LaTeX search ignores letter case | `373c690` | Resolved. `\Delta` and `\Rightarrow` rank the right symbol first, and the other case is still found. |
+| Minor 3, results out of keyboard reach | `a8c323c` | Resolved, and recorded in AC-6. |
+| Minor 4, roles the search box and tabs do not fulfil | `f860426` | Resolved. The grid is always in the DOM, so `aria-controls` never points at nothing, and the cells are not Tab stops. |
+| Nit 1, undo joins typing | `ef2b061` | Resolved, with a test that types right before and right after. |
+| Nit 2, `#`, raw, and content blocks inside math | `ac6df06` | Resolved for the three contexts. The new code rule brought the first minor finding below. |
+| Nit 3, settings write when nothing changed | `40deb32` | Resolved. The command stays sync on purpose so the settings writers stay in one line, which is a sound reason. |
+| Nit 4, block math turns inline | `5870824` | Resolved in part, see the first nit below. |
+
+### Minor
+
+#### 🟡 A caret right after an embedded expression writes `sym.<name>` as visible text, `src/lib/spans.ts:550` (used at `src/lib/insert.ts:208`)
+
+**Problem**: `contextAt` stops at the caret without asking whether the character there still carries the `#` expression on, so the position right after a call or a variable reads as code. `symbolInsertion` then writes the `sym` path with a space before it. Run results: `Zobacz #strong[uwaga]| dalej` with `arrow.r` gives `Zobacz #strong[uwaga] sym.arrow.r| dalej`, `Zobacz #link("https://a.pl")[stronę]|` gives `…[stronę] sym.arrow.r|`, `#image("a.png")|` gives `#image("a.png") sym.arrow.r|`, and `Wartość #x| jest` gives `Wartość #x sym.arrow.r| jest`. Typst ends the expression at that space, so the note shows the words `sym.arrow.r`. With one space before the caret the glyph goes in as it should. The same root cause keeps a line statement in code up to the line end where Typst has already gone back to markup: `#let x = 1; Kąt |` gives `Kąt sym.alpha`, `#if true [tak] else [nie] i potem |` gives `i potem sym.alpha`, and `#box[#set text(red)] a potem |` gives `a potem sym.alpha`, because `step` does not end a `line` expression at `;` or at the `]` that closes its block (`src/lib/spans.ts:420`).
+**Why it matters**: Before `ac6df06` each of these positions wrote the glyph, which was correct after `)` and `]`. Now the student gets a Typst path as literal text in the middle of a sentence. The note still compiles and one undo removes it, and the caret has to sit flush against the expression, so this is minor. It is still a regression that came in with a fix for a rarer case (`$#|$`).
+**Suggested fix**: At the end of `contextAt`, when the top frame is in the `inline` state and the character at the caret does not continue the expression (`(`, `[`, or `.` before a name), report the frame's own mode (markup or math) instead of code. Keep the `start` state as it is, so `#|` still gives the path. Decide what to write when the glyph itself would continue the expression (a letter after `#x`, or `(`, `[`, `.` after a call): a `;` first, as the after hash rule already does, is one answer. End a `line` expression at a `;` on its own level and at the `]` that closes the block it sits in, and consider keeping `if`, `for`, `while`, and `context` out of the line set, since Typst ends them with their body. Add the cases above to `spans.test.ts` and `insert.test.ts`, where today only `#strong[a] |` (with the space) is covered.
+
+#### 🟡 The page view misreads strings when its scan window starts inside code, and after a quoted URL, `src/lib/spans.ts:561` and `:570`
+
+**Problem**: `scanProtected` now protects a `"…"` only when its own `ModeTracker` says code, and that tracker starts in markup at the start of every scan window. A window starts at a paragraph, so in a call or code block that holds blank lines it can start inside the code, and every string from there on is read as prose. Run results, new against `3ac9d5e`, with the edit in the last paragraph of the block: in `#let f(x) = {` … blank lines … `let s = x.replace("_", " ") + "_"` the new scan returns an emphasis span over `_", " ") + "_` (the old scan returned none, and so does the new scan over the whole document), and in a `#figure(` … `kind: "Cena $5 i $6",` call the new scan returns a math span `$5 i $` (old: none). So the same text is decorated differently depending on which paragraph was edited last. A second effect in plain prose: `Zobacz "https://a.pl" i wzór $x$ dalej` had a math span before and has none now, because the quote no longer guards the `//`, which `scanProtected` takes as a comment to the line end. `contextAt` got an `http://` and `https://` exception for exactly this (`src/lib/spans.ts:505`) and `scanProtected` did not, so the two scanners disagree, and the picker writes the glyph there (`$xα|$`) instead of the name.
+**Why it matters**: `scanProtected` feeds every decoration in the page view, not only the picker. Templates with a multi line `#show: project.with(…)` and script blocks with blank lines are ordinary Typst, and a string holding `_`, `*`, or `$` inside them can now show as italics, bold, or a math chip until the next full scan. The source is never changed, so this is a display fault, not data loss. A bare URL before a formula on one line was already unread before this branch. The quoted form is the part that got worse.
+**Suggested fix**: Give `scanProtected` the mode at the window start instead of assuming markup. Options are to widen the dirty window back to the line that opens the enclosing call or block, or to keep the tracker state at each paragraph start from the last scan and seed from it. A walk from the top on every keystroke would defeat the window. Add the `http://` and `https://` exception to `scanProtected` so both scanners agree, which also repairs the bare URL case. Add a windowed test (`classifySpans(source, pos, pos)` inside a call with blank lines), since every new test in `spans.test.ts` scans the whole source.
+
+### Nits
+
+- ⚪ `src/lib/insert.ts:223`, the edge space rule for nit 4 keys on `math.block`, which is the page's layout flag and also wants whitespace outside both `$` (`isBlockMath`, `src/lib/spans.ts:675`). Typst decides display mode by the spaces inside only, so `Wzór $ x $.` and `($ x $)` are display math that the rule skips. Run results: `Wzór $ «x »$.` gives `$ alpha|$.`, `Wzór $ x |$.` gives `$ x alpha|$.`, and `Wzór $| x $.` gives `$alpha| x $.`, all three now inline, which AC-10 rules out. Decide from the source instead: whitespace right after the opening `$` and right before the closing one.
+- ⚪ `docs/specs/0013-math-symbol-entry/index.md:34` and `:70`, AC-9 and D11 still say code keeps the glyph as is, while `ac6df06` writes `sym.<name>` there (only the Review fixes note says so). AC-10 (`:35`) and the comment at `src/lib/insert.ts:196` still say no space is ever added next to a `$`, while the block rule from `5870824` writes one in `$| x $`. The behaviour is right, the wording is stale. Bring the criteria in line during `/sync`, and add a code row to the insertion example table.
+- ⚪ `src/lib/shell/SymbolDialog.svelte:179`, after up or down, left and right stay with the grid until a character is typed. Clicking into the search box, or Home and End, moves the text caret but does not hand left and right back. This follows AC-6 as written. Resetting `inGrid` on a click in the box would match what the student just did.
+
+### Checked and found sound
+
+- No `AGENTS.md` invariant is touched. The page still writes nothing to disk, `record_recent_symbol` still refuses an unknown name before the file is read and keeps unknown keys, and the skipped write compares against the stored value, so a list that needs cleaning (a retired name, a duplicate) is still written. No new app string was needed, and `src/bindings.ts` and the message files are unchanged in this range.
+- `isolateHistory.of("full")` is the right annotation for "never joined before or after".
+- The escape rule errs on the safe side (a few cases wider than Typst's lexer, noted in the spec), honours a backslash the student already typed, and leaves raw text, strings, comments, and an unclosed `$` alone.
+- The combobox, listbox, and option roles match what the keys do. The toggle buttons say which tab is shown and say "none" during a search, which a tablist could not.
+- `contextAt` runs once per insertion, not per keystroke, so the walk from the top of the note costs nothing that matters.
+
+### Test coverage
+
+Signal: `configured`. Every fix came with tests, and the escape rule is covered from both sides (Vitest for the page rule, Rust for what Typst reads). Three gaps match the findings above: no test puts the caret flush after an embedded expression or after a `;` or a closed block on a statement line, no span test scans a window that starts inside code, and no insertion test has display math with punctuation right after the closing `$`.
+
+### Not done
+
+No app code, test, spec, or `docs/scope/scope.md` was changed in this run. The `Review it` box in the scope stays for the main session.
