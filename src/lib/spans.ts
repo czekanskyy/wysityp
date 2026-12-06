@@ -515,20 +515,16 @@ function stringEnd(source: string, index: number): number {
   return source.length;
 }
 
-/**
- * What Typst reads at `pos`: markup, math, code, or the inside of a string,
- * raw text, or a comment. The walk starts at the top of the document, so
- * it does not depend on a scan window. An unclosed `$`, string, raw text, or
- * block comment runs to the end, as Typst reads it.
- */
-export function contextAt(source: string, pos: number): SourceContext {
+type WalkResult = {
+  modes: ModeTracker;
+  inside: SourceContext["mode"] | null;
+  resumeAt: number;
+};
+
+function walkModes(source: string, limit: number): WalkResult {
   const modes = new ModeTracker();
-  const inside = (
-    mode: SourceContext["mode"],
-    end: number,
-  ): SourceContext | null => (end > pos ? { mode, afterHash: false } : null);
   let i = 0;
-  while (i < pos) {
+  while (i < limit) {
     modes.settle(source, i);
     const mode = modes.mode();
     const ch = source[i];
@@ -545,30 +541,28 @@ export function contextAt(source: string, pos: number): SourceContext {
     }
     if (ch === "/" && source[i + 1] === "/") {
       const end = lineContentEnd(source, i);
-      const hit = inside("comment", end + 1);
-      if (hit) return hit;
+      if (end + 1 > limit) return { modes, inside: "comment", resumeAt: end };
       i = end;
       continue;
     }
     if (ch === "/" && source[i + 1] === "*") {
       const close = source.indexOf("*/", i + 2);
       const end = close === -1 ? source.length + 1 : close + 2;
-      const hit = inside("comment", end);
-      if (hit) return hit;
+      if (end > limit) return { modes, inside: "comment", resumeAt: end };
       i = end;
       continue;
     }
     if (ch === "`" && mode !== "math") {
       const end = backtickRunEnd(source, i);
-      const hit = inside("raw", end === source.length ? end + 1 : end);
-      if (hit) return hit;
+      const bound = end === source.length ? end + 1 : end;
+      if (bound > limit) return { modes, inside: "raw", resumeAt: end };
       i = end;
       continue;
     }
     if (ch === '"' && mode !== "markup") {
       const end = stringEnd(source, i);
-      const hit = inside("string", end === source.length ? end + 1 : end);
-      if (hit) return hit;
+      const bound = end === source.length ? end + 1 : end;
+      if (bound > limit) return { modes, inside: "string", resumeAt: end };
       i = end;
       continue;
     }
@@ -581,7 +575,32 @@ export function contextAt(source: string, pos: number): SourceContext {
     const next = modes.step(source, i);
     i = next > i ? next : i + 1;
   }
-  return { mode: modes.caretMode(), afterHash: modes.afterHash() };
+  return { modes, inside: null, resumeAt: limit };
+}
+
+function rangeHasAny(
+  source: string,
+  from: number,
+  to: number,
+  needles: readonly string[],
+): boolean {
+  for (const needle of needles) {
+    const hit = source.indexOf(needle, from);
+    if (hit !== -1 && hit < to) return true;
+  }
+  return false;
+}
+
+/**
+ * What Typst reads at `pos`: markup, math, code, or the inside of a string,
+ * raw text, or a comment. The walk starts at the top of the document, so
+ * it does not depend on a scan window. An unclosed `$`, string, raw text, or
+ * block comment runs to the end, as Typst reads it.
+ */
+export function contextAt(source: string, pos: number): SourceContext {
+  const walk = walkModes(source, pos);
+  if (walk.inside) return { mode: walk.inside, afterHash: false };
+  return { mode: walk.modes.caretMode(), afterHash: walk.modes.afterHash() };
 }
 
 function scanProtected(
@@ -592,13 +611,28 @@ function scanProtected(
   const protectedRanges: Protected[] = [];
   const math: Span[] = [];
   const raw: Span[] = [];
-  const modes = new ModeTracker();
+  const needsSeed =
+    from > 0 && rangeHasAny(source, from, to, ['"', "http://", "https://"]);
+  const seed = needsSeed ? walkModes(source, from) : null;
+  const modes = seed ? seed.modes : new ModeTracker();
   let i = from;
+  if (seed?.inside && seed.resumeAt > from) {
+    const skipTo = Math.min(seed.resumeAt, to);
+    protectedRanges.push({ from, to: skipTo });
+    i = skipTo;
+  }
   while (i < to) {
     modes.settle(source, i);
     const code = source.charCodeAt(i);
     if (code === 92) {
       i += 2;
+      continue;
+    }
+    if (
+      modes.mode() === "markup" &&
+      (source.startsWith("http://", i) || source.startsWith("https://", i))
+    ) {
+      i = source.indexOf("//", i) + 2;
       continue;
     }
     if (code === 47 && source.charCodeAt(i + 1) === 47) {

@@ -754,3 +754,57 @@ describe("diagnosticApplies (spec 0012 AC-23, AC-24, AC-25)", () => {
     ).toBe(false);
   });
 });
+
+describe("dirty window mode seeding and URL protection (re-review 2026-12-06 minor 2)", () => {
+  it("ignores code strings in a dirty window that starts inside a multi-paragraph block or call", () => {
+    const code = [
+      "Wstęp.",
+      "",
+      "#let f(x) = {",
+      "  let a = 1",
+      "",
+      "  let b = 2",
+      "",
+      '  let s = x.replace("_", " ") + "_"',
+      "}",
+      "",
+    ].join("\n");
+    const posCode = code.indexOf("x.replace");
+    const codeResult = classifySpans(code, posCode, posCode);
+    expect(codeResult.windowFrom).toBeGreaterThan(code.indexOf("#let f"));
+    expect(codeResult.spans.some((span) => span.kind === "emphasis")).toBe(
+      false,
+    );
+
+    const call = [
+      "Wstęp.",
+      "",
+      "#figure(",
+      "  caption: [a],",
+      "",
+      "  gap: 1em,",
+      "",
+      '  kind: "Cena $5 i $6",',
+      ")",
+      "",
+    ].join("\n");
+    const posCall = call.indexOf("Cena");
+    const callResult = classifySpans(call, posCall, posCall);
+    expect(callResult.windowFrom).toBeGreaterThan(call.indexOf("#figure("));
+    expect(callResult.spans.some((span) => span.kind === "math")).toBe(false);
+  });
+
+  it("keeps math spans after http and https URLs on the same line", () => {
+    for (const line of [
+      'Zobacz "https://a.pl" i wzór $x$ dalej',
+      "Zobacz https://a.pl i wzór $x$ dalej",
+      "Zobacz http://a.pl i wzór $x$ dalej",
+    ]) {
+      const spans = classifySpans(line, 0, line.length).spans;
+      expect(
+        spans.some((span) => span.kind === "math"),
+        line,
+      ).toBe(true);
+    }
+  });
+});
