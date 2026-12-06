@@ -313,6 +313,10 @@ describe("symbolInsertion", () => {
     expect(insertAt("$[ x ]$")).toBe("$ alpha| $");
     expect(insertAt("$| x $")).toBe("$ alpha| x $");
     expect(insertAt("$ x |$")).toBe("$ x alpha| $");
+    expect(insertAt("Wzór $ [x ]$.")).toBe("Wzór $ alpha| $.");
+    expect(insertAt("Wzór $ x |$.")).toBe("Wzór $ x alpha| $.");
+    expect(insertAt("Wzór $| x $.")).toBe("Wzór $ alpha| x $.");
+    expect(insertAt("($[ x ]$)")).toBe("($ alpha| $)");
   });
 
   // covers: AC-8, AC-9, AC-10 (spec 0013)

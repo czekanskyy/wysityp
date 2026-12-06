@@ -193,8 +193,9 @@ function continuesExpression(next: string): boolean {
  * `#` it ends with `;` when the next character would carry the expression on.
  * In plain markup the glyph goes in, with a backslash before it when Typst
  * would read it as markup. Everywhere else (raw text, strings, comments, an
- * unclosed `$`) the glyph goes in as is. No space is ever added next to a `$`,
- * so inline math never turns into block math or back.
+ * unclosed `$`) the glyph goes in as is. Inline math never receives added
+ * whitespace next to a `$`, and display math (whitespace inside both `$`)
+ * keeps a boundary space so inline and block display never flip.
  */
 export function symbolInsertion(
   source: string,
@@ -220,8 +221,11 @@ export function symbolInsertion(
   if (math && at.mode === "math" && end.mode === "math") {
     const prev = charBefore(source, from);
     const next = charAt(source, to);
-    const keepOpenSpace = math.block && from === math.from + 1;
-    const keepCloseSpace = math.block && to === math.to - 1;
+    const isDisplayMath =
+      /\s/u.test(source[math.from + 1] ?? "") &&
+      /\s/u.test(source[math.to - 2] ?? "");
+    const keepOpenSpace = isDisplayMath && from === math.from + 1;
+    const keepCloseSpace = isDisplayMath && to === math.to - 1;
     const before = keepOpenSpace || spaceBeforeName(prev) ? " " : "";
     const after = keepCloseSpace || spaceAfterName(next) ? " " : "";
     const insert = `${before}${symbol.name}${after}`;
