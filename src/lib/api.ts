@@ -139,6 +139,21 @@ export const api = {
   async indexWorkspaceRefs() {
     return unwrap(await commands.indexWorkspaceRefs());
   },
+  async checkSpelling(source: string) {
+    return unwrap(await commands.checkSpelling(source));
+  },
+  async suggestSpelling(word: string, locale: string) {
+    return unwrap(await commands.suggestSpelling(word, locale));
+  },
+  async listDictionary() {
+    return unwrap(await commands.listDictionary());
+  },
+  async addDictionaryWord(word: string) {
+    return unwrap(await commands.addDictionaryWord(word));
+  },
+  async removeDictionaryWord(word: string) {
+    return unwrap(await commands.removeDictionaryWord(word));
+  },
   async listRecentSymbols() {
     return unwrap(await commands.listRecentSymbols());
   },

@@ -88,6 +88,25 @@ export const commands = {
 	 */
 	indexWorkspaceRefs: () => typedError<WorkspaceRefs_Serialize, string>(__TAURI_INVOKE("index_workspace_refs")),
 	/**
+	 *  Check prose spelling in Polish and English (plus `dictionary.txt`) in
+	 *  memory without touching disk (spec 0015, AC-1 to AC-4).
+	 */
+	checkSpelling: (source: string) => typedError<SpellIssue[], string>(__TAURI_INVOKE("check_spelling", { source })),
+	/**  Return up to 6 ranked spelling suggestions for one word (spec 0015, AC-5). */
+	suggestSpelling: (word: string, locale: string) => typedError<string[], string>(__TAURI_INVOKE("suggest_spelling", { word, locale })),
+	/**
+	 *  List saved personal dictionary words from `<config_dir>/dictionary.txt`
+	 *  and refresh `AppState.user_dictionary` (spec 0015, AC-6).
+	 */
+	listDictionary: () => typedError<string[], string>(__TAURI_INVOKE("list_dictionary")),
+	/**  Validate and add a word to `<config_dir>/dictionary.txt` (spec 0015, AC-6). */
+	addDictionaryWord: (word: string) => typedError<string[], string>(__TAURI_INVOKE("add_dictionary_word", { word })),
+	/**
+	 *  Remove a word (case-insensitively) from `<config_dir>/dictionary.txt`
+	 *  (spec 0015, AC-6).
+	 */
+	removeDictionaryWord: (word: string) => typedError<string[], string>(__TAURI_INVOKE("remove_dictionary_word", { word })),
+	/**
 	 *  Recent symbols, newest first (spec 0013, AC-13). Names the bundled
 	 *  engine does not know are skipped. Never writes the settings file.
 	 */
@@ -397,6 +416,13 @@ export type SettingsFileText = {
 	path: string,
 	exists: boolean,
 	text: string,
+};
+
+/**  One misspelled prose word in a Typst note with exact UTF-8 byte offsets. */
+export type SpellIssue = {
+	start_byte: number,
+	end_byte: number,
+	word: string,
 };
 
 /**  One symbol variant: its full dotted Typst name and its glyph. */

@@ -2,6 +2,7 @@ mod access;
 mod close_guard;
 mod commands;
 mod completions;
+mod dictionary;
 mod drafts;
 mod error;
 mod files;
@@ -10,6 +11,7 @@ mod media;
 mod packages;
 mod refs;
 mod settings;
+mod spellcheck;
 mod symbols;
 mod templates;
 mod typst_engine;
@@ -37,6 +39,8 @@ pub struct AppState {
     /// The `packages_online` setting. The engine's downloader reads the same
     /// flag before every request, so a change holds at once.
     pub packages_online: Arc<AtomicBool>,
+    /// Cached view of `<config_dir>/dictionary.txt`, updated on dictionary edits.
+    pub user_dictionary: Mutex<dictionary::UserDictionary>,
 }
 
 impl AppState {
@@ -53,6 +57,7 @@ impl AppState {
             access: Mutex::new(access::AccessGate::new(PathBuf::new())),
             close_guard: close_guard::CloseGuard::default(),
             packages_online,
+            user_dictionary: Mutex::new(dictionary::UserDictionary::default()),
         }
     }
 }
@@ -103,6 +108,11 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::list_typst_completions,
         commands::index_note_refs,
         commands::index_workspace_refs,
+        commands::check_spelling,
+        commands::suggest_spelling,
+        commands::list_dictionary,
+        commands::add_dictionary_word,
+        commands::remove_dictionary_word,
         commands::list_recent_symbols,
         commands::record_recent_symbol,
         commands::create_draft,
@@ -162,10 +172,25 @@ pub fn run() {
             }
             // An unreadable settings file cannot say the student allowed
             // downloads, so the session stays offline until a write succeeds.
-            let online = settings::load_settings(&settings_file)
+            let loaded_settings = settings::load_settings(&settings_file).ok();
+            let online = loaded_settings
+                .as_ref()
                 .map(|loaded| loaded.packages_online)
                 .unwrap_or(false);
             state.packages_online.store(online, Ordering::SeqCst);
+            if let Ok(dict) = dictionary::list(&settings_file)
+                && let Ok(mut slot) = state.user_dictionary.lock()
+            {
+                *slot = dict;
+            }
+            if loaded_settings
+                .as_ref()
+                .is_some_and(|loaded| loaded.spellcheck)
+            {
+                std::thread::spawn(|| {
+                    let _ = spellcheck::warmup();
+                });
+            }
             let data_dir = app.path().app_data_dir().unwrap_or(config_dir);
             // A stored folder that is gone or unusable falls back to the
             // app data folder for this session. The key stays on disk.

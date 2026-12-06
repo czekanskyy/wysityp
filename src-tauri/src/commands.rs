@@ -9,12 +9,14 @@ use tauri_plugin_opener::OpenerExt;
 use crate::AppState;
 use crate::access::{self, AccessGate, DraftEntry, PlacedNote, SessionRestore};
 use crate::completions::{self, TypstCompletion};
+use crate::dictionary::{self, UserDictionary};
 use crate::drafts;
 use crate::error::{AppError, AppResult};
 use crate::files::{self, Note, SAMPLE_PATH, SAMPLE_TEXT, SearchHit, TreeNode, WorkspaceInfo};
 use crate::packages;
 use crate::refs::{self, NoteRefs, WorkspaceRefs};
 use crate::settings::{self, PdfDefaults, Settings};
+use crate::spellcheck::{self, SpellIssue};
 use crate::symbols::{self, SymbolInfo};
 use crate::templates;
 use crate::typst_engine::{Engine, RenderResult};
@@ -64,6 +66,24 @@ fn settings_file(state: &AppState) -> Result<PathBuf, String> {
         .map_err(|_| "settings lock was poisoned".to_string())?
         .clone()
         .ok_or_else(|| AppError::SettingsNotReady.to_string())
+}
+
+fn user_dictionary_snapshot(state: &AppState) -> Result<UserDictionary, String> {
+    state
+        .user_dictionary
+        .lock()
+        .map_err(|_| "user dictionary lock was poisoned".to_string())
+        .map(|guard| guard.clone())
+}
+
+fn replace_user_dictionary(state: &AppState, next: UserDictionary) -> Result<Vec<String>, String> {
+    let words = next.words().to_vec();
+    let mut slot = state
+        .user_dictionary
+        .lock()
+        .map_err(|_| "user dictionary lock was poisoned".to_string())?;
+    *slot = next;
+    Ok(words)
 }
 
 /// Recording a recent note is best effort. A broken or locked settings
@@ -1173,6 +1193,84 @@ pub fn read_settings_file(state: State<'_, AppState>) -> Result<SettingsFileText
     })
 }
 
+/// Check prose spelling in Polish and English (plus `dictionary.txt`) in
+/// memory without touching disk (spec 0015, AC-1 to AC-4).
+#[tauri::command]
+#[specta::specta]
+pub async fn check_spelling(
+    state: State<'_, AppState>,
+    source: String,
+) -> Result<Vec<SpellIssue>, String> {
+    let dict = user_dictionary_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        spellcheck::check_source(&source, &dict).map_err(String::from)
+    })
+    .await
+    .map_err(|err| AppError::Message(err.to_string()).to_string())?
+}
+
+/// Return up to 6 ranked spelling suggestions for one word (spec 0015, AC-5).
+#[tauri::command]
+#[specta::specta]
+pub async fn suggest_spelling(
+    state: State<'_, AppState>,
+    word: String,
+    locale: String,
+) -> Result<Vec<String>, String> {
+    let dict = user_dictionary_snapshot(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        spellcheck::suggest_word(&word, &locale, &dict).map_err(String::from)
+    })
+    .await
+    .map_err(|err| AppError::Message(err.to_string()).to_string())?
+}
+
+/// List saved personal dictionary words from `<config_dir>/dictionary.txt`
+/// and refresh `AppState.user_dictionary` (spec 0015, AC-6).
+#[tauri::command]
+#[specta::specta]
+pub async fn list_dictionary(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let path = settings_file(&state)?;
+    let dict =
+        tauri::async_runtime::spawn_blocking(move || dictionary::list(&path).map_err(String::from))
+            .await
+            .map_err(|err| AppError::Message(err.to_string()).to_string())??;
+    replace_user_dictionary(&state, dict)
+}
+
+/// Validate and add a word to `<config_dir>/dictionary.txt` (spec 0015, AC-6).
+#[tauri::command]
+#[specta::specta]
+pub async fn add_dictionary_word(
+    state: State<'_, AppState>,
+    word: String,
+) -> Result<Vec<String>, String> {
+    let path = settings_file(&state)?;
+    let dict = tauri::async_runtime::spawn_blocking(move || {
+        dictionary::add_word(&path, &word).map_err(String::from)
+    })
+    .await
+    .map_err(|err| AppError::Message(err.to_string()).to_string())??;
+    replace_user_dictionary(&state, dict)
+}
+
+/// Remove a word (case-insensitively) from `<config_dir>/dictionary.txt`
+/// (spec 0015, AC-6).
+#[tauri::command]
+#[specta::specta]
+pub async fn remove_dictionary_word(
+    state: State<'_, AppState>,
+    word: String,
+) -> Result<Vec<String>, String> {
+    let path = settings_file(&state)?;
+    let dict = tauri::async_runtime::spawn_blocking(move || {
+        dictionary::remove_word(&path, &word).map_err(String::from)
+    })
+    .await
+    .map_err(|err| AppError::Message(err.to_string()).to_string())??;
+    replace_user_dictionary(&state, dict)
+}
+
 /// The settings file for the viewer. `exists` is false before the first
 /// settings change, and `text` is then empty.
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -1776,5 +1874,40 @@ mod tests {
         let loose_refs = index_note_refs_in(&state, &loose_key, src).unwrap();
         assert!(loose_refs.linked_files.is_empty());
         assert_eq!(loose_refs.targets.len(), 1);
+    }
+
+    // covers: spec 0015 AC-2, AC-6, personal dictionary updates affect spell checks via AppState
+    #[test]
+    fn user_dictionary_state_sync_updates_spellcheck_results() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings_path = dir.path().join("settings.json");
+        let state = AppState::new();
+        *state.settings_file.lock().unwrap() = Some(settings_path.clone());
+
+        let initial = super::user_dictionary_snapshot(&state).unwrap();
+        let issues_before = crate::spellcheck::check_source("WYSITyp O'Wysityp", &initial).unwrap();
+        assert_eq!(issues_before.len(), 2);
+
+        let added = crate::dictionary::add_word(&settings_path, "WYSITyp").unwrap();
+        let words = super::replace_user_dictionary(&state, added).unwrap();
+        assert_eq!(words, vec!["WYSITyp"]);
+
+        let added2 = crate::dictionary::add_word(&settings_path, "O\u{2019}Wysityp").unwrap();
+        let words2 = super::replace_user_dictionary(&state, added2).unwrap();
+        assert_eq!(words2, vec!["O'Wysityp", "WYSITyp"]);
+
+        let synced = super::user_dictionary_snapshot(&state).unwrap();
+        let issues_after = crate::spellcheck::check_source("WYSITyp O'Wysityp", &synced).unwrap();
+        assert!(issues_after.is_empty());
+
+        let removed = crate::dictionary::remove_word(&settings_path, "wysityp").unwrap();
+        let words3 = super::replace_user_dictionary(&state, removed).unwrap();
+        assert_eq!(words3, vec!["O'Wysityp"]);
+
+        let after_remove = super::user_dictionary_snapshot(&state).unwrap();
+        let issues_final =
+            crate::spellcheck::check_source("WYSITyp O'Wysityp", &after_remove).unwrap();
+        assert_eq!(issues_final.len(), 1);
+        assert_eq!(issues_final[0].word, "WYSITyp");
     }
 }

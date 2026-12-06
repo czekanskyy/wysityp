@@ -1,7 +1,7 @@
 # 0015. Spell checking in Polish and English
 
 **Date**: 2026-12-06
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

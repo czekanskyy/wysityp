@@ -34,6 +34,8 @@ pub enum AppError {
     BadPageColor(String),
     #[error("invalid font name: {0}")]
     BadFont(String),
+    #[error("bad-dictionary-word: {0}")]
+    BadDictionaryWord(String),
     /// `key` is the settings key whose value a reader would not accept.
     #[error("invalid value for setting: {key}")]
     BadSetting { key: String },

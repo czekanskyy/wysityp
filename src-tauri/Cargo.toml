@@ -19,6 +19,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+flate2 = "1"
+spellbook = "0.4.2"
 
 [target.'cfg(windows)'.dependencies]
 # WebView2 treats Ctrl+P and F1 as print. The page never sees those keys.
