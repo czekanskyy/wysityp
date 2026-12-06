@@ -308,7 +308,7 @@ function findClosing(
  * `#link(…)[…]`, `line` in a keyword statement (`#let`, `#set`, …) that runs
  * to the end of its line.
  */
-type Expr = "none" | "start" | "inline" | "line";
+type Expr = "none" | "start" | "inline" | "line" | "after-block";
 
 type ModeFrame =
   | { kind: "markup" | "content" | "math"; expr: Expr }
@@ -357,6 +357,14 @@ export class ModeTracker {
     return top.kind === "math" ? "math" : "markup";
   }
 
+  /** Mode at the caret when scanning stops (inline/after-block ends at typing). */
+  caretMode(): ScanMode {
+    const top = this.top();
+    if (!("expr" in top)) return "code";
+    if (top.expr === "start" || top.expr === "line") return "code";
+    return top.kind === "math" ? "math" : "markup";
+  }
+
   /** True right after a `#` whose expression has not started yet. */
   afterHash(): boolean {
     const top = this.top();
@@ -382,6 +390,16 @@ export class ModeTracker {
       if (ch === "(" || ch === "[") return;
       if (ch === "." && isTypstIdentStart(source[index + 1])) return;
       top.expr = "none";
+    } else if (top.expr === "after-block") {
+      if (ch === " " || ch === "\t") return;
+      const afterElse =
+        source.startsWith("else", index) &&
+        !isTypstIdentContinue(source[index + 4]);
+      if (afterElse || (ch !== undefined && "+-*/.([,=&|!<>:".includes(ch))) {
+        top.expr = "line";
+      } else {
+        top.expr = "none";
+      }
     }
   }
 
@@ -398,7 +416,16 @@ export class ModeTracker {
         (ch === ")" && top.kind === "paren") ||
         (ch === "}" && top.kind === "brace")
       ) {
-        this.frames.pop();
+        const popped = this.frames.pop();
+        const parent = this.top();
+        if (
+          popped?.kind === "brace" &&
+          parent &&
+          "expr" in parent &&
+          parent.expr === "line"
+        ) {
+          parent.expr = "after-block";
+        }
         return index + 1;
       }
       return index;
@@ -418,11 +445,12 @@ export class ModeTracker {
       return this.open(ch, index);
     }
     if (top.expr === "line") {
-      if (ch === "\n") {
+      if (ch === "\n" || ch === ";") {
         top.expr = "none";
         return index + 1;
       }
       if (ch === "(" || ch === "{" || ch === "[") return this.open(ch, index);
+      if (ch === "]" && top.kind === "content") return this.popContent(index);
       return index;
     }
     if (ch === "#") {
@@ -431,10 +459,7 @@ export class ModeTracker {
     }
     if (top.kind === "math") return index;
     if (ch === "[") return this.open(ch, index);
-    if (ch === "]" && top.kind === "content") {
-      this.frames.pop();
-      return index + 1;
-    }
+    if (ch === "]" && top.kind === "content") return this.popContent(index);
     return index;
   }
 
@@ -446,6 +471,15 @@ export class ModeTracker {
   /** A `$` closed the math the scanner is in. */
   closeMath(): void {
     if (this.top().kind === "math") this.frames.pop();
+  }
+
+  private popContent(index: number): number {
+    this.frames.pop();
+    const parent = this.top();
+    if (parent && "expr" in parent && parent.expr === "line") {
+      parent.expr = "after-block";
+    }
+    return index + 1;
   }
 
   private open(ch: string | undefined, index: number): number {
@@ -547,7 +581,7 @@ export function contextAt(source: string, pos: number): SourceContext {
     const next = modes.step(source, i);
     i = next > i ? next : i + 1;
   }
-  return { mode: modes.mode(), afterHash: modes.afterHash() };
+  return { mode: modes.caretMode(), afterHash: modes.afterHash() };
 }
 
 function scanProtected(

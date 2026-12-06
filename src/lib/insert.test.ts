@@ -257,6 +257,35 @@ describe("symbolInsertion", () => {
     expect(insertAt("$`x|`$")).toBe("$`x alpha |`$");
   });
 
+  // covers: AC-8, AC-9 (spec 0013), re-review 2026-12-06 minor 1
+  it("writes the glyph after embedded expressions and ended statements in prose, and the name in math", () => {
+    const arrow = { name: "arrow.r", glyph: "→" };
+    expect(insertAt("Zobacz #strong[uwaga]| dalej", arrow)).toBe(
+      "Zobacz #strong[uwaga]→| dalej",
+    );
+    expect(insertAt('Zobacz #link("https://a.pl")[stronę]|', arrow)).toBe(
+      'Zobacz #link("https://a.pl")[stronę]→|',
+    );
+    expect(insertAt('#image("a.png")|', arrow)).toBe('#image("a.png")→|');
+    expect(insertAt("#x|")).toBe("#xα|");
+    expect(insertAt("Wartość #x| jest", arrow)).toBe("Wartość #x→| jest");
+    expect(insertAt("#let x = 1; Kąt |")).toBe("#let x = 1; Kąt α|");
+    expect(insertAt("#let x = { 1 } Kąt |")).toBe("#let x = { 1 } Kąt α|");
+    expect(insertAt("#if true [tak] else [nie] i potem |")).toBe(
+      "#if true [tak] else [nie] i potem α|",
+    );
+    expect(insertAt("#if true { a } Kąt |")).toBe("#if true { a } Kąt α|");
+    expect(insertAt("#box[#set text(red)] a potem |")).toBe(
+      "#box[#set text(red)] a potem α|",
+    );
+    expect(insertAt("#let x = { 1 } + |")).toBe("#let x = { 1 } + sym.alpha|");
+    expect(insertAt("#let f(x) = |")).toBe("#let f(x) = sym.alpha|");
+    expect(insertAt("#if true [tak] else |")).toBe(
+      "#if true [tak] else sym.alpha|",
+    );
+    expect(insertAt("$#box(1)|$")).toBe("$#box(1) alpha|$");
+  });
+
   // covers: AC-8 (spec 0013)
   it("finds the right formula when a line holds two", () => {
     expect(insertAt("$a$ i $b|$")).toBe("$a$ i $b alpha|$");
