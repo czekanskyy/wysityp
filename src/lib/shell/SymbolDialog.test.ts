@@ -440,6 +440,29 @@ describe("keyboard and insertion", () => {
     expect(selectedCell()).not.toBe(first);
   });
 
+  it("lets left and right move through the results after up or down, until the next typed key", async () => {
+    await open();
+    await type("arrow");
+    const names = cellNames();
+    key(search(), "ArrowDown");
+    await settle();
+    expect(selectedCell()?.title).toBe(names[7]);
+    const right = key(search(), "ArrowRight");
+    await settle();
+    expect(right.defaultPrevented).toBe(true);
+    expect(selectedCell()?.title).toBe(names[8]);
+    const left = key(search(), "ArrowLeft");
+    key(search(), "ArrowLeft");
+    await settle();
+    expect(left.defaultPrevented).toBe(true);
+    expect(selectedCell()?.title).toBe(names[6]);
+    await type("arrow.");
+    const again = key(search(), "ArrowRight");
+    await settle();
+    expect(again.defaultPrevented).toBe(false);
+    expect(selectedCell()).toBe(cells()[0]);
+  });
+
   it("inserts the selected symbol on Enter", async () => {
     const session = await open();
     key(search(), "ArrowRight");

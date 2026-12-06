@@ -39,6 +39,9 @@
   let query = $state("");
   let tab = $state<Tab>("greek");
   let selected = $state(0);
+  // Up or down with text in the box moves into the results; from then on
+  // left and right move there too, until the next typed key (AC-6).
+  let inGrid = false;
   let inputEl = $state<HTMLInputElement | null>(null);
   let gridEl = $state<HTMLDivElement | null>(null);
   let wasOpen = false;
@@ -106,6 +109,7 @@
 
   function reset() {
     query = "";
+    inGrid = false;
     tab = session.recentSymbols.length > 0 ? "recent" : "greek";
     selected = 0;
     if (!entries) void load();
@@ -130,12 +134,14 @@
   function chooseTab(next: Tab) {
     tab = next;
     query = "";
+    inGrid = false;
     firstCell();
     inputEl?.focus();
   }
 
   function onSearch(event: Event & { currentTarget: HTMLInputElement }) {
     query = event.currentTarget.value;
+    inGrid = false;
     firstCell();
   }
 
@@ -166,10 +172,13 @@
     }
     const step = STEPS[event.key];
     if (step === undefined) return;
-    // With text in the box, left and right move the caret (AC-6).
+    // With text in the box, left and right move the caret until up or down
+    // moved into the results (AC-6).
     const sideways = event.key === "ArrowLeft" || event.key === "ArrowRight";
-    if (sideways && target instanceof HTMLInputElement && query !== "") return;
+    const typing = target instanceof HTMLInputElement && query !== "";
+    if (sideways && typing && !inGrid) return;
     if (items.length === 0) return;
+    if (!sideways) inGrid = true;
     event.preventDefault();
     void move(step);
   }
