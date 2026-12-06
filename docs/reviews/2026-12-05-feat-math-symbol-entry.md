@@ -66,3 +66,19 @@ Tests exist for every new module (`insert.test.ts`, `symbols.test.ts`, `SymbolDi
 ## Not done
 
 The `Review it` box in `docs/scope/scope.md` was not ticked, because this run was told to change nothing except this report.
+
+## Resolution
+
+Every finding above is resolved on `feat/math-symbol-entry`:
+
+- **Major (`src/lib/insert.ts:118` — unescaped markup glyph in prose)** → fixed in `5d3f5f4` (`fix(math): escape markup glyphs inserted outside math`) using `markupEscapes.json` / `markupEscapeCases.json` verified against Typst in `symbols.rs`, and D11 / AC-9 updated in spec 0013.
+- **Minor 1 (`src/lib/spans.ts:344` — math after `"` in prose)** → fixed in `d8fea1f` (`fix(spans): read a straight quote in prose as a smart quote`) via `ModeTracker` and `24ef799` (`fix(spans): narrow ModeFrame before reading expr`).
+- **Minor 2 (`src/lib/symbols.ts:99` — case-insensitive LaTeX ranking)** → fixed in `373c690` (`fix(math): rank a case exact LaTeX match first`).
+- **Minor 3 (`src/lib/shell/SymbolDialog.svelte:171` — keyboard reachability in search grid)** → fixed in `a8c323c` (`fix(math): reach every search result from the keyboard`) and recorded in AC-6.
+- **Minor 4 (`src/lib/shell/SymbolDialog.svelte:222,232` — ARIA combobox & tab toggle roles)** → fixed in `f860426` (`fix(math): give the symbol search and tabs the roles they fulfil`) and recorded in AC-3 / AC-6.
+- **Nit 1 (`src/lib/editor.ts:1810` — undo isolation)** → fixed in `ef2b061` (`fix(math): keep a symbol insertion its own undo step`) with `isolateHistory.of("full")`.
+- **Nit 2 (`src/lib/insert.ts:110` — `#`, content block `[|]`, and math backtick contexts)** → fixed in `ac6df06` (`fix(math): write sym paths in code and glyphs in math content`) and updated in spec 0013.
+- **Nit 3 (`src-tauri/src/commands.rs:1015,1025` — unchanged `recent_symbols` write)** → fixed in `40deb32` (`fix(settings): skip writing recent symbols when unchanged`). `record_recent_symbol` intentionally stays synchronous on the main thread so all settings writers remain serialized and cannot overwrite each other's updates (matching `settings.rs` invariant).
+- **Nit 4 (`src/lib/insert.ts:127` — block math edge delimiter spaces)** → fixed in `5870824` (`fix(math): keep block math delimiters when replacing edge spaces`) and recorded in spec 0013.
+
+All 8 checks pass after the final code edit (`24ef799`): `bun run check` (0 errors, 0 warnings), `bun run lint`, `bun run format:check`, `bun run test` (52 files, 1052 tests), `bun run build`, `bun run rust:fmt:check`, `bun run rust:clippy`, and `bun run rust:test` (265 tests).
