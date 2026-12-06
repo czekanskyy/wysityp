@@ -29,7 +29,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 25 | Fixed style shell | Release 1 | done |
 | 28 | Page view and problems panel | Release 1 | in-progress |
 | 7 | Math editing | Release 2 | done |
-| 13 | Smart suggestions for Typst and math | Release 2 | in-progress |
+| 13 | Smart suggestions for Typst and math | Release 2 | done |
 | 11 | Spell checking in Polish and English | Release 2 | planned |
 | 8 | Tables, code, images and links | Release 2 | in-progress |
 | 22 | Search screen | Release 3 | planned |
@@ -252,7 +252,7 @@ Full math support that feels quick in a lecture: insert math inline or as its ow
 - [x] Verify it: `/check verify math editing`
 - [x] Test it: `/test math editing`
 
-### 13. Smart suggestions for Typst and math · in-progress
+### 13. Smart suggestions for Typst and math · done
 As a student types, offer Typst functions, math symbols, ready made pieces of content, and pointers to headings, labels and figures in their own notes, ranked so the likely thing comes first and the list never gets in the way of fast typing.
 **Done when:** a student can complete a command or symbol without leaving the keyboard, insert a reference to an earlier figure from the same folder of notes, and dismiss suggestions instantly when they just want to write.
 **Spec:** [0014. Smart suggestions for Typst and math](../specs/0014-smart-suggestions/index.md)
@@ -263,7 +263,7 @@ As a student types, offer Typst functions, math symbols, ready made pieces of co
   - [x] `@` reference indexer and atomic local auto labelling (milestone 2: AC-8 to AC-11)
   - [x] Settings switch, `"Space"` shortcut support, and `trigger-suggest` action (milestone 3: AC-12 to AC-15)
   - [x] Cross view polish, overlay safety, and native verification (milestone 4: AC-16 to AC-18)
-- [ ] Verify it: `/check verify smart suggestions for Typst and math`
+- [x] Verify it: `/check verify smart suggestions for Typst and math`
 - [x] Test it: `/test smart suggestions for Typst and math`
 
 ### 11. Spell checking in Polish and English · needs a decision
