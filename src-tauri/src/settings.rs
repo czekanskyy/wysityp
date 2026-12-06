@@ -1042,9 +1042,11 @@ pub fn record_recent_symbol(settings_path: &Path, name: &str) -> AppResult<Vec<S
     names.retain(|item| item != name);
     names.insert(0, name.to_string());
     names.truncate(RECENT_SYMBOLS_LIMIT);
-    let _ = stored
-        .object
-        .insert(RECENT_SYMBOLS_KEY.to_string(), strings_value(&names));
+    let next = strings_value(&names);
+    if stored.object.get(RECENT_SYMBOLS_KEY) == Some(&next) {
+        return Ok(names);
+    }
+    let _ = stored.object.insert(RECENT_SYMBOLS_KEY.to_string(), next);
     save_file(settings_path, &stored)?;
     Ok(names)
 }
@@ -3112,6 +3114,20 @@ mod tests {
         let err = record_recent_symbol(&path, "ALPHA").unwrap_err();
         assert_eq!(err.to_string(), "invalid value for setting: recent_symbols");
         assert_eq!(list_recent_symbols(&path).unwrap(), ["Alpha", "alpha"]);
+    }
+
+    // covers: spec 0013 AC-13, review 2026-12-05 nit 3, no rewrite when list is unchanged
+    #[test]
+    fn recording_an_already_first_symbol_skips_the_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let compact = "{\"locale\":\"pl\",\"recent_symbols\":[\"alpha\",\"lt.eq\"]}";
+        std::fs::write(&path, compact).unwrap();
+        assert_eq!(
+            record_recent_symbol(&path, "alpha").unwrap(),
+            ["alpha", "lt.eq"]
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), compact);
     }
 
     // covers: spec 0013 AC-13, reading never writes
