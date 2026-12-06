@@ -78,6 +78,16 @@ export const commands = {
 	 */
 	listTypstCompletions: () => typedError<TypstCompletion[], string>(__TAURI_INVOKE("list_typst_completions")),
 	/**
+	 *  Index labels, headings, markup figures, and workspace `#include`/`#import`
+	 *  links from the active live buffer in memory (spec 0014, AC-8, AC-9).
+	 */
+	indexNoteRefs: (path: string, source: string) => typedError<NoteRefs_Serialize, string>(__TAURI_INVOKE("index_note_refs", { path, source })),
+	/**
+	 *  Index existing `<label>` targets across `.typ` files in the open workspace
+	 *  folder (spec 0014, AC-8, AC-9). Returns empty when no folder is open.
+	 */
+	indexWorkspaceRefs: () => typedError<WorkspaceRefs_Serialize, string>(__TAURI_INVOKE("index_workspace_refs")),
+	/**
 	 *  Recent symbols, newest first (spec 0013, AC-13). Names the bundled
 	 *  engine does not know are skipped. Never writes the settings file.
 	 */
@@ -145,6 +155,21 @@ export type DraftsMove = {
 	moved: MovedDraft[],
 };
 
+/**  Existing `<label>` targets for one `.typ` file in the open workspace. */
+export type FileRefs = FileRefs_Serialize | FileRefs_Deserialize;
+
+/**  Existing `<label>` targets for one `.typ` file in the open workspace. */
+export type FileRefs_Deserialize = {
+	path: string,
+	targets: RefTarget_Deserialize[],
+};
+
+/**  Existing `<label>` targets for one `.typ` file in the open workspace. */
+export type FileRefs_Serialize = {
+	path: string,
+	targets: RefTarget_Serialize[],
+};
+
 export type MathFormula = {
 	id: string,
 	source: string,
@@ -189,6 +214,21 @@ export type NoteImageBytes = {
 	mime: string,
 };
 
+/**  Active buffer references and `#include`/`#import` workspace links. */
+export type NoteRefs = NoteRefs_Serialize | NoteRefs_Deserialize;
+
+/**  Active buffer references and `#include`/`#import` workspace links. */
+export type NoteRefs_Deserialize = {
+	targets: RefTarget_Deserialize[],
+	linked_files: string[],
+};
+
+/**  Active buffer references and `#include`/`#import` workspace links. */
+export type NoteRefs_Serialize = {
+	targets: RefTarget_Serialize[],
+	linked_files: string[],
+};
+
 /**  One downloaded package version. */
 export type PackageInfo = {
 	namespace: string,
@@ -207,6 +247,43 @@ export type PlacedNote = {
 	text: string,
 	fingerprint: NoteFingerprint,
 	draft: boolean,
+};
+
+/**  One `@` reference target extracted from a Typst note. */
+export type RefTarget = RefTarget_Serialize | RefTarget_Deserialize;
+
+/**  One `@` reference target extracted from a Typst note. */
+export type RefTarget_Deserialize = {
+	/**  `"label"`, `"heading"`, or `"figure"`. */
+	kind: string,
+	label?: string | null,
+	title: string,
+	file: string,
+	/**  1-based line number in the note. */
+	line: number,
+	/**  Inclusive UTF-8 byte start offset (populated in `index_note_refs`, `None` in workspace index). */
+	start_byte?: number | null,
+	/**  Inclusive UTF-8 byte end offset (populated in `index_note_refs`, `None` in workspace index). */
+	end_byte?: number | null,
+	/**  UTF-8 byte offset where ` <slug>` inserts for unlabelled local headings/figures only. */
+	insert_byte?: number | null,
+};
+
+/**  One `@` reference target extracted from a Typst note. */
+export type RefTarget_Serialize = {
+	/**  `"label"`, `"heading"`, or `"figure"`. */
+	kind: string,
+	label: string | null,
+	title: string,
+	file: string,
+	/**  1-based line number in the note. */
+	line: number,
+	/**  Inclusive UTF-8 byte start offset (populated in `index_note_refs`, `None` in workspace index). */
+	start_byte: number | null,
+	/**  Inclusive UTF-8 byte end offset (populated in `index_note_refs`, `None` in workspace index). */
+	end_byte: number | null,
+	/**  UTF-8 byte offset where ` <slug>` inserts for unlabelled local headings/figures only. */
+	insert_byte: number | null,
 };
 
 export type RenderDiagnostic = {
@@ -369,6 +446,19 @@ export type TypstCompletion = {
 export type WorkspaceInfo = {
 	root_name: string,
 	notes: string[],
+};
+
+/**  Read-only index of existing `<label>` targets across the open workspace. */
+export type WorkspaceRefs = WorkspaceRefs_Serialize | WorkspaceRefs_Deserialize;
+
+/**  Read-only index of existing `<label>` targets across the open workspace. */
+export type WorkspaceRefs_Deserialize = {
+	files: FileRefs_Deserialize[],
+};
+
+/**  Read-only index of existing `<label>` targets across the open workspace. */
+export type WorkspaceRefs_Serialize = {
+	files: FileRefs_Serialize[],
 };
 
 /* Tauri Specta runtime */

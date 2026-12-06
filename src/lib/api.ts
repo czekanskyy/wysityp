@@ -133,6 +133,12 @@ export const api = {
   async listTypstCompletions() {
     return unwrap(await commands.listTypstCompletions());
   },
+  async indexNoteRefs(path: string, source: string) {
+    return unwrap(await commands.indexNoteRefs(path, source));
+  },
+  async indexWorkspaceRefs() {
+    return unwrap(await commands.indexWorkspaceRefs());
+  },
   async listRecentSymbols() {
     return unwrap(await commands.listRecentSymbols());
   },

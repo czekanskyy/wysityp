@@ -44,13 +44,14 @@ import {
 } from "@codemirror/view";
 import type { DecorationSet, Rect } from "@codemirror/view";
 import { basicSetup } from "codemirror";
-import type { TypstCompletion } from "../bindings";
+import type { FileRefs, NoteRefs, TypstCompletion } from "../bindings";
 import { m } from "../paraglide/messages.js";
 import type { AppLocale } from "./locale";
 import {
   SUGGEST_LIMIT,
   computeAcceptance,
   detectTrigger,
+  localLabelChanges,
   suggestAt,
 } from "./suggest";
 import type { RankedSuggestion, SuggestTrigger } from "./suggest";
@@ -203,7 +204,10 @@ export type EditorSuggestBridge = {
   getSymbols: () => readonly SymbolEntry[];
   getRecentSymbols: () => readonly string[];
   getLocale: () => AppLocale;
+  getNoteRefs?: () => { source: string; refs: NoteRefs } | null;
+  getWorkspaceRefs?: () => readonly FileRefs[];
   ensureLoaded?: () => Promise<void>;
+  refreshNoteRefs?: (source: string) => Promise<NoteRefs | null>;
   onSymbolAccepted?: (name: string) => void;
 };
 
@@ -414,6 +418,22 @@ function buildSuggestInfoNode(item: RankedSuggestion): HTMLElement | null {
   if (item.latexAlias) {
     metaParts.push(m.suggest_latex_from({ alias: item.latexAlias }));
   }
+  if (item.autoLabel) {
+    metaParts.push(
+      m.suggest_auto_label_hint({
+        slug: item.autoLabel.slug,
+        line: item.autoLabel.line,
+      }),
+    );
+  }
+  if (item.sourceFile && item.line !== undefined) {
+    metaParts.push(
+      m.suggest_from_file({
+        file: item.sourceFile,
+        line: item.line,
+      }),
+    );
+  }
   if (!item.signature && !item.docs && metaParts.length === 0) {
     return null;
   }
@@ -448,6 +468,26 @@ function toSuggestCompletion(
     from: number,
     to: number,
   ) => {
+    if (item.autoLabel) {
+      const edit = localLabelChanges(
+        view.state.doc.toString(),
+        from,
+        to,
+        item.autoLabel.insertByte,
+        item.autoLabel.slug,
+      );
+      view.dispatch({
+        changes: edit.changes,
+        selection: { anchor: edit.caret },
+        scrollIntoView: true,
+        annotations: [
+          isolateHistory.of("full"),
+          pickedCompletion.of(completion),
+          Transaction.userEvent.of("input.complete"),
+        ],
+      });
+      return;
+    }
     if (item.snippetTemplate !== null) {
       snippet(item.snippetTemplate)(view, completion, from, to);
       return;
@@ -479,7 +519,13 @@ function toSuggestCompletion(
     }
   };
 
-  const hasInfo = Boolean(item.signature || item.docs || item.latexAlias);
+  const hasInfo = Boolean(
+    item.signature ||
+    item.docs ||
+    item.latexAlias ||
+    item.autoLabel ||
+    (item.sourceFile && item.line !== undefined),
+  );
   return {
     label: item.label,
     detail: item.detail || undefined,
@@ -493,14 +539,25 @@ function toSuggestCompletion(
 function buildSuggestResult(
   trigger: SuggestTrigger,
   live: LiveEditor,
+  source: string,
+  overrideNoteRefs?: NoteRefs | null,
 ): CompletionResult | null {
   const bridge = live.suggest;
   if (!bridge) return null;
+  const noteRefs =
+    overrideNoteRefs !== undefined
+      ? overrideNoteRefs
+      : (bridge.getNoteRefs?.()?.refs ?? null);
   const ranked = suggestAt(trigger, {
     completions: bridge.getCompletions(),
     symbols: bridge.getSymbols(),
     recentSymbols: bridge.getRecentSymbols(),
     locale: bridge.getLocale(),
+    noteRefs,
+    workspaceRefs: bridge.getWorkspaceRefs?.() ?? [],
+    activePath: live.notePath,
+    source,
+    untitledFigure: m.suggest_untitled_figure(),
   });
   if (ranked.length === 0) return null;
   const options = ranked.map((item) => toSuggestCompletion(item, live));
@@ -538,7 +595,7 @@ function buildSuggestResult(
         };
       }
       return (
-        buildSuggestResult(nextTrigger, live) ?? {
+        buildSuggestResult(nextTrigger, live, nextSource) ?? {
           from: nextContext.pos,
           to: nextContext.pos,
           options: [],
@@ -560,6 +617,16 @@ function suggestCompletionSource(live: LiveEditor) {
     const spans = context.state.field(pageField, false)?.spans ?? [];
     const trigger = detectTrigger(source, context.pos, spans, context.explicit);
     if (!trigger) return null;
+    if (trigger.kind === "ref") {
+      const cached = bridge.getNoteRefs?.() ?? null;
+      if ((!cached || cached.source !== source) && bridge.refreshNoteRefs) {
+        return bridge.refreshNoteRefs(source).then((refs) => {
+          if (context.aborted) return null;
+          return buildSuggestResult(trigger, live, source, refs);
+        });
+      }
+      return buildSuggestResult(trigger, live, source);
+    }
     if (
       bridge.getCompletions().length === 0 &&
       bridge.getSymbols().length === 0 &&
@@ -567,10 +634,10 @@ function suggestCompletionSource(live: LiveEditor) {
     ) {
       return bridge.ensureLoaded().then(() => {
         if (context.aborted) return null;
-        return buildSuggestResult(trigger, live);
+        return buildSuggestResult(trigger, live, source);
       });
     }
-    return buildSuggestResult(trigger, live);
+    return buildSuggestResult(trigger, live, source);
   };
 }
 

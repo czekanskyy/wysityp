@@ -38,6 +38,10 @@ const hoisted = vi.hoisted(() => ({
     openNote: vi.fn(),
     createFolder: vi.fn(),
     renameEntry: vi.fn(),
+    listSymbols: vi.fn(),
+    listTypstCompletions: vi.fn(),
+    indexNoteRefs: vi.fn(),
+    indexWorkspaceRefs: vi.fn(),
     listRecentSymbols: vi.fn(),
     recordRecentSymbol: vi.fn(),
   },
@@ -202,6 +206,10 @@ beforeEach(() => {
   api.saveSession.mockResolvedValue(null);
   api.holdClose.mockResolvedValue(undefined);
   api.listDrafts.mockResolvedValue([]);
+  api.listSymbols.mockResolvedValue([]);
+  api.listTypstCompletions.mockResolvedValue([]);
+  api.indexNoteRefs.mockResolvedValue({ targets: [], linked_files: [] });
+  api.indexWorkspaceRefs.mockResolvedValue({ files: [] });
   api.listRecentSymbols.mockResolvedValue([]);
   api.recordRecentSymbol.mockImplementation(async (name: string) => [name]);
   hoisted.close.handler = null;
@@ -3661,5 +3669,117 @@ describe("the symbol dialog (spec 0013, milestone 2)", () => {
       "Shift",
       "S",
     ]);
+  });
+});
+
+// covers: spec 0014 AC-11
+describe("reference cache lifecycle and turn counters", () => {
+  it("refreshes workspace refs on open, save, focus and clears them on close while dropping stale replies", async () => {
+    let resolveFirst!: (val: {
+      files: { path: string; targets: [] }[];
+    }) => void;
+    api.openWorkspace.mockResolvedValue({
+      root_name: "Semestr",
+      notes: ["a.typ"],
+    });
+    api.listTree.mockResolvedValue([
+      { name: "a.typ", path: "a.typ", kind: "note", children: [] },
+    ]);
+    api.adoptOpenPaths.mockResolvedValue([]);
+    api.releaseWorkspacePaths.mockResolvedValue([]);
+    api.closeWorkspace.mockResolvedValue(undefined);
+    api.indexWorkspaceRefs
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        files: [
+          {
+            path: "a.typ",
+            targets: [
+              {
+                kind: "label",
+                label: "fresh",
+                title: "",
+                file: "a.typ",
+                line: 1,
+                start_byte: null,
+                end_byte: null,
+                insert_byte: null,
+              },
+            ],
+          },
+        ],
+      });
+
+    const session = await start();
+    await session.openFolder();
+    expect(api.indexWorkspaceRefs).toHaveBeenCalledTimes(1);
+
+    // Focus triggers a second refresh that completes BEFORE the first one.
+    await session.onWindowFocus();
+    await settle();
+    expect(session.cachedWorkspaceRefs).toHaveLength(1);
+    expect(session.cachedWorkspaceRefs[0]?.targets[0]?.label).toBe("fresh");
+
+    // Stale first reply arrives late and must be dropped by the turn counter.
+    resolveFirst({ files: [{ path: "stale.typ", targets: [] }] });
+    await settle();
+    expect(session.cachedWorkspaceRefs[0]?.path).toBe("a.typ");
+
+    // Closing the folder clears workspace refs immediately.
+    await session.closeFolder();
+    expect(session.cachedWorkspaceRefs).toEqual([]);
+  });
+
+  it("drops stale note ref replies via turn counter and debounces edits at 300ms", async () => {
+    let resolveOld!: (val: { targets: []; linked_files: string[] }) => void;
+    api.openNote.mockResolvedValue({
+      path: "a.typ",
+      text: "= A\n",
+      fingerprint: { hash: "1", byte_len: 4 },
+    });
+    api.renderNote.mockResolvedValue({
+      pages: [],
+      diagnostics: [],
+      revision: 1,
+    });
+    const session = await start();
+    await session.openNote("a.typ");
+    await settle();
+    api.indexNoteRefs.mockReset();
+    api.indexNoteRefs
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveOld = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        targets: [
+          {
+            kind: "heading",
+            label: "new-h",
+            title: "New",
+            file: "a.typ",
+            line: 1,
+            start_byte: 0,
+            end_byte: 10,
+            insert_byte: null,
+          },
+        ],
+        linked_files: [],
+      });
+    const firstPromise = session.refreshNoteRefs("= Old\n");
+    const second = await session.refreshNoteRefs("= New <new-h>\n");
+    expect(second?.targets[0]?.label).toBe("new-h");
+
+    resolveOld({ targets: [], linked_files: ["stale.typ"] });
+    await firstPromise;
+    expect(session.cachedNoteRefs?.refs.targets[0]?.label).toBe("new-h");
+    expect(session.cachedNoteRefs?.refs.linked_files).toEqual([]);
   });
 });

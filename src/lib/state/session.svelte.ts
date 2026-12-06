@@ -4,6 +4,8 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   DraftEntry,
+  FileRefs,
+  NoteRefs,
   PackageInfo,
   RenderDiagnostic,
   SearchHit,
@@ -318,6 +320,13 @@ export class Session {
   private recentSymbolsTurn = 0;
   private typstCompletions: TypstCompletion[] = [];
   private symbolEntries: SymbolEntry[] = [];
+  /** Cached references for the active tab's live buffer (spec 0014, AC-11). */
+  private noteRefs: { tabId: number; source: string; refs: NoteRefs } | null =
+    null;
+  /** Cached read-only `<label>` references for the open workspace folder. */
+  private workspaceRefs: FileRefs[] = [];
+  private noteRefsTurn = 0;
+  private workspaceRefsTurn = 0;
   highlight = $state(0);
   tabs = $state<TabModel[]>([]);
   activeId = $state(0);
@@ -368,7 +377,13 @@ export class Session {
       getSymbols: () => this.symbolEntries,
       getRecentSymbols: () => this.recentSymbols,
       getLocale: () => this.locale,
+      getNoteRefs: () =>
+        this.noteRefs && this.noteRefs.tabId === this.activeId
+          ? { source: this.noteRefs.source, refs: this.noteRefs.refs }
+          : null,
+      getWorkspaceRefs: () => this.workspaceRefs,
       ensureLoaded: () => this.ensureSuggestLoaded(),
+      refreshNoteRefs: (source) => this.refreshNoteRefs(source),
       onSymbolAccepted: (name) => {
         this.recordRecentSymbol(name);
       },
@@ -402,6 +417,7 @@ export class Session {
   };
   private readonly scheduleRender: () => void;
   private readonly scheduleSearch: () => void;
+  private readonly scheduleNoteRefs: () => void;
   editor: EditorHandle | undefined;
   /**
    * The tab whose document the live editor holds, or 0. A plain field, not
@@ -434,6 +450,7 @@ export class Session {
     this.pendingStartupError = startup.error;
     this.scheduleRender = debounce(() => void this.runRender(), 350);
     this.scheduleSearch = debounce(() => this.runSearch(), 200);
+    this.scheduleNoteRefs = debounce(() => void this.refreshNoteRefs(), 300);
     this.watchStartup();
   }
 
@@ -1325,6 +1342,7 @@ export class Session {
     this.rememberEditor(tabId);
     this.focusEditor();
     void this.runRender();
+    void this.refreshNoteRefs(initial);
     return () => {
       this.selectionToolbar = null;
       // Svelte runs this teardown with the old activeId and tab list. When a
@@ -1356,6 +1374,7 @@ export class Session {
     this.editorStates.set(tab.id, readEditorState(this.editor));
     if (!tab.conflict) this.scheduleAutosave();
     this.scheduleRender();
+    this.scheduleNoteRefs();
   }
 
   tabLabel(tab: TabModel): string {
@@ -1478,6 +1497,69 @@ export class Session {
       );
     }
     await Promise.all(tasks);
+  }
+
+  /** Memory-only reference caches exposed for tests and inspection (spec 0014, AC-11). */
+  get cachedNoteRefs(): {
+    tabId: number;
+    source: string;
+    refs: NoteRefs;
+  } | null {
+    return this.noteRefs;
+  }
+
+  get cachedWorkspaceRefs(): readonly FileRefs[] {
+    return this.workspaceRefs;
+  }
+
+  /** Indexes the active tab's live buffer in memory; drops stale async replies. */
+  async refreshNoteRefs(sourceOverride?: string): Promise<NoteRefs | null> {
+    const tab = this.active;
+    if (!tab) {
+      this.noteRefsTurn += 1;
+      this.noteRefs = null;
+      return null;
+    }
+    const tabId = tab.id;
+    const path = tab.kind === "template" ? `template:${tab.key}` : tab.key;
+    const source = sourceOverride ?? this.editor?.getText() ?? tab.text;
+    const turn = ++this.noteRefsTurn;
+    try {
+      const refs = await Promise.resolve().then(() =>
+        api.indexNoteRefs(path, source),
+      );
+      if (turn === this.noteRefsTurn && this.activeId === tabId) {
+        this.noteRefs = { tabId, source, refs };
+        return refs;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Walks `.typ` files in the open workspace via Rust; drops stale async replies. */
+  async refreshWorkspaceRefs(): Promise<void> {
+    if (!this.rootName) {
+      this.clearWorkspaceRefs();
+      return;
+    }
+    const turn = ++this.workspaceRefsTurn;
+    try {
+      const indexed = await Promise.resolve().then(() =>
+        api.indexWorkspaceRefs(),
+      );
+      if (turn === this.workspaceRefsTurn && this.rootName) {
+        this.workspaceRefs = indexed.files;
+      }
+    } catch {
+      // Keep the last known workspace reference cache on transient failure.
+    }
+  }
+
+  private clearWorkspaceRefs(): void {
+    this.workspaceRefsTurn += 1;
+    this.workspaceRefs = [];
   }
 
   moveHighlight(delta: number): void {
@@ -2631,6 +2713,7 @@ export class Session {
 
   onWindowFocus(): Promise<void> {
     if (this.draftDialog) return Promise.resolve();
+    if (this.rootName) void this.refreshWorkspaceRefs();
     return this.checkExternalChange();
   }
 
@@ -3028,6 +3111,9 @@ export class Session {
         if (origin !== "auto" && this.activeId === saved.id) {
           this.notify("ok", this.labels.saved);
         }
+        if (saved.kind !== "template" && this.rootName) {
+          void this.refreshWorkspaceRefs();
+        }
       } else {
         this.patch(saved.id, {
           text: textNow,
@@ -3388,6 +3474,7 @@ export class Session {
     this.focusEditor();
     this.persist();
     void this.runRender();
+    void this.refreshNoteRefs();
   }
 
   private async closeTabNow(id: number): Promise<void> {
@@ -3457,6 +3544,10 @@ export class Session {
         this.showCached(neighbor.id);
         this.focusEditor();
         void this.runRender();
+        void this.refreshNoteRefs();
+      } else {
+        this.noteRefsTurn += 1;
+        this.noteRefs = null;
       }
     }
     this.persist();
@@ -3572,6 +3663,7 @@ export class Session {
     try {
       const note = await api.createBlankNote(folder);
       await this.refreshTree();
+      void this.refreshWorkspaceRefs();
       if (folder && !this.openFolders.includes(folder)) {
         this.openFolders = [...this.openFolders, folder];
       }
@@ -3592,6 +3684,7 @@ export class Session {
       await this.flushActive(false);
       const note = await api.createFromTemplate(folder, kind, name);
       await this.refreshTree();
+      void this.refreshWorkspaceRefs();
       if (folder && !this.openFolders.includes(folder)) {
         this.openFolders = [...this.openFolders, folder];
       }
@@ -3642,6 +3735,7 @@ export class Session {
     try {
       const note = await api.createSampleNote();
       await this.refreshTree();
+      void this.refreshWorkspaceRefs();
       await this.addTab("note", note.path, note.text);
     } catch (error) {
       this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
@@ -3706,7 +3800,10 @@ export class Session {
       }
       if (!placed.draft) await this.refreshRecents();
       await this.refreshDrafts();
-      if (this.rootName) await this.refreshTree();
+      if (this.rootName) {
+        await this.refreshTree();
+        void this.refreshWorkspaceRefs();
+      }
       this.persist();
       await this.runRender();
     } catch (error) {
@@ -3749,6 +3846,7 @@ export class Session {
       this.pendingDelete = "";
       await this.adoptBack();
       await this.refreshTree();
+      void this.refreshWorkspaceRefs();
       if (this.tree.length === 0) this.notify("info", this.labels.clickNote);
       else this.notify("ok", this.labels.workspaceReady);
       await this.runRender();
@@ -3841,6 +3939,7 @@ export class Session {
       }
       this.dropPages(tab.id);
       await this.runRender();
+      void this.refreshNoteRefs();
     } catch (error) {
       this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
     }
@@ -3961,6 +4060,7 @@ export class Session {
       return;
     }
     this.rootName = "";
+    this.clearWorkspaceRefs();
     this.forgetFolderClosedTabs();
     this.folderRecents = [];
     this.tree = [];
@@ -4038,6 +4138,7 @@ export class Session {
         return folder;
       });
       await this.refreshTree();
+      void this.refreshWorkspaceRefs();
       for (const tab of affected) {
         const current = this.tabById(tab.id);
         if (!current) continue;
@@ -4081,6 +4182,7 @@ export class Session {
       );
       for (const tab of removed) this.removeTab(tab.id);
       await this.refreshTree();
+      void this.refreshWorkspaceRefs();
     } catch (error) {
       this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
       const active = this.active;

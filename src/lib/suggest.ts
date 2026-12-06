@@ -1,7 +1,14 @@
-import type { TypstCompletion } from "../bindings";
+import type { ChangeSpec } from "@codemirror/state";
+import type {
+  FileRefs,
+  NoteRefs,
+  RefTarget,
+  TypstCompletion,
+} from "../bindings";
 import { api } from "./api";
 import { mathSymbolInsertion, type SymbolInsertion } from "./insert";
 import type { AppLocale } from "./locale";
+import { byteOffsetToUtf16 } from "./render";
 import { contextAt, type Span } from "./spans";
 import {
   latexAliasesForLocale,
@@ -10,6 +17,7 @@ import {
   type LatexCommandAlias,
 } from "./suggestSnippets";
 import type { SymbolEntry } from "./symbols";
+import { pathsMatch } from "./tabs";
 import { foldPolish } from "./ui/fold";
 
 export type TriggerKind = "hash" | "code" | "math" | "latex" | "ref" | "prose";
@@ -79,6 +87,12 @@ export type RankedSuggestion = {
   sourceFile?: string;
   /** Optional 1-based line number for `@` references (Milestone 2). */
   line?: number;
+  /** Set on unlabelled local heading/figure targets to apply atomic `<slug>` + `@slug`. */
+  autoLabel?: {
+    slug: string;
+    insertByte: number;
+    line: number;
+  };
 };
 
 export type SuggestData = {
@@ -88,6 +102,16 @@ export type SuggestData = {
   locale: AppLocale;
   snippets?: readonly CuratedSnippet[];
   latexAliases?: readonly LatexCommandAlias[];
+  /** Current note's parsed refs (Milestone 2). */
+  noteRefs?: NoteRefs | null;
+  /** Open workspace read-only existing `<label>` refs (Milestone 2). */
+  workspaceRefs?: readonly FileRefs[];
+  /** Active note key/path, used to avoid duplicating active note entries from `workspaceRefs`. */
+  activePath?: string;
+  /** Active document source text, used to compute UTF-8 `caret_byte` for self-exclusion. */
+  source?: string;
+  /** Localized fallback title for unlabelled figures without a caption. */
+  untitledFigure?: string;
 };
 
 export const SUGGEST_LIMIT = 50;
@@ -1110,9 +1134,270 @@ export function suggestAt(
     case "latex":
       return rankLatex(trigger, data, snippets, latexAliases, recentIndex);
     case "ref":
-      // Populated in Milestone 2 (`@` reference indexer).
-      return [];
+      return rankRefs(trigger, data);
   }
+}
+
+const SLUG_MAX_LEN = 40;
+const utf8Encoder = new TextEncoder();
+
+/**
+ * Generates a unique, valid Typst label slug (`[a-z0-9-]+`, max 40 chars) from
+ * a heading title or figure caption (spec 0014, AC-10).
+ * Folds Polish diacritics (`ą`..`ż`), strips non-ASCII combining marks, removes
+ * apostrophes, prefixes figures with `fig-`, falls back to `"sec"` / `"fig"`,
+ * and appends `-2`, `-3`, ... on collision against `existing`.
+ */
+export function slugifyLabel(
+  title: string,
+  kind: "heading" | "figure",
+  existing: ReadonlySet<string>,
+): string {
+  const fallback = kind === "figure" ? "fig" : "sec";
+  let clean = foldPolish(title)
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/['’`]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+  if (kind === "figure") {
+    if (!clean) {
+      clean = "fig";
+    } else if (clean !== "fig" && !clean.startsWith("fig-")) {
+      clean = `fig-${clean}`;
+    }
+  } else if (!clean) {
+    clean = "sec";
+  }
+
+  const base = clean.slice(0, SLUG_MAX_LEN).replace(/-+$/g, "") || fallback;
+  if (!existing.has(base)) return base;
+
+  for (let n = 2; ; n += 1) {
+    const suffix = `-${n}`;
+    const maxHead = Math.max(1, SLUG_MAX_LEN - suffix.length);
+    const head = base.slice(0, maxHead).replace(/-+$/g, "") || fallback;
+    const candidate = `${head}${suffix}`;
+    if (!existing.has(candidate)) return candidate;
+  }
+}
+
+export type LocalLabelEdit = {
+  changes: ChangeSpec[];
+  caret: number;
+};
+
+/**
+ * Computes the two sorted `ChangeSpec` edits and final caret offset for atomic
+ * single-undo local auto-labelling (spec 0014, AC-10):
+ * inserts ` <slug>` (or `<slug>` when whitespace already precedes `insertPos`)
+ * at `insertByte` AND replaces `[from, to]` (`@prefix`) with `@slug`.
+ */
+export function localLabelChanges(
+  doc: string,
+  from: number,
+  to: number,
+  insertByte: number,
+  slug: string,
+): LocalLabelEdit {
+  const insertPos = byteOffsetToUtf16(doc, insertByte);
+  const prevChar = insertPos > 0 ? (doc[insertPos - 1] ?? "") : "";
+  const labelInsert = /\s/.test(prevChar) ? `<${slug}>` : ` <${slug}>`;
+  const refInsert = `@${slug}`;
+
+  const labelEdit = { from: insertPos, to: insertPos, insert: labelInsert };
+  const refEdit = { from, to, insert: refInsert };
+
+  if (insertPos <= from) {
+    return {
+      changes: [labelEdit, refEdit],
+      caret: from + labelInsert.length + refInsert.length,
+    };
+  }
+  if (insertPos >= to) {
+    return {
+      changes: [refEdit, labelEdit],
+      caret: from + refInsert.length,
+    };
+  }
+  // Defensive fallback (self-exclusion prevents `insertPos` inside `(from, to)`).
+  return {
+    changes: [refEdit, { from: to, to, insert: labelInsert }],
+    caret: from + refInsert.length,
+  };
+}
+
+function refKindOf(raw: string): "label" | "heading" | "figure" {
+  if (raw === "heading") return "heading";
+  if (raw === "figure") return "figure";
+  return "label";
+}
+
+function rankRefs(
+  trigger: SuggestTrigger,
+  data: SuggestData,
+): RankedSuggestion[] {
+  const noteRefs = data.noteRefs ?? null;
+  const workspaceRefs = data.workspaceRefs ?? [];
+  const activePath = data.activePath ?? "";
+  const untitledFigure =
+    data.untitledFigure ?? (data.locale === "pl" ? "Rysunek" : "Figure");
+  const caretByte =
+    data.source !== undefined
+      ? utf8Encoder.encode(data.source.slice(0, trigger.to)).length
+      : null;
+
+  // Collect every known existing label across active note + open workspace for
+  // collision-free slug generation.
+  const allKnownLabels = new Set<string>();
+  if (noteRefs) {
+    for (const target of noteRefs.targets) {
+      if (target.label) allKnownLabels.add(target.label);
+    }
+  }
+  for (const file of workspaceRefs) {
+    for (const target of file.targets) {
+      if (target.label) allKnownLabels.add(target.label);
+    }
+  }
+
+  type RefCandidate = {
+    scopeTier: 0 | 1 | 2 | 3;
+    order: number;
+    target: RefTarget;
+    slug: string;
+    autoLabel: RankedSuggestion["autoLabel"];
+    sourceFile?: string;
+  };
+
+  const candidates: RefCandidate[] = [];
+  let order = 0;
+
+  if (noteRefs) {
+    // Tier 0: existing `<label>` targets in the current note.
+    for (const target of noteRefs.targets) {
+      if (!target.label) continue;
+      candidates.push({
+        scopeTier: 0,
+        order: order++,
+        target,
+        slug: target.label,
+        autoLabel: undefined,
+      });
+    }
+    // Tier 1: unlabelled headings and markup `#figure` calls in the current note.
+    for (const target of noteRefs.targets) {
+      if (target.label != null || target.insert_byte == null) continue;
+      if (
+        caretByte !== null &&
+        target.start_byte != null &&
+        target.end_byte != null &&
+        target.start_byte <= caretByte &&
+        caretByte <= target.end_byte
+      ) {
+        continue;
+      }
+      const slugKind = target.kind === "figure" ? "figure" : "heading";
+      const slug = slugifyLabel(target.title, slugKind, allKnownLabels);
+      candidates.push({
+        scopeTier: 1,
+        order: order++,
+        target,
+        slug,
+        autoLabel: {
+          slug,
+          insertByte: target.insert_byte,
+          line: target.line,
+        },
+      });
+    }
+  }
+
+  const linkedFiles = noteRefs?.linked_files ?? [];
+  const isLinked = (filePath: string) =>
+    linkedFiles.some((linked) => pathsMatch(filePath, linked));
+  const isActiveFile = (filePath: string) =>
+    activePath !== "" && pathsMatch(filePath, activePath);
+
+  // Tier 2 (`#include` / `#import`) and Tier 3 (other workspace files), strictly read-only.
+  for (const file of workspaceRefs) {
+    if (isActiveFile(file.path)) continue;
+    const scopeTier: 2 | 3 = isLinked(file.path) ? 2 : 3;
+    for (const target of file.targets) {
+      if (!target.label) continue;
+      candidates.push({
+        scopeTier,
+        order: order++,
+        target,
+        slug: target.label,
+        autoLabel: undefined,
+        sourceFile: file.path,
+      });
+    }
+  }
+
+  const query = trigger.query;
+  const scored: Scored[] = [];
+
+  for (const cand of candidates) {
+    const displayTitle =
+      cand.target.title ||
+      (cand.target.kind === "figure" ? untitledFigure : "");
+    let matchQuality = 0;
+    let penalty = cand.order;
+    let ranges: number[] = [];
+
+    if (query.length > 0) {
+      const slugHit = matchText(cand.slug, query, 1, query.length >= 2);
+      const titleHit = displayTitle
+        ? matchText(displayTitle, query, 0, query.length >= 2)
+        : null;
+      if (!slugHit && !titleHit) continue;
+      if (slugHit && (!titleHit || slugHit.quality <= titleHit.quality)) {
+        matchQuality = slugHit.quality * 2;
+        penalty = slugHit.penalty;
+        ranges = slugHit.ranges;
+      } else if (titleHit) {
+        matchQuality = titleHit.quality * 2 + 1;
+        penalty = titleHit.penalty;
+        ranges = [];
+      }
+    }
+
+    const refLabel = `@${cand.slug}`;
+    const kind = refKindOf(cand.target.kind);
+    scored.push({
+      item: {
+        id: `ref:${cand.scopeTier}:${cand.sourceFile ?? "self"}:${cand.slug}:${cand.target.line}`,
+        kind,
+        label: refLabel,
+        detail: displayTitle,
+        docs: "",
+        signature: "",
+        glyph: "",
+        latexAlias: null,
+        snippetTemplate: null,
+        insertName: refLabel,
+        callParens: false,
+        trailingSpace: false,
+        retriggerDot: false,
+        isMathSymbol: false,
+        matchRanges: ranges,
+        sourceFile: cand.sourceFile,
+        line: cand.target.line,
+        autoLabel: cand.autoLabel,
+      },
+      // Strict 4-tier scope ranking first, then match quality, then document/file order.
+      tier: cand.scopeTier,
+      sub: matchQuality,
+      penalty,
+      label: String(cand.order).padStart(6, "0"),
+    });
+  }
+
+  scored.sort(compareScored);
+  return scored.slice(0, SUGGEST_LIMIT).map((row) => row.item);
 }
 
 export type TextAcceptance = {

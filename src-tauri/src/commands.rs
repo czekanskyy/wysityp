@@ -13,6 +13,7 @@ use crate::drafts;
 use crate::error::{AppError, AppResult};
 use crate::files::{self, Note, SAMPLE_PATH, SAMPLE_TEXT, SearchHit, TreeNode, WorkspaceInfo};
 use crate::packages;
+use crate::refs::{self, NoteRefs, WorkspaceRefs};
 use crate::settings::{self, PdfDefaults, Settings};
 use crate::symbols::{self, SymbolInfo};
 use crate::templates;
@@ -1019,6 +1020,56 @@ pub async fn list_typst_completions() -> Result<Vec<TypstCompletion>, String> {
         .map_err(|err| AppError::Message(err.to_string()).to_string())
 }
 
+fn index_note_refs_in(state: &AppState, path: &str, source: &str) -> Result<NoteRefs, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || trimmed.starts_with("template:") {
+        return Ok(refs::index_note(trimmed, source, None, None));
+    }
+    let resolved = resolve_note(state, trimmed)?;
+    if resolved.in_workspace {
+        Ok(refs::index_note(
+            &resolved.relative,
+            source,
+            Some(&resolved.root),
+            Some(&resolved.relative),
+        ))
+    } else {
+        Ok(refs::index_note(&resolved.key, source, None, None))
+    }
+}
+
+/// Index labels, headings, markup figures, and workspace `#include`/`#import`
+/// links from the active live buffer in memory (spec 0014, AC-8, AC-9).
+#[tauri::command]
+#[specta::specta]
+pub fn index_note_refs(
+    state: State<'_, AppState>,
+    path: String,
+    source: String,
+) -> Result<NoteRefs, String> {
+    index_note_refs_in(&state, &path, &source)
+}
+
+/// Index existing `<label>` targets across `.typ` files in the open workspace
+/// folder (spec 0014, AC-8, AC-9). Returns empty when no folder is open.
+#[tauri::command]
+#[specta::specta]
+pub async fn index_workspace_refs(state: State<'_, AppState>) -> Result<WorkspaceRefs, String> {
+    let root = {
+        state
+            .workspace_root
+            .lock()
+            .map_err(|_| "workspace lock was poisoned".to_string())?
+            .clone()
+    };
+    let Some(root) = root else {
+        return Ok(WorkspaceRefs { files: Vec::new() });
+    };
+    tauri::async_runtime::spawn_blocking(move || refs::index_workspace(&root))
+        .await
+        .map_err(|err| AppError::Message(err.to_string()).to_string())
+}
+
 /// Recent symbols, newest first (spec 0013, AC-13). Names the bundled
 /// engine does not know are skipped. Never writes the settings file.
 #[tauri::command]
@@ -1134,8 +1185,8 @@ pub struct SettingsFileText {
 #[cfg(test)]
 mod tests {
     use super::{
-        close_workspace_in, export_open_note, map_open_paths, note_full_path_in, remember_opened,
-        save_note_in,
+        close_workspace_in, export_open_note, index_note_refs_in, map_open_paths,
+        note_full_path_in, remember_opened, save_note_in,
     };
     use crate::AppState;
 
@@ -1684,5 +1735,34 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new();
         assert!(export(&engine, dir.path(), "../lecture.typ", "= Hi\n").is_err());
+    }
+
+    // covers: spec 0014 AC-8, AC-9, index_note_refs gate checks
+    #[test]
+    fn index_note_refs_checks_access_gate_and_resolves_workspace_links() {
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "common.typ", "= Common <c>\n").unwrap();
+        crate::files::write_note(root.path(), "notes/a.typ", "= A\n").unwrap();
+        let outside = other.path().join("secret.typ");
+        std::fs::write(&outside, "= Secret <s1>\n").unwrap();
+        let (state, _) = open_state(root.path(), drafts.path());
+
+        let src = "#include \"../common.typ\"\n= Heading\n";
+        let ws_refs = index_note_refs_in(&state, "notes/a.typ", src).unwrap();
+        assert_eq!(ws_refs.linked_files, vec!["common.typ"]);
+        assert_eq!(ws_refs.targets.len(), 1);
+
+        // Empty and template paths parse in memory with empty linked_files.
+        let tpl_refs = index_note_refs_in(&state, "template:lecture.typ", src).unwrap();
+        assert!(tpl_refs.linked_files.is_empty());
+        assert_eq!(tpl_refs.targets.len(), 1);
+
+        let empty_refs = index_note_refs_in(&state, "", src).unwrap();
+        assert!(empty_refs.linked_files.is_empty());
+
+        // Disallowed path outside workspace is refused.
+        assert!(index_note_refs_in(&state, &outside.to_string_lossy(), src).is_err());
     }
 }

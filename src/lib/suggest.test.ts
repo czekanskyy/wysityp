@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { TypstCompletion } from "../bindings";
+import type { FileRefs, NoteRefs, TypstCompletion } from "../bindings";
 import { classifySpans } from "./spans";
 import {
   SPACE_KEYWORDS,
   computeAcceptance,
   detectTrigger,
+  localLabelChanges,
+  slugifyLabel,
   suggestAt,
   type SuggestData,
 } from "./suggest";
@@ -611,5 +613,243 @@ describe("computeAcceptance and snippet escaping", () => {
     );
     expect(snippetsForLocale("pl")).toHaveLength(20);
     expect(snippetsForLocale("en")).toHaveLength(20);
+  });
+});
+
+// covers: spec 0014 AC-9, AC-10
+describe("slugifyLabel, localLabelChanges, and 4-tier @ ranking", () => {
+  it("folds Polish diacritics, strips apostrophes, prefixes figures, enforces 40 chars, and deduplicates", () => {
+    const empty = new Set<string>();
+    expect(slugifyLabel("Twierdzenie o całce", "heading", empty)).toBe(
+      "twierdzenie-o-calce",
+    );
+    expect(slugifyLabel("Cauchy's theorem", "heading", empty)).toBe(
+      "cauchys-theorem",
+    );
+    expect(slugifyLabel("Wykres funkcji f(x)", "figure", empty)).toBe(
+      "fig-wykres-funkcji-f-x",
+    );
+    expect(slugifyLabel("fig-already", "figure", empty)).toBe("fig-already");
+    expect(slugifyLabel("   !!! ", "heading", empty)).toBe("sec");
+    expect(slugifyLabel("", "figure", empty)).toBe("fig");
+
+    const longTitle =
+      "Bardzo długi tytuł rozdziału o szeregach Fouriera i transformacji Laplacea";
+    const slug = slugifyLabel(longTitle, "heading", empty);
+    expect(slug.length).toBeLessThanOrEqual(40);
+    expect(slug).toMatch(/^[a-z0-9-]+$/);
+
+    const taken = new Set([slug, `${slug.slice(0, 38).replace(/-+$/, "")}-2`]);
+    const next = slugifyLabel(longTitle, "heading", taken);
+    expect(next.length).toBeLessThanOrEqual(40);
+    expect(next.endsWith("-3")).toBe(true);
+    expect(taken.has(next)).toBe(false);
+
+    expect(
+      slugifyLabel("Wstęp", "heading", new Set(["wstep", "wstep-2"])),
+    ).toBe("wstep-3");
+  });
+
+  it("produces sorted ChangeSpecs for targets above and below the caret and avoids double spaces", () => {
+    // Target above caret with Polish UTF-8 characters and CRLF
+    const above = "= Łódź\r\n\r\nZobacz @";
+    const insertByteAbove = new TextEncoder().encode("= Łódź").length;
+    const fromAbove = above.indexOf("@");
+    const editAbove = localLabelChanges(
+      above,
+      fromAbove,
+      fromAbove + 1,
+      insertByteAbove,
+      "lodz",
+    );
+    expect(editAbove.changes).toEqual([
+      { from: 6, to: 6, insert: " <lodz>" },
+      { from: fromAbove, to: fromAbove + 1, insert: "@lodz" },
+    ]);
+    expect(editAbove.caret).toBe(fromAbove + " <lodz>".length + "@lodz".length);
+
+    // Target below caret
+    const below = "Zobacz @\r\n\r\n= Całka\r\n";
+    const insertByteBelow = new TextEncoder().encode(
+      "Zobacz @\r\n\r\n= Całka",
+    ).length;
+    const fromBelow = below.indexOf("@");
+    const editBelow = localLabelChanges(
+      below,
+      fromBelow,
+      fromBelow + 1,
+      insertByteBelow,
+      "calka",
+    );
+    expect(editBelow.changes).toEqual([
+      { from: fromBelow, to: fromBelow + 1, insert: "@calka" },
+      {
+        from: below.indexOf("\r\n", fromBelow + 5),
+        to: below.indexOf("\r\n", fromBelow + 5),
+        insert: " <calka>",
+      },
+    ]);
+    expect(editBelow.caret).toBe(fromBelow + "@calka".length);
+
+    // Whitespace already precedes insertPos -> no extra leading space
+    const spaced = "= Tytuł \nZobacz @";
+    const editSpaced = localLabelChanges(
+      spaced,
+      spaced.indexOf("@"),
+      spaced.indexOf("@") + 1,
+      new TextEncoder().encode("= Tytuł ").length,
+      "tytul",
+    );
+    expect(editSpaced.changes[0]).toEqual({
+      from: 8,
+      to: 8,
+      insert: "<tytul>",
+    });
+  });
+
+  it("ranks @ suggestions in four strict tiers with inclusive self-exclusion, Polish folding, and pathsMatch", () => {
+    const source = "= Wstęp <sec-a>\n= Całka oznaczona\n= Bieżący @";
+    const enc = new TextEncoder();
+    const h2Start = enc.encode("= Wstęp <sec-a>\n").length;
+    const h2End = enc.encode("= Wstęp <sec-a>\n= Całka oznaczona").length;
+    const h3Start = enc.encode("= Wstęp <sec-a>\n= Całka oznaczona\n").length;
+    const h3End = enc.encode(source).length;
+
+    const noteRefs: NoteRefs = {
+      targets: [
+        {
+          kind: "heading",
+          label: "sec-a",
+          title: "Wstęp",
+          file: "notes/main.typ",
+          line: 1,
+          start_byte: 0,
+          end_byte: h2Start - 1,
+          insert_byte: null,
+        },
+        {
+          kind: "heading",
+          label: null,
+          title: "Całka oznaczona",
+          file: "notes/main.typ",
+          line: 2,
+          start_byte: h2Start,
+          end_byte: h2End,
+          insert_byte: h2End,
+        },
+        {
+          kind: "heading",
+          label: null,
+          title: "Bieżący",
+          file: "notes/main.typ",
+          line: 3,
+          start_byte: h3Start,
+          end_byte: h3End,
+          insert_byte: h3End,
+        },
+      ],
+      linked_files: ["Common.typ"],
+    };
+
+    const workspaceRefs: FileRefs[] = [
+      {
+        // Active file on disk must be skipped via pathsMatch
+        path: "notes/MAIN.typ",
+        targets: [
+          {
+            kind: "heading",
+            label: "sec-a",
+            title: "Wstęp",
+            file: "notes/MAIN.typ",
+            line: 1,
+            start_byte: null,
+            end_byte: null,
+            insert_byte: null,
+          },
+        ],
+      },
+      {
+        // Other folder file (tier 4)
+        path: "other.typ",
+        targets: [
+          {
+            kind: "label",
+            label: "aaa-other",
+            title: "Inny plik",
+            file: "other.typ",
+            line: 4,
+            start_byte: null,
+            end_byte: null,
+            insert_byte: null,
+          },
+        ],
+      },
+      {
+        // Linked file matched case-insensitively with pathsMatch (tier 3)
+        path: "common.typ",
+        targets: [
+          {
+            kind: "label",
+            label: "zzz-linked",
+            title: "Wspólny",
+            file: "common.typ",
+            line: 2,
+            start_byte: null,
+            end_byte: null,
+            insert_byte: null,
+          },
+        ],
+      },
+    ];
+
+    const trig = detectTrigger(source, source.length, [], false)!;
+    expect(trig.kind).toBe("ref");
+
+    const all = suggestAt(
+      trig,
+      dataWith({
+        noteRefs,
+        workspaceRefs,
+        activePath: "notes/main.typ",
+        source,
+      }),
+    );
+
+    // Self-excluded `= Bieżący @` (caret_byte == end_byte), no duplicate `sec-a`,
+    // strict tier order: current label -> current unlabelled -> linked -> other.
+    expect(all.map((item) => item.label)).toEqual([
+      "@sec-a",
+      "@calka-oznaczona",
+      "@zzz-linked",
+      "@aaa-other",
+    ]);
+    expect(all[1]?.autoLabel).toEqual({
+      slug: "calka-oznaczona",
+      insertByte: h2End,
+      line: 2,
+    });
+    expect(all[2]?.sourceFile).toBe("common.typ");
+    expect(all[2]?.autoLabel).toBeUndefined();
+    expect(all[3]?.sourceFile).toBe("other.typ");
+    expect(all[3]?.autoLabel).toBeUndefined();
+
+    // Polish folding search on `@calk` matches `Całka oznaczona`.
+    const querySource = `${source}calk`;
+    const queryTrig = detectTrigger(
+      querySource,
+      querySource.length,
+      [],
+      false,
+    )!;
+    const filtered = suggestAt(
+      queryTrig,
+      dataWith({
+        noteRefs,
+        workspaceRefs,
+        activePath: "notes/main.typ",
+        source: querySource,
+      }),
+    );
+    expect(filtered.map((item) => item.label)).toEqual(["@calka-oznaczona"]);
   });
 });

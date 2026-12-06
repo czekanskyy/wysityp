@@ -710,4 +710,65 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
     expect(ed.getText()).toBe("$alpha$");
     expect(recorded).toEqual(["alpha"]);
   });
+
+  // covers: spec 0014 AC-10, AC-11
+  it("applies local auto-label <slug> and @slug in one atomic undo step and refreshes refs on demand", async () => {
+    const initial = "= Twierdzenie o całce\n\nZobacz @";
+    const insertByte = new TextEncoder().encode("= Twierdzenie o całce").length;
+    const refreshNoteRefs = vi.fn(async () => ({
+      targets: [
+        {
+          kind: "heading",
+          label: null,
+          title: "Twierdzenie o całce",
+          file: "notes/a.typ",
+          line: 1,
+          start_byte: 0,
+          end_byte: insertByte,
+          insert_byte: insertByte,
+        },
+      ],
+      linked_files: [],
+    }));
+    const bridge: EditorSuggestBridge = {
+      getCompletions: () => [],
+      getSymbols: () => [],
+      getRecentSymbols: () => [],
+      getLocale: () => "pl",
+      getNoteRefs: () => null,
+      getWorkspaceRefs: () => [],
+      refreshNoteRefs,
+    };
+
+    async function waitForActive(editor: EditorHandle): Promise<void> {
+      const deadline = Date.now() + 500;
+      while (completionStatus(editor.getState()) !== "active") {
+        if (Date.now() > deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+    }
+
+    const { handle: ed, host } = mountEditor(initial, {
+      rendered: true,
+      suggest: bridge,
+    });
+    ed.setSelection(initial.length);
+    ed.triggerSuggest();
+    await waitForActive(ed);
+
+    expect(refreshNoteRefs).toHaveBeenCalledWith(initial);
+    expect(completionStatus(ed.getState())).toBe("active");
+
+    const cmContent = host.querySelector<HTMLElement>(".cm-content")!;
+    cmContent.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    expect(ed.getText()).toBe(
+      "= Twierdzenie o całce <twierdzenie-o-calce>\n\nZobacz @twierdzenie-o-calce",
+    );
+
+    // ONE undo reverts BOTH `<twierdzenie-o-calce>` and `@twierdzenie-o-calce`.
+    ed.undo();
+    expect(ed.getText()).toBe(initial);
+  });
 });
