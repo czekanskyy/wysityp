@@ -457,6 +457,99 @@ export class ModeTracker {
   }
 }
 
+export type SourceContext = {
+  mode: ScanMode | "string" | "raw" | "comment";
+  /** True right after a `#` whose expression has not started yet. */
+  afterHash: boolean;
+};
+
+function backtickRunEnd(source: string, index: number): number {
+  let count = 0;
+  while (source.charCodeAt(index + count) === 96) count += 1;
+  const close = source.indexOf("`".repeat(count), index + count);
+  return close === -1 ? source.length : close + count;
+}
+
+function stringEnd(source: string, index: number): number {
+  let j = index + 1;
+  while (j < source.length) {
+    const code = source.charCodeAt(j);
+    if (code === 92) j += 2;
+    else if (code === 34) return j + 1;
+    else j += 1;
+  }
+  return source.length;
+}
+
+/**
+ * What Typst reads at `pos`: markup, math, code, or the inside of a string,
+ * raw text, or a comment. The walk starts at the top of the document, so
+ * it does not depend on a scan window. An unclosed `$`, string, raw text, or
+ * block comment runs to the end, as Typst reads it.
+ */
+export function contextAt(source: string, pos: number): SourceContext {
+  const modes = new ModeTracker();
+  const inside = (
+    mode: SourceContext["mode"],
+    end: number,
+  ): SourceContext | null => (end > pos ? { mode, afterHash: false } : null);
+  let i = 0;
+  while (i < pos) {
+    modes.settle(source, i);
+    const mode = modes.mode();
+    const ch = source[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (
+      mode === "markup" &&
+      (source.startsWith("http://", i) || source.startsWith("https://", i))
+    ) {
+      i = source.indexOf("//", i) + 2;
+      continue;
+    }
+    if (ch === "/" && source[i + 1] === "/") {
+      const end = lineContentEnd(source, i);
+      const hit = inside("comment", end + 1);
+      if (hit) return hit;
+      i = end;
+      continue;
+    }
+    if (ch === "/" && source[i + 1] === "*") {
+      const close = source.indexOf("*/", i + 2);
+      const end = close === -1 ? source.length + 1 : close + 2;
+      const hit = inside("comment", end);
+      if (hit) return hit;
+      i = end;
+      continue;
+    }
+    if (ch === "`" && mode !== "math") {
+      const end = backtickRunEnd(source, i);
+      const hit = inside("raw", end === source.length ? end + 1 : end);
+      if (hit) return hit;
+      i = end;
+      continue;
+    }
+    if (ch === '"' && mode !== "markup") {
+      const end = stringEnd(source, i);
+      const hit = inside("string", end === source.length ? end + 1 : end);
+      if (hit) return hit;
+      i = end;
+      continue;
+    }
+    if (ch === "$") {
+      if (mode === "math") modes.closeMath();
+      else modes.openMath();
+      i += 1;
+      continue;
+    }
+    const next = modes.step(source, i);
+    i = next > i ? next : i + 1;
+  }
+  return { mode: modes.mode(), afterHash: modes.afterHash() };
+}
+
 function scanProtected(
   source: string,
   from: number,

@@ -7,6 +7,7 @@ import {
   symbolInsertion,
   tableSkeleton,
 } from "./insert";
+import escapeCases from "./markupEscapeCases.json";
 import { classifySpans } from "./spans";
 import type { Span } from "./spans";
 
@@ -107,12 +108,12 @@ describe("insert skeletons", () => {
 describe("symbolInsertion", () => {
   const alpha = { name: "alpha", glyph: "α" };
 
-  /** Insert at the `|` (or over the `[...]` selection) with real spans. */
+  /** Insert at the `|` (or, with no `|`, over the `[...]` selection) with real spans. */
   function insertAt(marked: string, symbol = alpha): string {
     let source = marked;
     let from: number;
     let to: number;
-    if (marked.includes("[")) {
+    if (!marked.includes("|")) {
       from = marked.indexOf("[");
       source = source.replace("[", "");
       to = source.indexOf("]");
@@ -266,6 +267,63 @@ describe("symbolInsertion", () => {
   it("adds a space after a letter outside Latin, but not after a lone symbol", () => {
     expect(insertAt("$β|$")).toBe("$β alpha|$");
     expect(insertAt("$→|$")).toBe("$→alpha|$");
+  });
+
+  // covers: AC-9 (spec 0013), review 2026-12-05 major
+  it("escapes a glyph that is Typst markup when it goes into prose", () => {
+    const dollar = { name: "dollar", glyph: "$" };
+    expect(insertAt("Cena: |", dollar)).toBe("Cena: \\$|");
+    expect(insertAt("Cena: |", { name: "hash", glyph: "#\uFE0E" })).toBe(
+      "Cena: \\#\uFE0E|",
+    );
+    expect(insertAt("a |b", { name: "ast.basic", glyph: "*\uFE0E" })).toBe(
+      "a \\*\uFE0E|b",
+    );
+    for (const glyph of ["_", "\\", "`", "~", "@", "<", "[", "]", '"', "'"]) {
+      expect(insertAt("a |b", { name: "x", glyph }), glyph).toBe(
+        `a \\${glyph}|b`,
+      );
+    }
+    expect(insertAt("= Cena |", dollar)).toBe("= Cena \\$|");
+    expect(insertAt("#strong[cena |]", dollar)).toBe("#strong[cena \\$|]");
+  });
+
+  // covers: AC-9 (spec 0013), review 2026-12-05 major
+  it("escapes a line start or shorthand character only where Typst reads it so", () => {
+    for (const { before, glyph, after, escape } of escapeCases.cases) {
+      const marked = `${before}|${after}`;
+      const expected = `${before}${escape ? "\\" : ""}${glyph}|${after}`;
+      expect(
+        insertAt(marked, { name: "x", glyph }),
+        JSON.stringify(marked),
+      ).toBe(expected);
+    }
+    const slash = { name: "slash", glyph: "/" };
+    expect(insertAt("a |*b*", slash)).toBe("a \\/|*b*");
+    expect(insertAt("*b*|", slash)).toBe("*b*\\/|");
+    expect(insertAt("[|- a]", { name: "hyph.minus", glyph: "-" })).toBe(
+      "[\\-|- a]",
+    );
+  });
+
+  // covers: AC-9 (spec 0013), review 2026-12-05 major
+  it("keeps a markup glyph raw where it is not markup", () => {
+    const dollar = { name: "dollar", glyph: "$" };
+    expect(insertAt("`kod |`", dollar)).toBe("`kod $|`");
+    expect(insertAt("```\nx |\n```", dollar)).toBe("```\nx $|\n```");
+    expect(insertAt('#link("|")[a]', dollar)).toBe('#link("$|")[a]');
+    expect(insertAt("// uwaga |", dollar)).toBe("// uwaga $|");
+    expect(insertAt('$"tekst |"$', dollar)).toBe('$"tekst $|"$');
+    expect(insertAt("$x|", dollar)).toBe("$x$|");
+    expect(insertAt("#let x = |", dollar)).toBe("#let x = $|");
+  });
+
+  // covers: AC-9 (spec 0013), review 2026-12-05 major
+  it("lets a backslash the student already typed escape the glyph", () => {
+    expect(insertAt("a \\|", { name: "dollar", glyph: "$" })).toBe("a \\$|");
+    expect(insertAt("a \\\\|", { name: "dollar", glyph: "$" })).toBe(
+      "a \\\\\\$|",
+    );
   });
 
   // covers: AC-10 (spec 0013)

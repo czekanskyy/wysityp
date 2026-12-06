@@ -299,6 +299,131 @@ mod tests {
         );
     }
 
+    #[derive(Deserialize)]
+    struct MarkupEscapes {
+        always: Vec<String>,
+        contextual: Vec<String>,
+    }
+
+    #[derive(Deserialize)]
+    struct EscapeCases {
+        cases: Vec<EscapeCase>,
+    }
+
+    #[derive(Deserialize)]
+    struct EscapeCase {
+        before: String,
+        glyph: String,
+        after: String,
+        escape: bool,
+    }
+
+    /// The characters plain markup shows for `source`, or `None` when any part
+    /// of it means more than text to Typst: a heading, list, or term marker, a
+    /// shorthand, a smart quote, math, code, a comment, or an error.
+    fn markup_text(source: &str) -> Option<String> {
+        use typst_syntax::{SyntaxKind, SyntaxNode};
+
+        fn walk(node: &SyntaxNode, out: &mut String) -> bool {
+            match node.kind() {
+                SyntaxKind::Markup => node.children().all(|child| walk(child, out)),
+                SyntaxKind::Text | SyntaxKind::Space => {
+                    out.push_str(node.leaf_text());
+                    true
+                }
+                SyntaxKind::Escape => {
+                    out.push_str(&node.leaf_text()[1..]);
+                    true
+                }
+                _ => false,
+            }
+        }
+
+        let root = typst_syntax::parse(source);
+        let mut out = String::new();
+        (!root.diagnosis().either() && walk(&root, &mut out)).then_some(out)
+    }
+
+    /// Plain text either side of an insertion: inside a line, between spaces,
+    /// at a line start, at a line end, and alone.
+    const PLAIN_CONTEXTS: [(&str, &str); 9] = [
+        ("a", "b"),
+        ("a ", " b"),
+        ("", " b"),
+        ("", "b"),
+        ("a ", ""),
+        ("", ""),
+        ("a\n", " b"),
+        ("  ", " b"),
+        ("a\n", ""),
+    ];
+
+    #[test]
+    fn a_backslash_keeps_every_listed_glyph_plain_in_markup() {
+        for symbol in list() {
+            for (before, after) in PLAIN_CONTEXTS {
+                let source = format!("{before}\\{}{after}", symbol.glyph);
+                let expected = format!("{before}{}{after}", symbol.glyph);
+                assert_eq!(
+                    markup_text(&source).as_deref(),
+                    Some(expected.as_str()),
+                    "{} escaped in {source:?}",
+                    symbol.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_listed_glyph_outside_the_escape_lists_is_plain_markup_as_is() {
+        let escapes: MarkupEscapes =
+            serde_json::from_str(include_str!("../../src/lib/markupEscapes.json"))
+                .expect("the escape lists should be valid JSON");
+        let special: HashSet<char> = escapes
+            .always
+            .iter()
+            .chain(&escapes.contextual)
+            .filter_map(|text| text.chars().next())
+            .collect();
+        for symbol in list() {
+            let first = symbol.glyph.chars().next().unwrap_or(' ');
+            if special.contains(&first) {
+                continue;
+            }
+            for (before, after) in PLAIN_CONTEXTS {
+                let source = format!("{before}{}{after}", symbol.glyph);
+                assert_eq!(
+                    markup_text(&source).as_deref(),
+                    Some(source.as_str()),
+                    "{} as is in {source:?}",
+                    symbol.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_shared_escape_cases_match_what_typst_reads() {
+        let cases: EscapeCases =
+            serde_json::from_str(include_str!("../../src/lib/markupEscapeCases.json"))
+                .expect("the escape cases should be valid JSON");
+        for case in cases.cases {
+            let expected = format!("{}{}{}", case.before, case.glyph, case.after);
+            let raw = markup_text(&expected);
+            let escaped = markup_text(&format!("{}\\{}{}", case.before, case.glyph, case.after));
+            assert_eq!(
+                escaped.as_deref(),
+                Some(expected.as_str()),
+                "escaped {expected:?}"
+            );
+            assert_eq!(
+                raw.as_deref() != Some(expected.as_str()),
+                case.escape,
+                "does {expected:?} need an escape"
+            );
+        }
+    }
+
     #[test]
     fn every_listed_name_compiles_inside_math() {
         let names: Vec<&str> = list().iter().map(|symbol| symbol.name.as_str()).collect();

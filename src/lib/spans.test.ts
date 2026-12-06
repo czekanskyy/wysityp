@@ -3,6 +3,7 @@ import {
   bareLinks,
   caretMoveReplacesRanges,
   classifySpans,
+  contextAt,
   diagnosticApplies,
   editorDiagnostics,
   flattenRanges,
@@ -180,6 +181,32 @@ describe("classifySpans", () => {
       expect(kinds(source), source).not.toContain("math");
     }
     expect(kinds('#link("https://a.pl/_x_")[w]\n')).not.toContain("emphasis");
+  });
+
+  it("tells what Typst reads at a position", () => {
+    const at = (marked: string) => {
+      const pos = marked.indexOf("|");
+      return contextAt(marked.replace("|", ""), pos);
+    };
+    expect(at("Tekst |")).toEqual({ mode: "markup", afterHash: false });
+    expect(at("$x|$")).toEqual({ mode: "math", afterHash: false });
+    expect(at("$x|")).toEqual({ mode: "math", afterHash: false });
+    expect(at('$"a |"$').mode).toBe("string");
+    expect(at('Cytat "a |" $x$').mode).toBe("markup");
+    expect(at("`kod |`").mode).toBe("raw");
+    expect(at("`kod` |").mode).toBe("markup");
+    expect(at("// uwaga |\n").mode).toBe("comment");
+    expect(at("/* a */ |").mode).toBe("markup");
+    expect(at("https://a.pl |").mode).toBe("markup");
+    expect(at("#let x = |").mode).toBe("code");
+    expect(at("#let x = 1\n|").mode).toBe("markup");
+    expect(at('#link("|")').mode).toBe("string");
+    expect(at("#strong[a |]").mode).toBe("markup");
+    expect(at("#strong[a] |").mode).toBe("markup");
+    expect(at("$#box[a |]$").mode).toBe("markup");
+    expect(at("$#box[a] |$").mode).toBe("math");
+    expect(at("$#|$")).toEqual({ mode: "code", afterHash: true });
+    expect(at("\\$x |\\$").mode).toBe("markup");
   });
 
   it("opens math as source when the caret is inside and when an arrow would skip it", () => {

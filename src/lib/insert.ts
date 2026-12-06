@@ -1,4 +1,5 @@
-import type { Span } from "./spans";
+import markupEscapes from "./markupEscapes.json";
+import { contextAt, type Span } from "./spans";
 
 export type DollarEdit = {
   from: number;
@@ -69,18 +70,97 @@ function charAt(source: string, at: number): string {
   return point === undefined ? "" : String.fromCodePoint(point);
 }
 
-/** True when an odd number of unescaped `"` sit between `start` and `at`. */
-function insideMathString(source: string, start: number, at: number): boolean {
-  let open = false;
-  for (let i = start; i < at; i += 1) {
+const ALWAYS_ESCAPED = new Set(markupEscapes.always);
+
+/** True when the text from the start of the line (or of a `[` block) to `at` is blank. */
+function atLineStart(source: string, at: number): boolean {
+  for (let i = at - 1; i >= 0; i -= 1) {
     const ch = source[i];
-    if (ch === "\\") {
-      i += 1;
-      continue;
-    }
-    if (ch === '"') open = !open;
+    if (ch === "\n" || ch === "[") return true;
+    if (ch !== " " && ch !== "\t") return false;
   }
-  return open;
+  return true;
+}
+
+/** Typst's `space_or_end`: whitespace, the end, or a comment starts at `at`. */
+function spaceOrEnd(source: string, at: number): boolean {
+  const ch = source[at];
+  if (ch === undefined || /^\s$/u.test(ch)) return true;
+  return source.startsWith("//", at) || source.startsWith("/*", at);
+}
+
+/** True when only digits (after indentation) stand between the line start and `at`. */
+function afterLineNumber(source: string, at: number): boolean {
+  let i = at - 1;
+  while (i >= 0 && /[0-9]/u.test(source[i])) i -= 1;
+  return i < at - 1 && atLineStart(source, i + 1);
+}
+
+/**
+ * True when `first`, the first character of a glyph going in between
+ * `from` and `to` in markup, would mean more than text to Typst. The cases
+ * mirror the Typst 0.15 markup lexer and `markupEscapeCases.json`, which a
+ * Rust test checks against the real parser.
+ */
+function markupNeedsEscape(
+  source: string,
+  from: number,
+  to: number,
+  first: string,
+): boolean {
+  if (ALWAYS_ESCAPED.has(first)) return true;
+  const prev = source[from - 1];
+  const next = source[to];
+  const marker = atLineStart(source, from) && spaceOrEnd(source, to);
+  switch (first) {
+    case "=":
+      return (
+        atLineStart(source, from) && (next === "=" || spaceOrEnd(source, to))
+      );
+    case "+":
+      return marker;
+    case "-":
+      return (
+        marker ||
+        prev === "-" ||
+        next === "-" ||
+        next === "?" ||
+        (next !== undefined && /[0-9]/u.test(next))
+      );
+    case "/":
+      return (
+        marker || prev === "/" || prev === "*" || next === "/" || next === "*"
+      );
+    case ".":
+      return (
+        (prev === "." && (source[from - 2] === "." || next === ".")) ||
+        (next === "." && source[to + 1] === ".") ||
+        (afterLineNumber(source, from) && spaceOrEnd(source, to))
+      );
+    case "?":
+      return prev === "-";
+    default:
+      return false;
+  }
+}
+
+/** True when an odd run of backslashes ends at `at`, so it escapes what follows. */
+function escapedAt(source: string, at: number): boolean {
+  let count = 0;
+  while (at - count > 0 && source[at - count - 1] === "\\") count += 1;
+  return count % 2 === 1;
+}
+
+/** The glyph as plain markup text: a backslash goes before it when Typst would read it as markup. */
+function markupGlyph(
+  source: string,
+  from: number,
+  to: number,
+  glyph: string,
+): string {
+  const first = String.fromCodePoint(glyph.codePointAt(0) ?? 0);
+  if (escapedAt(source, from)) return glyph;
+  return markupNeedsEscape(source, from, to, first) ? `\\${glyph}` : glyph;
 }
 
 function spaceBeforeName(prev: string): boolean {
@@ -97,8 +177,10 @@ function spaceAfterName(next: string): boolean {
  * What inserting a symbol writes (spec 0013, AC-8 to AC-10).
  * Inside one closed math span, outside a math string, the Typst name goes in,
  * with a space only where it would otherwise merge with a neighbour or become
- * a call. Everywhere else the glyph goes in as is. No space is ever added next
- * to a `$`, so inline math never turns into block math or back.
+ * a call. In plain markup the glyph goes in, with a backslash before it when
+ * Typst would read it as markup. Everywhere else (raw text, strings, code,
+ * comments, an unclosed `$`) the glyph goes in as is. No space is ever added
+ * next to a `$`, so inline math never turns into block math or back.
  */
 export function symbolInsertion(
   source: string,
@@ -111,17 +193,16 @@ export function symbolInsertion(
     (span) =>
       span.kind === "math" && span.closed && from > span.from && to < span.to,
   );
+  const at = contextAt(source, from);
   const inString =
     math !== undefined &&
-    (insideMathString(source, math.from + 1, from) ||
-      insideMathString(source, math.from + 1, to));
+    (at.mode === "string" || contextAt(source, to).mode === "string");
   if (!math || inString) {
-    return {
-      from,
-      to,
-      insert: symbol.glyph,
-      caret: from + symbol.glyph.length,
-    };
+    const insert =
+      !math && at.mode === "markup"
+        ? markupGlyph(source, from, to, symbol.glyph)
+        : symbol.glyph;
+    return { from, to, insert, caret: from + insert.length };
   }
   const before = spaceBeforeName(charBefore(source, from)) ? " " : "";
   const after = spaceAfterName(charAt(source, to)) ? " " : "";

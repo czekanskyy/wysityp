@@ -31,7 +31,7 @@ The owner settled the four open questions on 2026-12-04 (D1 to D4 in the decisio
 
 *Inserting*
 - **AC-8**: When the main selection sits inside one closed math span (inline or block, `span.kind === "math" && span.closed`, both ends strictly between the span's `$` delimiters) and not inside a math string, the Typst name replaces the selection. A space goes before the name when the character before it is a letter, a digit, `.`, `)`, `]`, or `}`. A space goes after the name unless the character after it is whitespace, `$`, the end of the document, `_`, `^`, `'`, `,`, `;`, `)`, `]`, or `}`. The caret lands after the inserted text. See the examples in *Critical test scenarios*.
-- **AC-9**: Everywhere else the glyph replaces the selection with no added spaces: in prose, headings, lists, raw (code) spans, an unclosed `$`, a math string (an odd number of unescaped `"` between the span start and the caret), and a selection that leaves the math span.
+- **AC-9**: Everywhere else the glyph replaces the selection with no added spaces: in prose, headings, lists, raw (code) spans, an unclosed `$`, a math string (an odd number of unescaped `"` between the span start and the caret), and a selection that leaves the math span. In plain markup (prose, headings, lists, a `[…]` content block) a glyph that Typst would read as markup gets a backslash before it, so the note shows that character and nothing else changes: always for `` \ $ # * _ ` ~ @ < [ ] " ' ``, and for `= + - / . ?` only where Typst reads them as a marker or shorthand (a line start before a space for `=`, `+`, `-`, and `/`, `--`, `-?`, `-` before a digit, `//`, `/*`, `*/`, `...`, and `1.` at a line start). A backslash the student already typed right before the caret escapes the glyph by itself. Raw text, strings, code, comments, and an unclosed `$` keep the glyph as is.
 - **AC-10**: An insertion is one undo step, never adds whitespace next to a `$` delimiter (so inline math never turns into block math, or back), leaves the rest of the source untouched, and returns focus to the editor. The live render and math preview update the way they do for typing.
 
 *Symbol data*
@@ -67,7 +67,7 @@ The owner settled the four open questions on 2026-12-04 (D1 to D4 in the decisio
 | D8 | No completion popup and no typed name conversion | Decided | Feature 13 owns suggestions as you type (scope, Release 2 intro). This spec only exports the data and the search. |
 | D9 | Recent list shape | Decided | Newest first, no duplicates, 14 names, from `insertSymbol` in `design/prototype/js/app.js`. |
 | D10 | Spacing around an inserted name | Assumed | The AC-8 rules. They keep the name a separate Typst identifier, stop it from becoming a function call before `(`, keep `_` and `^` attachments, and never touch the `$` delimiters, which decide inline or block display in the Typst 0.15 parser. |
-| D11 | Raw spans, math strings, unclosed `$` | Assumed | The glyph goes in. A glyph is valid everywhere, so it is the safe fallback when the context is not certain. |
+| D11 | Raw spans, math strings, unclosed `$`, markup | Assumed, corrected after review (2026-12-05) | The glyph goes in. A glyph is not valid everywhere: about ten listed glyphs (`$`, `#`, `*`, `_`, `` ` ``, `\`, `~`, `@`, `<`, quotes, and `= + - /` at a line start) are Typst markup. In plain markup such a glyph gets a backslash where Typst would read it as markup (AC-9), which Typst accepts for every character. In raw text, strings, code, comments, and an unclosed `$` the glyph goes in as is, since a backslash would be visible text there or a syntax error. `src/lib/markupEscapes.json` lists the characters, `src/lib/markupEscapeCases.json` the contextual cases, and Rust tests check both, and every listed glyph, against the Typst parser. |
 | D12 | Glyph font | Assumed | A new `--font-math` token: `"Cambria Math", "Segoe UI Symbol", math, serif`. The prototype's New Computer Modern Math is not installed on Windows and the webview cannot see the fonts bundled for Typst. |
 | D13 | One category per catalog symbol | Assumed | The prototype lists `infinity`, `diff`, and `nabla` in two tabs. Each now sits once, in Analiza i inne. |
 | D14 | Opening tab | Assumed | Ostatnie when it has symbols (prototype), Greckie when it is empty, so a first open never shows an empty grid. |
@@ -155,7 +155,7 @@ Words are lower case. `latex` is the command without `\`, or absent. The array o
 | Ostatnie tab, opening tab | recent names | `session.recentSymbols`, from `list_recent_symbols` at boot and `record_recent_symbol` results |
 | Detail Unicode row | `U+XXXX` | derived from the glyph by `codePointLabel` |
 | Detail Math row | `$name$` | derived from the name |
-| Name or glyph decision | inside math or not | `pageField` spans in the editor state (`PageState.spans`), plus a quote count for math strings |
+| Name or glyph decision | inside math or not, and markup, code, string, raw, or comment | `pageField` spans in the editor state (`PageState.spans`), plus `contextAt` in `src/lib/spans.ts`, which walks the document from the top |
 | Spaces around the name | neighbour characters | the document text either side of the selection |
 | Toolbar tooltip, palette and sheet chord | shortcut text | `session.shortcutFor("insert-symbol")`, from `ACTION_SPECS` default and settings `keys` overrides (spec 0010) |
 | Glyph font | font stack | `--font-math` in `tokens.css` |
@@ -274,6 +274,9 @@ Insertion examples for `symbolInsertion` (`|` marks the caret before and after, 
 | `` `kod |` `` (raw) | `` `kod α|` `` |
 | `$"tekst |"$` (math string) | `$"tekst α|"$` |
 | `$x|` (unclosed) | `$xα|` |
+| `Cena: |` (prose, entry `dollar` / `$`) | `Cena: \$|` |
+| `|` at a line start before ` punkt` (entry `hyph.minus` / `-`) | `\-| punkt` |
+| `a|b` (entry `hyph.minus` / `-`) | `a-|b` |
 
 Other scenarios:
 - Rust: `list()` holds `alpha` → `α`, `arrow.r` → `→`, and `lt.eq` → `≤`; has no deprecated name, no duplicate name, and no glyph made only of whitespace, control, or format characters; has more than 1,000 entries. Every catalog name is in `list()`. A note with every catalog name inside `$ $` compiles through the engine with no error. Verifies **AC-11**, **AC-12**.
@@ -360,6 +363,9 @@ Milestone 3 (recent symbols kept across restarts), build side only. The native v
 Review fixes (`docs/reviews/2026-12-05-feat-math-symbol-entry.md`):
 
 - The span scanner in `src/lib/spans.ts` follows Typst's markup, math, and code nesting (`ModeTracker`). A straight `"` opens a string only in code (a call's arguments, a `#let` or `#set` line, a `#{ }` block, `#"…"`). In markup it is a smart quote, so a formula after a quote in prose is math again, for the render and for the insertion rule.
+- `contextAt(source, pos)` in `src/lib/spans.ts` walks the document from the top with the same tracker and says whether `pos` is in markup, math, code, a string, raw text, or a comment. `symbolInsertion` escapes a markup glyph only when it says markup (AC-9, D11). Typst accepts a backslash before any character in markup. A Rust test checks that every listed glyph, escaped, reads as that character in nine plain contexts, and that every listed glyph outside `markupEscapes.json` reads as itself there unescaped.
+- Over escaping is harmless, so a few contextual rules are wider than Typst's lexer: `-` before any digit, `/` after `*`, and `=` at a line start before another `=`.
+- A letter or symbol glyph can still join a neighbour the way typed text does (`*fett*α` makes the closing `*` part of a word). The picker writes what typing would write there.
 
 ## Rationale
 
