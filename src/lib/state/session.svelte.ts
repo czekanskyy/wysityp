@@ -2590,6 +2590,7 @@ export class Session {
     this.selectionToolbar = null;
     if (action === "color") {
       editor.closeSuggest();
+      this.closeSpellMenu(false);
       this.colorMenuOpen = true;
       return;
     }
@@ -3905,6 +3906,8 @@ export class Session {
     this.tabs = this.tabs.filter((tab) => tab.id !== id);
     if (wasActive) {
       this.editor?.closeSuggest();
+      this.closeSpellMenu(false);
+      this.cancelSpellcheck();
       // The closed note stays in the editor until a neighbour is loaded or the
       // editor goes away. It must never be snapshotted or saved again.
       this.editorTabId = 0;
@@ -3916,6 +3919,7 @@ export class Session {
         this.focusEditor();
         void this.runRender();
         void this.refreshNoteRefs();
+        void this.runSpellcheck();
       } else {
         this.noteRefsTurn += 1;
         this.noteRefs = null;
@@ -4347,6 +4351,7 @@ export class Session {
       saveFailed: false,
     });
     if (this.activeId === id && this.editor) {
+      this.closeSpellMenu(false);
       replaceEditorText(this.editor, text, this.editorOptions());
       this.applyEditorChrome();
       void this.runSpellcheck();
