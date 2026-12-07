@@ -390,7 +390,13 @@ dialog.dlg p {
   background: var(--color-bg);
 }
 
+.dlg-foot > .btn {
+  flex: 0 0 auto;
+}
+
 .dlg-hint {
+  flex: 1 1 auto;
+  min-width: 0;
   margin-right: auto;
   color: var(--color-text-muted);
   font-size: 12px;
