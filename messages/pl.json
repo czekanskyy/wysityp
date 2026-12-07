@@ -648,5 +648,13 @@
   "tbl_col_label": "Kol. {n}",
   "tbl_row_label": "W. {n}",
   "tbl_hint": "Tabela to zwykły #table(…) w źródle.",
-  "tbl_insert": "Wstaw tabelę {rows} × {cols}"
+  "tbl_insert": "Wstaw tabelę {rows} × {cols}",
+  "tbl_bar_label": "Edycja tabeli",
+  "tbl_add_row": "Dodaj wiersz",
+  "tbl_remove_row": "Usuń wiersz",
+  "tbl_add_col": "Dodaj kolumnę",
+  "tbl_remove_col": "Usuń kolumnę",
+  "tbl_toggle_header": "Nagłówek",
+  "tbl_show_source": "Źródło",
+  "tbl_cell_label": "Wiersz {row}, kolumna {col}"
 }

@@ -1,4 +1,5 @@
 import { byteOffsetToUtf16 } from "./render";
+import { matchSimpleTableEnd, parseSimpleTable } from "./tables";
 import { pathsMatch } from "./tabs";
 
 export type SpanKind =
@@ -13,7 +14,8 @@ export type SpanKind =
   | "strong"
   | "raw"
   | "image"
-  | "link";
+  | "link"
+  | "table";
 
 /** A derived range in the editor buffer. Offsets are UTF-16 code units. */
 export type Span = {
@@ -255,8 +257,8 @@ export function dirtyWindow(
 
 /**
  * Widen the dirty window backward and forward across any enclosing
- * `#figure(image(...), ...)` call so multi-line edits never clip mid-block
- * (spec 0016, AC-9).
+ * `#figure(image(...), ...)` or `#table(...)` call so multi-line edits never
+ * clip mid-block (spec 0016, AC-9, AC-13).
  */
 function widenMultiLineBlocks(
   source: string,
@@ -265,51 +267,59 @@ function widenMultiLineBlocks(
 ): TextRange {
   let outFrom = from;
   let outTo = to;
+
+  function blockEndAt(hit: number, kind: "figure" | "table"): number | null {
+    if (kind === "figure") {
+      const open = skipSpaces(source, hit + 7, source.length);
+      if (source[open] !== "(") return null;
+      const close = matchDelim(source, open, source.length, "(", ")");
+      if (close === null) return null;
+      return tryFigureImage(source, hit, close + 1) !== null ? close : null;
+    }
+    const end = matchSimpleTableEnd(source, hit, source.length);
+    if (end === null) return null;
+    return tryTable(source, hit, end) !== null ? end - 1 : null;
+  }
+
   let searchBack = outFrom;
   while (searchBack > 0) {
-    const hit = source.lastIndexOf("#figure", searchBack - 1);
+    const figHit = source.lastIndexOf("#figure", searchBack - 1);
+    const tblHit = source.lastIndexOf("#table", searchBack - 1);
+    const hit = Math.max(figHit, tblHit);
     if (hit === -1) break;
     if (outFrom - hit > 16384) break;
-    const open = skipSpaces(source, hit + 7, source.length);
-    if (source[open] === "(") {
-      const close = matchDelim(source, open, source.length, "(", ")");
-      if (
-        close !== null &&
-        close >= outFrom &&
-        tryFigureImage(source, hit, close + 1) !== null
-      ) {
-        outFrom = Math.min(
-          outFrom,
-          paragraphStartOf(source, lineStart(source, hit)),
-        );
-        outTo = Math.max(
-          outTo,
-          paragraphEndOf(source, lineStart(source, close)),
-        );
-        break;
-      }
+    const kind = hit === figHit ? "figure" : "table";
+    const close = blockEndAt(hit, kind);
+    if (close !== null && close >= outFrom) {
+      outFrom = Math.min(
+        outFrom,
+        paragraphStartOf(source, lineStart(source, hit)),
+      );
+      outTo = Math.max(outTo, paragraphEndOf(source, lineStart(source, close)));
+      break;
     }
     searchBack = hit;
   }
+
   let searchFwd = outFrom;
   while (searchFwd < outTo) {
-    const hit = source.indexOf("#figure", searchFwd);
-    if (hit === -1 || hit >= outTo) break;
-    const open = skipSpaces(source, hit + 7, source.length);
-    if (source[open] === "(") {
-      const close = matchDelim(source, open, source.length, "(", ")");
-      if (
-        close !== null &&
-        close >= outTo &&
-        tryFigureImage(source, hit, close + 1) !== null
-      ) {
-        outTo = Math.max(
-          outTo,
-          paragraphEndOf(source, lineStart(source, close)),
-        );
-      }
+    const figHit = source.indexOf("#figure", searchFwd);
+    const tblHit = source.indexOf("#table", searchFwd);
+    let hit = -1;
+    let kind: "figure" | "table" = "figure";
+    if (figHit !== -1 && (tblHit === -1 || figHit < tblHit)) {
+      hit = figHit;
+      kind = "figure";
+    } else if (tblHit !== -1) {
+      hit = tblHit;
+      kind = "table";
     }
-    searchFwd = hit + 7;
+    if (hit === -1 || hit >= outTo) break;
+    const close = blockEndAt(hit, kind);
+    if (close !== null && close >= outTo) {
+      outTo = Math.max(outTo, paragraphEndOf(source, lineStart(source, close)));
+    }
+    searchFwd = hit + (kind === "figure" ? 7 : 6);
   }
   return { from: outFrom, to: outTo };
 }
@@ -1597,14 +1607,23 @@ function tryLink(source: string, index: number, limit: number): Span | null {
   return makeSpan(index, close + 1, "link", null, url.value, true, false);
 }
 
+function tryTable(source: string, index: number, limit: number): Span | null {
+  const end = matchSimpleTableEnd(source, index, limit);
+  if (end === null) return null;
+  const parsed = parseSimpleTable(source, index, end);
+  if (!parsed) return null;
+  return makeSpan(parsed.from, parsed.to, "table", null, "#table", true, true);
+}
+
 function scanCalls(
   source: string,
   from: number,
   to: number,
   protectedRanges: Protected[],
-): { images: Span[]; links: Span[] } {
+): { images: Span[]; links: Span[]; tables: Span[] } {
   const images: Span[] = [];
   const links: Span[] = [];
+  const tables: Span[] = [];
   let i = from;
   while (i < to) {
     const cover = coveredAt(protectedRanges, i);
@@ -1617,6 +1636,12 @@ function scanCalls(
       continue;
     }
     if (source[i] === "#") {
+      const table = tryTable(source, i, to);
+      if (table) {
+        tables.push(table);
+        i = table.to;
+        continue;
+      }
       const image = tryImage(source, i, to) ?? tryFigureImage(source, i, to);
       if (image) {
         images.push(image);
@@ -1632,20 +1657,29 @@ function scanCalls(
     }
     i += 1;
   }
-  return { images, links };
+  return { images, links, tables };
 }
 
 function scanWindow(source: string, from: number, to: number): Span[] {
   if (from >= to) return [];
   const { protectedRanges, math, raw } = scanProtected(source, from, to);
-  const quotes = scanQuotes(source, from, to, protectedRanges);
-  const lines = linesOf(source, from, to);
   const calls = scanCalls(source, from, to, protectedRanges);
+  const insideTable = (span: Span) =>
+    calls.tables.some(
+      (table) => table.from <= span.from && span.to <= table.to,
+    );
+  const visibleMath = math.filter((span) => !insideTable(span));
+  const visibleRaw = raw.filter((span) => !insideTable(span));
+  const quotes = scanQuotes(source, from, to, protectedRanges).filter(
+    (hit) => !insideTable(hit.span),
+  );
+  const lines = linesOf(source, from, to);
   const preBlocks = [
     ...quotes.map((hit) => hit.span),
-    ...math.filter((span) => span.block),
-    ...raw.filter((span) => span.block),
+    ...visibleMath.filter((span) => span.block),
+    ...visibleRaw.filter((span) => span.block),
     ...calls.images.filter((span) => span.block),
+    ...calls.tables,
   ];
   const blocks = [
     ...preBlocks,
@@ -1676,8 +1710,8 @@ function scanWindow(source: string, from: number, to: number): Span[] {
       ),
     );
   }
-  const inlineMath = math.filter((span) => !span.block);
-  const inlineRaw = raw.filter((span) => !span.block);
+  const inlineMath = visibleMath.filter((span) => !span.block);
+  const inlineRaw = visibleRaw.filter((span) => !span.block);
   const inlineImages = calls.images.filter((span) => !span.block);
   const spans = [
     ...hosts,
@@ -1848,7 +1882,8 @@ function coveredByKind(spans: Span[], from: number, to: number): boolean {
       (span.kind === "math" ||
         span.kind === "raw" ||
         span.kind === "link" ||
-        span.kind === "image") &&
+        span.kind === "image" ||
+        span.kind === "table") &&
       span.from < to &&
       span.to > from,
   );
@@ -1920,7 +1955,15 @@ export function spanShownAsSource(
   ) {
     return true;
   }
-  if (selectionIntersects(span, selection)) return true;
+  if (span.kind === "table") {
+    const lineRange: TextRange = {
+      from: lineStart(source, span.from),
+      to: lineContentEnd(source, span.to),
+    };
+    if (selection.some((range) => rangesOverlap(lineRange, range))) return true;
+  } else if (selectionIntersects(span, selection)) {
+    return true;
+  }
   return diagnostics.some(
     (diagnostic) =>
       diagnostic.severity === "error" && rangesOverlap(span, diagnostic),
@@ -2263,6 +2306,13 @@ export function planDecorations(
         text: span.marker,
         className: span.block ? "cm-image cm-image-block" : "cm-image",
       });
+    } else if (span.kind === "table") {
+      replaces.push({
+        from: lineStart(source, span.from),
+        to: lineContentEnd(source, span.to),
+        text: "#table",
+        className: "cm-table",
+      });
     } else if (span.kind === "link") {
       const content = linkContentRange(source, span);
       if (content) {
@@ -2531,7 +2581,7 @@ function innermostBlock(
   let best: Span | null = null;
   for (const span of spans) {
     if (!span.block || !span.closed) continue;
-    if (span.kind === "math") continue;
+    if (span.kind === "math" || span.kind === "table") continue;
     const atEnd =
       caret === sourceLength && span.to === sourceLength && caret > span.from;
     const inside = (caret >= span.from && caret < span.to) || atEnd;

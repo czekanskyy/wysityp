@@ -30,6 +30,8 @@ import {
   type EditorSuggestBridge,
 } from "./editor";
 import { applyLocale, initLocale } from "./locale";
+import { registerLayer } from "./layers";
+import { m } from "../paraglide/messages.js";
 
 describe("rendered editor state", () => {
   it("draws a Polish heading in rendered mode and hides it in source mode", () => {
@@ -2418,6 +2420,292 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       } finally {
         handle.destroy();
         host.remove();
+      }
+    });
+  });
+
+  // covers: spec 0016 AC-14, AC-15, AC-16, AC-17, AC-20
+  describe("interactive on-page table grid editor (spec 0016 M4)", () => {
+    it("replaces indented #table(...) line-aligned without an empty line above and supports cell edit, 250ms debounce, flushActiveWidget, and single undo", () => {
+      vi.useFakeTimers();
+      initLocale("pl");
+      const source = [
+        "Wstęp",
+        "  #table(",
+        "    columns: 2,",
+        "    table.header([*A*], [*B*]),",
+        "    [1], [2],",
+        "  )",
+        "Koniec",
+      ].join("\n");
+      const { handle, host } = mountEditor(source, { rendered: true });
+      try {
+        handle.setSelection(0);
+        const wrap = host.querySelector<HTMLElement>(".cm-tbl-wrap");
+        expect(wrap).not.toBeNull();
+        // Zero empty .cm-line above the table: lines are only "Wstęp" and "Koniec".
+        const lines = [...host.querySelectorAll<HTMLElement>(".cm-line")].map(
+          (el) => el.textContent,
+        );
+        expect(lines).toEqual(["Wstęp", "Koniec"]);
+
+        const cells = [
+          ...wrap!.querySelectorAll<HTMLInputElement>("input.cm-tbl-cell"),
+        ];
+        expect(cells).toHaveLength(4);
+        expect(cells.map((c) => c.value)).toEqual(["*A*", "*B*", "1", "2"]);
+
+        // Type into cell (1, 0): dirty before 250ms, commits on debounce.
+        cells[2]!.focus();
+        cells[2]!.value = "42";
+        cells[2]!.dispatchEvent(new Event("input", { bubbles: true }));
+        expect(handle.getText()).toContain("[1], [2],");
+        vi.advanceTimersByTime(250);
+        expect(handle.getText()).toContain("    [42], [2],");
+
+        // Synchronous flushActiveWidget commits immediately before 250ms elapses.
+        cells[3]!.focus();
+        cells[3]!.value = "99";
+        cells[3]!.dispatchEvent(new Event("input", { bubbles: true }));
+        expect(handle.getText()).toContain("[42], [2],");
+        handle.flushActiveWidget();
+        expect(handle.getText()).toContain("    [42], [99],");
+
+        // Single undo reverts [99] -> [2] and updates the focused input in place (!dirty).
+        cells[3]!.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "z",
+            code: "KeyZ",
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(handle.getText()).toContain("    [42], [2],");
+        expect(cells[3]!.value).toBe("2");
+      } finally {
+        handle.destroy();
+        host.remove();
+        vi.useRealTimers();
+      }
+    });
+
+    it("handles IME composition guard, rebound undo/redo inside cell inputs, keyboard navigation, Tab row auto-append, toolbar controls, Esc layer priority, error reveal, and live locale refresh", () => {
+      vi.useFakeTimers();
+      initLocale("pl");
+      const source = [
+        "Wstęp",
+        "#table(",
+        "  columns: 2,",
+        "  table.header([*K1*], [*K2*]),",
+        "  [a], [b],",
+        ")",
+        "Koniec",
+      ].join("\n");
+      const selections: (EditorSelectionRect | null)[] = [];
+      const { handle, host } = mountEditor(source, {
+        rendered: true,
+        onSelection: (sel) => selections.push(sel),
+      });
+      const unregisterSidebar = registerLayer("sidebar", () => {
+        sidebarClosed += 1;
+      });
+      let sidebarClosed = 0;
+      try {
+        handle.setSelection(0);
+        const wrap = () => host.querySelector<HTMLElement>(".cm-tbl-wrap")!;
+        const cellAt = (r: number, c: number) =>
+          wrap().querySelector<HTMLInputElement>(
+            `input.cm-tbl-cell[data-row="${r}"][data-col="${c}"]`,
+          )!;
+        const barBtn = (label: string) =>
+          wrap().querySelector<HTMLButtonElement>(
+            `.cm-tbl-bar button[aria-label="${label}"]`,
+          )!;
+
+        // Rebind undo to Ctrl+Alt+U and redo to Ctrl+Alt+R.
+        handle.setKeys({
+          ...DEFAULT_BINDINGS,
+          undo: "Ctrl+Alt+U",
+          redo: "Ctrl+Alt+R",
+        });
+
+        // IME composition defers 250ms commit and Esc reveal, then flushes on compositionend.
+        const c10 = cellAt(1, 0);
+        c10.focus();
+        c10.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+        c10.value = "łódź";
+        c10.dispatchEvent(new Event("input", { bubbles: true }));
+        vi.advanceTimersByTime(300);
+        expect(handle.getText()).toContain("[a], [b],");
+
+        const imeEsc = new KeyboardEvent("keydown", {
+          key: "Escape",
+          code: "Escape",
+          bubbles: true,
+          cancelable: true,
+        });
+        c10.dispatchEvent(imeEsc);
+        expect(host.querySelector(".cm-tbl-wrap")).not.toBeNull();
+
+        c10.dispatchEvent(new Event("compositionend", { bubbles: true }));
+        expect(handle.getText()).toContain("[łódź], [b],");
+
+        // Rebound undo & redo inside the focused cell update value in place and stop propagation.
+        const undoEv = new KeyboardEvent("keydown", {
+          key: "u",
+          code: "KeyU",
+          ctrlKey: true,
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        });
+        c10.dispatchEvent(undoEv);
+        expect(undoEv.defaultPrevented).toBe(true);
+        expect(handle.getText()).toContain("[a], [b],");
+        expect(c10.value).toBe("a");
+
+        const redoEv = new KeyboardEvent("keydown", {
+          key: "r",
+          code: "KeyR",
+          ctrlKey: true,
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        });
+        c10.dispatchEvent(redoEv);
+        expect(redoEv.defaultPrevented).toBe(true);
+        expect(handle.getText()).toContain("[łódź], [b],");
+        expect(c10.value).toBe("łódź");
+
+        // Pointerdown inside .cm-tbl-wrap clears selection notice without enabling drag emit.
+        c10.dispatchEvent(
+          new MouseEvent("pointerdown", {
+            button: 0,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(selections.at(-1)).toBeNull();
+
+        // Tab moves across cells and auto-appends a row on the last cell.
+        c10.focus();
+        c10.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Tab",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(document.activeElement).toBe(cellAt(1, 1));
+        cellAt(1, 1).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Tab",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(document.activeElement).toBe(cellAt(2, 0));
+        expect(wrap().querySelectorAll("tbody tr")).toHaveLength(2);
+
+        // Shift+Tab, ArrowUp, ArrowDown, Enter navigation.
+        cellAt(2, 0).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Tab",
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(document.activeElement).toBe(cellAt(1, 1));
+        cellAt(1, 1).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "ArrowUp",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(document.activeElement).toBe(cellAt(0, 1));
+        cellAt(0, 1).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(document.activeElement).toBe(cellAt(1, 1));
+
+        // Toolbar controls: toggle header (zero lost text), switch border, add/remove col & row.
+        barBtn(m.tbl_toggle_header()).click();
+        expect(handle.getText()).not.toContain("table.header(");
+        expect(handle.getText()).toContain("[*K1*], [*K2*],");
+        barBtn(m.tbl_toggle_header()).click();
+        expect(handle.getText()).toContain("table.header([*K1*], [*K2*]),");
+
+        barBtn(m.tbl_border_horizontal()).click();
+        expect(handle.getText()).toContain("stroke: (x: none),");
+        expect(
+          wrap()
+            .querySelector(".cm-tbl-grid")
+            ?.classList.contains("cm-tbl-b-horizontal"),
+        ).toBe(true);
+
+        barBtn(m.tbl_add_col()).click();
+        expect(handle.getText()).toContain("columns: 3,");
+        barBtn(m.tbl_remove_col()).click();
+        barBtn(m.tbl_remove_col()).click();
+        expect(handle.getText()).toContain("columns: 1,");
+        expect(barBtn(m.tbl_remove_col()).disabled).toBe(true);
+
+        // Live locale switch updates toolbar labels and cell aria-labels via StateEffect.
+        applyLocale("en");
+        handle.refreshTableLocale();
+        expect(barBtn("Add row")).not.toBeNull();
+        expect(cellAt(0, 0).getAttribute("aria-label")).toBe("Row 1, column 1");
+
+        // Esc inside a cell reveals raw source BEFORE sidebar page layer closes.
+        cellAt(0, 0).focus();
+        cellAt(0, 0).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            code: "Escape",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(sidebarClosed).toBe(0);
+        expect(host.querySelector(".cm-tbl-wrap")).toBeNull();
+        expect(host.textContent).toContain("#table(");
+
+        // Moving caret back outside restores the interactive table widget.
+        handle.setSelection(0);
+        expect(host.querySelector(".cm-tbl-wrap")).not.toBeNull();
+
+        // Error diagnostic overlapping the table reveals raw source automatically.
+        const current = handle.getText();
+        const tblStart = current.indexOf("#table(");
+        handle.setDiagnostics(
+          [
+            {
+              file: "note.typ",
+              start: tblStart + 8,
+              end: tblStart + 14,
+              severity: "error",
+              message: "table error",
+              hints: [],
+            },
+          ],
+          current,
+          "note.typ",
+          true,
+        );
+        expect(host.querySelector(".cm-tbl-wrap")).toBeNull();
+      } finally {
+        unregisterSidebar();
+        applyLocale("pl");
+        handle.destroy();
+        host.remove();
+        vi.useRealTimers();
       }
     });
   });

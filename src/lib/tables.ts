@@ -489,6 +489,30 @@ function hasInternalBlankLines(
 }
 
 /**
+ * Finds the offset right after the closing `)` of a `#table(...)` call
+ * starting at `from`, or `null` if unmatched or commented.
+ */
+export function matchSimpleTableEnd(
+  source: string,
+  from: number,
+  limit = source.length,
+): number | null {
+  const bound = Math.max(0, Math.min(limit, source.length));
+  if (from < 0 || from >= bound || !source.startsWith("#table", from)) {
+    return null;
+  }
+  const afterName = from + 6;
+  if (afterName < bound && IDENT_CONTINUE_RE.test(source[afterName] ?? "")) {
+    return null;
+  }
+  let openParen = afterName;
+  while (openParen < bound && isHorizSpace(source[openParen])) openParen += 1;
+  if (source[openParen] !== "(") return null;
+  const closeParen = matchCodeParen(source, openParen, bound);
+  return closeParen === null ? null : closeParen + 1;
+}
+
+/**
  * Parses a standard flat `#table(...)` block standing on its own lines with no
  * internal blank lines, `1..12` columns, `1..40` total rows, optional `stroke:`
  * and `align:`, optional single `table.header(...)`, and `[...]` / `"..."`

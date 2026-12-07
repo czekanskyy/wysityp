@@ -2438,6 +2438,7 @@ export class Session {
 
   setView(next: NoteView): void {
     if (next === this.viewMode) return;
+    this.editor?.flushActiveWidget?.();
     this.editor?.closeSuggest();
     this.closeSpellMenu(false);
     this.selectionToolbar = null;
@@ -3146,6 +3147,7 @@ export class Session {
         applyLocale(this.locale);
         this.applySettings(saved);
         this.editor?.refreshSuggestLocale();
+        this.editor?.refreshTableLocale?.();
         this.settingsError = "";
         await this.refreshTemplates();
       } catch (error) {
@@ -3947,6 +3949,7 @@ export class Session {
   private snapshotActive(): void {
     const tab = this.active;
     if (!tab || !this.editor || this.editorTabId !== tab.id) return;
+    this.editor.flushActiveWidget?.();
     const state = readEditorState(this.editor);
     const text = state.doc.toString();
     const changed = text !== tab.text;
@@ -4035,6 +4038,7 @@ export class Session {
   }
 
   private async focusTabNow(id: number): Promise<void> {
+    this.editor?.flushActiveWidget?.();
     if (id === this.activeId) {
       this.startShown = false;
       this.snapshotActive();
@@ -4331,6 +4335,7 @@ export class Session {
   }
 
   private async saveActiveNow(explicit: boolean): Promise<void> {
+    this.editor?.flushActiveWidget?.();
     const tab = this.active;
     if (!tab) return;
     if (tab.kind === "draft") {
@@ -4855,6 +4860,7 @@ export class Session {
       this.notify("info", this.labels.pdfNeedsNote);
       return;
     }
+    this.editor?.flushActiveWidget?.();
     const source = this.editor?.getText() ?? tab.text;
     this.exporting = true;
     const progress = this.notify("info", this.labels.exportingPdf);

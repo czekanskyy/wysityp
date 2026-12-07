@@ -648,5 +648,13 @@
   "tbl_col_label": "Col. {n}",
   "tbl_row_label": "Row {n}",
   "tbl_hint": "A table is plain #table(…) in source.",
-  "tbl_insert": "Insert table {rows} × {cols}"
+  "tbl_insert": "Insert table {rows} × {cols}",
+  "tbl_bar_label": "Table controls",
+  "tbl_add_row": "Add row",
+  "tbl_remove_row": "Remove row",
+  "tbl_add_col": "Add column",
+  "tbl_remove_col": "Remove column",
+  "tbl_toggle_header": "Header",
+  "tbl_show_source": "Source",
+  "tbl_cell_label": "Row {row}, column {col}"
 }

@@ -285,7 +285,7 @@ Grow the page beyond prose and math with tables you can edit on the page, code b
 **Done when:** a student can paste a slide screenshot into a note and find the image file beside the note on disk, build a small table without touching source, and include a readable code block in the same note.
 **Spec:** [0008. Typeset math and paste](../specs/0008-typeset-math-and-paste/index.md) · [0016. Tables, links, and images](../specs/0016-tables-links-and-images/index.md)
 **Code:** `src/lib/paste.ts`, `src/lib/spans.ts`, `src/lib/editor.ts`, `src/lib/insert.ts`, `src-tauri/src/media.rs`, `src-tauri/src/files.rs`
-- [ ] Build it: `/develop tables, code, images and links`
+- [x] Build it: `/develop tables, code, images and links`
   - [x] Paste and drop a picture beside the note, and show it on the page
   - [x] Code blocks and inline code on the rendered page
   - [x] Links on the page, opened with Ctrl+click
@@ -293,7 +293,7 @@ Grow the page beyond prose and math with tables you can edit on the page, code b
   - [x] Link dialog (insert and edit mode) and `#link("url")` support (spec 0016 milestone 1: AC-1 to AC-4, part of AC-17 to AC-20)
   - [x] Image dialog, Rust image listing and picking, and `#figure` rendering (spec 0016 milestone 2: AC-5 to AC-9, part of AC-17 to AC-20)
   - [x] Table insert dialog replacing the 6 by 6 popover (spec 0016 milestone 3: AC-10 to AC-12, part of AC-13 and AC-17 to AC-20)
-  - [ ] Interactive on page `#table(...)` grid editor and cross view polish (spec 0016 milestone 4: AC-13 to AC-20)
+  - [x] Interactive on page `#table(...)` grid editor and cross view polish (spec 0016 milestone 4: AC-13 to AC-20)
 - [ ] Verify it: `/check verify tables, code, images and links`
 - [ ] Test it: `/test tables, code, images and links`
 

@@ -109,6 +109,25 @@ import type { ImageBytes, ImageRecord } from "./paste";
 import { parseTypstWidthCss } from "./images";
 import { detectLinkContext, type LinkContext } from "./links";
 import {
+  TABLE_MAX_COLS,
+  TABLE_MAX_ROWS,
+  TABLE_MIN_COLS,
+  TABLE_MIN_ROWS,
+  addTableCol,
+  addTableRow,
+  parseSimpleTable,
+  removeTableCol,
+  removeTableRow,
+  serializeTable,
+  setTableBorder,
+  tableTotalRows,
+  toggleTableHeader,
+  updateTableCell,
+  type ParsedTable,
+  type TableBorderStyle,
+  type TableCell,
+} from "./tables";
+import {
   caretMoveReplacesRanges,
   classifySpans,
   editorDiagnostics,
@@ -197,6 +216,8 @@ export interface EditorHandle {
   triggerSuggest(): void;
   closeSuggest(): void;
   refreshSuggestLocale(): void;
+  flushActiveWidget(): void;
+  refreshTableLocale(): void;
   undo(): void;
   redo(): void;
   replaceRange(
@@ -312,12 +333,72 @@ export type EditorOptions = {
   shared?: EditorShared;
 };
 
+type TableWidgetCopy = {
+  barLabel: string;
+  addRow: string;
+  removeRow: string;
+  addCol: string;
+  removeCol: string;
+  toggleHeader: string;
+  bordersHeading: string;
+  borderGrid: string;
+  borderHorizontal: string;
+  borderNone: string;
+  showSource: string;
+  cellLabel: (row: number, col: number) => string;
+  localeKey: string;
+};
+
+function currentTableCopy(): TableWidgetCopy {
+  const barLabel = m.tbl_bar_label();
+  const addRow = m.tbl_add_row();
+  const removeRow = m.tbl_remove_row();
+  const addCol = m.tbl_add_col();
+  const removeCol = m.tbl_remove_col();
+  const toggleHeader = m.tbl_toggle_header();
+  const bordersHeading = m.tbl_borders_heading();
+  const borderGrid = m.tbl_border_grid();
+  const borderHorizontal = m.tbl_border_horizontal();
+  const borderNone = m.tbl_border_none();
+  const showSource = m.tbl_show_source();
+  const sampleCell = m.tbl_cell_label({ row: 1, col: 1 });
+  return {
+    barLabel,
+    addRow,
+    removeRow,
+    addCol,
+    removeCol,
+    toggleHeader,
+    bordersHeading,
+    borderGrid,
+    borderHorizontal,
+    borderNone,
+    showSource,
+    cellLabel: (row, col) => m.tbl_cell_label({ row, col }),
+    localeKey: [
+      barLabel,
+      addRow,
+      removeRow,
+      addCol,
+      removeCol,
+      toggleHeader,
+      bordersHeading,
+      borderGrid,
+      borderHorizontal,
+      borderNone,
+      showSource,
+      sampleCell,
+    ].join("\0"),
+  };
+}
+
 type PageState = {
   rendered: boolean;
   fonts: EditorFonts;
   notePath: string;
   math: MathSnapshot;
   images: ReadonlyMap<string, ImageRecord>;
+  tableCopy: TableWidgetCopy;
   spans: Span[];
   diagnostics: PlanDiagnostic[];
   inline: DecorationSet;
@@ -352,6 +433,13 @@ const prefsCompartment = new Compartment();
 
 /** One compartment for the shortcut keymap, rebuilt when `keys` changes. */
 const keysCompartment = new Compartment();
+
+/** The active shortcut bindings of this state, read by TableGridWidget cells. */
+const bindingsFacet = Facet.define<Bindings, Bindings>({
+  combine(values) {
+    return values[values.length - 1] ?? DEFAULT_BINDINGS;
+  },
+});
 
 /** One compartment for smart suggestions and tooltip positioning (spec 0014). */
 const suggestCompartment = new Compartment();
@@ -818,35 +906,38 @@ function suggestExtensions(
 function keysExtension(bindings: Bindings, live?: LiveEditor): Extension {
   const table = editorKeyTable(bindings);
   const swallow = HISTORY_DEFAULTS.filter((combo) => !table.has(combo));
-  return Prec.high(
-    keymap.of([
-      {
-        any: (view, event) => {
-          const combo = comboFromEvent(event);
-          if (!combo) return false;
-          const command = table.get(combo);
-          if (!command && !swallow.includes(combo)) return false;
-          // WebView2 has its own meaning for some of these (Ctrl+= zooms,
-          // Ctrl+Shift+C inspects in a dev build), so the default goes.
-          event.preventDefault();
-          if (command === "undo") return undoCommand(view) || true;
-          if (command === "redo") return redoCommand(view) || true;
-          if (command === "trigger-suggest")
-            return startCompletion(view) || true;
-          if (command === "spell-fix") {
-            if (live) openSpellFixAtCaretInView(view, live);
+  return [
+    bindingsFacet.of(bindings),
+    Prec.high(
+      keymap.of([
+        {
+          any: (view, event) => {
+            const combo = comboFromEvent(event);
+            if (!combo) return false;
+            const command = table.get(combo);
+            if (!command && !swallow.includes(combo)) return false;
+            // WebView2 has its own meaning for some of these (Ctrl+= zooms,
+            // Ctrl+Shift+C inspects in a dev build), so the default goes.
+            event.preventDefault();
+            if (command === "undo") return undoCommand(view) || true;
+            if (command === "redo") return redoCommand(view) || true;
+            if (command === "trigger-suggest")
+              return startCompletion(view) || true;
+            if (command === "spell-fix") {
+              if (live) openSpellFixAtCaretInView(view, live);
+              return true;
+            }
+            if (command) {
+              if (live?.onFormat?.(command)) return true;
+              return runFormat(command)(view);
+            }
+            // A history or completion default chord that gave up its owner does nothing now.
             return true;
-          }
-          if (command) {
-            if (live?.onFormat?.(command)) return true;
-            return runFormat(command)(view);
-          }
-          // A history or completion default chord that gave up its owner does nothing now.
-          return true;
+          },
         },
-      },
-    ]),
-  );
+      ]),
+    ),
+  ];
 }
 
 /**
@@ -876,6 +967,7 @@ const setDiagnosticsEffect = StateEffect.define<PlanDiagnostic[]>();
 const setMathEffect = StateEffect.define<MathSnapshot>();
 const setImagesEffect = StateEffect.define<ReadonlyMap<string, ImageRecord>>();
 const setNotePathEffect = StateEffect.define<string>();
+const refreshTableLocaleEffect = StateEffect.define<TableWidgetCopy>();
 
 const emptyDecorations = {
   inline: Decoration.none,
@@ -1107,6 +1199,599 @@ class PictureWidget extends WidgetType {
   }
 }
 
+function cloneParsedTable(table: ParsedTable): ParsedTable {
+  return {
+    ...table,
+    columnSpecs: table.columnSpecs ? [...table.columnSpecs] : null,
+    header: table.header ? table.header.map((cell) => ({ ...cell })) : null,
+    rows: table.rows.map((row) => row.map((cell) => ({ ...cell }))),
+  };
+}
+
+function setButtonText(button: HTMLButtonElement, text: string): void {
+  button.replaceChildren(document.createTextNode(text));
+  button.setAttribute("aria-label", text);
+}
+
+type TableController = {
+  view: EditorView;
+  spanFrom: number;
+  replaceFrom: number;
+  replaceTo: number;
+  table: ParsedTable;
+  serialized: string;
+  copy: TableWidgetCopy;
+  dirty: boolean;
+  isComposing: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+  pendingFocus: { row: number; col: number } | null;
+  wrap: HTMLDivElement;
+  bar: HTMLDivElement;
+  addRowBtn: HTMLButtonElement;
+  removeRowBtn: HTMLButtonElement;
+  addColBtn: HTMLButtonElement;
+  removeColBtn: HTMLButtonElement;
+  headerBtn: HTMLButtonElement;
+  borderGroup: HTMLDivElement;
+  borderBtns: Record<TableBorderStyle, HTMLButtonElement>;
+  sourceBtn: HTMLButtonElement;
+  tableEl: HTMLTableElement;
+  thead: HTMLTableSectionElement;
+  tbody: HTMLTableSectionElement;
+  flush: () => void;
+  revealSource: () => void;
+};
+
+const tableControllers = new WeakMap<HTMLElement, TableController>();
+const activeTableControllers = new WeakMap<EditorView, Set<TableController>>();
+
+function viewTableControllers(view: EditorView): Set<TableController> {
+  let set = activeTableControllers.get(view);
+  if (!set) {
+    set = new Set();
+    activeTableControllers.set(view, set);
+  }
+  return set;
+}
+
+function flushActiveTableWidgets(view: EditorView): void {
+  const set = activeTableControllers.get(view);
+  if (!set) return;
+  for (const ctrl of [...set]) {
+    ctrl.flush();
+  }
+}
+
+function focusTableCell(ctrl: TableController, row: number, col: number): void {
+  const total = tableTotalRows(ctrl.table);
+  if (total <= 0 || ctrl.table.cols <= 0) return;
+  const r = Math.max(0, Math.min(row, total - 1));
+  const c = Math.max(0, Math.min(col, ctrl.table.cols - 1));
+  const input = ctrl.tableEl.querySelector<HTMLInputElement>(
+    `input.cm-tbl-cell[data-row="${r}"][data-col="${c}"]`,
+  );
+  input?.focus();
+}
+
+function dispatchTableEdit(
+  ctrl: TableController,
+  nextTable: ParsedTable,
+  pendingFocus?: { row: number; col: number } | null,
+): void {
+  const nextText = serializeTable(nextTable);
+  const docLen = ctrl.view.state.doc.length;
+  if (
+    ctrl.replaceFrom < 0 ||
+    ctrl.replaceFrom > ctrl.replaceTo ||
+    ctrl.replaceTo > docLen
+  ) {
+    return;
+  }
+  if (pendingFocus !== undefined) {
+    ctrl.pendingFocus = pendingFocus;
+  }
+  const current = ctrl.view.state.sliceDoc(ctrl.replaceFrom, ctrl.replaceTo);
+  if (nextText === current) {
+    if (ctrl.pendingFocus) {
+      const target = ctrl.pendingFocus;
+      ctrl.pendingFocus = null;
+      focusTableCell(ctrl, target.row, target.col);
+    }
+    return;
+  }
+  ctrl.view.dispatch({
+    changes: { from: ctrl.replaceFrom, to: ctrl.replaceTo, insert: nextText },
+    annotations: [
+      isolateHistory.of("full"),
+      Transaction.userEvent.of("input.table"),
+    ],
+  });
+}
+
+function createTableCellInput(
+  ctrl: TableController,
+  row: number,
+  col: number,
+  value: string,
+): HTMLInputElement {
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "cm-tbl-cell";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.dataset.row = String(row);
+  input.dataset.col = String(col);
+  input.value = value;
+  input.setAttribute("aria-label", ctrl.copy.cellLabel(row + 1, col + 1));
+
+  input.addEventListener("compositionstart", () => {
+    ctrl.isComposing = true;
+    if (ctrl.timer !== null) {
+      clearTimeout(ctrl.timer);
+      ctrl.timer = null;
+    }
+  });
+
+  input.addEventListener("compositionend", () => {
+    ctrl.isComposing = false;
+    const r = Number(input.dataset.row);
+    const c = Number(input.dataset.col);
+    ctrl.table = updateTableCell(ctrl.table, r, c, input.value);
+    ctrl.dirty = true;
+    ctrl.flush();
+  });
+
+  input.addEventListener("input", () => {
+    const r = Number(input.dataset.row);
+    const c = Number(input.dataset.col);
+    ctrl.table = updateTableCell(ctrl.table, r, c, input.value);
+    ctrl.dirty = true;
+    if (ctrl.timer !== null) {
+      clearTimeout(ctrl.timer);
+      ctrl.timer = null;
+    }
+    if (!ctrl.isComposing) {
+      ctrl.timer = setTimeout(() => {
+        ctrl.timer = null;
+        if (!ctrl.isComposing && ctrl.dirty) {
+          ctrl.flush();
+        }
+      }, 250);
+    }
+  });
+
+  input.addEventListener("blur", () => {
+    if (!ctrl.isComposing && ctrl.dirty) {
+      ctrl.flush();
+    }
+  });
+
+  input.addEventListener("keydown", (event) => {
+    const combo = comboFromEvent(event);
+    if (combo) {
+      const table = editorKeyTable(ctrl.view.state.facet(bindingsFacet));
+      const cmd = table.get(combo);
+      if (cmd === "undo" || cmd === "redo") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (ctrl.dirty) ctrl.flush();
+        if (cmd === "undo") undoCommand(ctrl.view);
+        else redoCommand(ctrl.view);
+        return;
+      }
+    }
+
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+
+    if (event.key === "Escape") {
+      if (ctrl.isComposing || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      ctrl.revealSource();
+      return;
+    }
+
+    if (ctrl.isComposing || event.isComposing) return;
+
+    const r = Number(input.dataset.row);
+    const c = Number(input.dataset.col);
+    const total = tableTotalRows(ctrl.table);
+    const cols = ctrl.table.cols;
+
+    if (event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      ctrl.flush();
+      if (event.shiftKey) {
+        if (c > 0) focusTableCell(ctrl, r, c - 1);
+        else if (r > 0) focusTableCell(ctrl, r - 1, cols - 1);
+        return;
+      }
+      if (c + 1 < cols) {
+        focusTableCell(ctrl, r, c + 1);
+      } else if (r + 1 < total) {
+        focusTableCell(ctrl, r + 1, 0);
+      } else if (total < TABLE_MAX_ROWS) {
+        const nextTable = addTableRow(ctrl.table);
+        dispatchTableEdit(ctrl, nextTable, { row: total, col: 0 });
+      }
+      return;
+    }
+
+    if (event.key === "ArrowUp" && !event.shiftKey) {
+      if (r > 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        ctrl.flush();
+        focusTableCell(ctrl, r - 1, c);
+      }
+      return;
+    }
+
+    if (event.key === "ArrowDown" && !event.shiftKey) {
+      if (r + 1 < total) {
+        event.preventDefault();
+        event.stopPropagation();
+        ctrl.flush();
+        focusTableCell(ctrl, r + 1, c);
+      }
+      return;
+    }
+
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      ctrl.flush();
+      if (r + 1 < total) {
+        focusTableCell(ctrl, r + 1, c);
+      }
+    }
+  });
+
+  return input;
+}
+
+function buildTableSections(ctrl: TableController): void {
+  const table = ctrl.table;
+  const thead = ctrl.thead;
+  const tbody = ctrl.tbody;
+  thead.replaceChildren();
+  tbody.replaceChildren();
+
+  let visualRow = 0;
+  if (table.header !== null) {
+    const tr = document.createElement("tr");
+    for (let c = 0; c < table.cols; c += 1) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.appendChild(
+        createTableCellInput(ctrl, visualRow, c, table.header[c]?.text ?? ""),
+      );
+      tr.appendChild(th);
+    }
+    thead.appendChild(tr);
+    visualRow += 1;
+  }
+
+  for (let r = 0; r < table.rows.length; r += 1) {
+    const tr = document.createElement("tr");
+    const row = table.rows[r]!;
+    for (let c = 0; c < table.cols; c += 1) {
+      const td = document.createElement("td");
+      td.appendChild(
+        createTableCellInput(ctrl, visualRow, c, row[c]?.text ?? ""),
+      );
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+    visualRow += 1;
+  }
+}
+
+function syncTableToolbar(ctrl: TableController): void {
+  const table = ctrl.table;
+  const copy = ctrl.copy;
+  const total = tableTotalRows(table);
+
+  ctrl.bar.setAttribute("aria-label", copy.barLabel);
+  setButtonText(ctrl.addRowBtn, copy.addRow);
+  setButtonText(ctrl.removeRowBtn, copy.removeRow);
+  setButtonText(ctrl.addColBtn, copy.addCol);
+  setButtonText(ctrl.removeColBtn, copy.removeCol);
+  setButtonText(ctrl.headerBtn, copy.toggleHeader);
+  ctrl.borderGroup.setAttribute("aria-label", copy.bordersHeading);
+  setButtonText(ctrl.borderBtns.grid, copy.borderGrid);
+  setButtonText(ctrl.borderBtns.horizontal, copy.borderHorizontal);
+  setButtonText(ctrl.borderBtns.none, copy.borderNone);
+  setButtonText(ctrl.sourceBtn, copy.showSource);
+
+  ctrl.addRowBtn.disabled = total >= TABLE_MAX_ROWS;
+  ctrl.removeRowBtn.disabled =
+    total <= TABLE_MIN_ROWS || table.rows.length === 0;
+  ctrl.addColBtn.disabled = table.cols >= TABLE_MAX_COLS;
+  ctrl.removeColBtn.disabled = table.cols <= TABLE_MIN_COLS;
+  ctrl.headerBtn.setAttribute(
+    "aria-pressed",
+    table.header !== null ? "true" : "false",
+  );
+
+  for (const style of ["grid", "horizontal", "none"] as const) {
+    const active = table.customStroke === null && table.border === style;
+    ctrl.borderBtns[style].setAttribute(
+      "aria-pressed",
+      active ? "true" : "false",
+    );
+  }
+
+  ctrl.wrap.dataset.border = table.border;
+  ctrl.wrap.style.marginInlineStart = table.indent
+    ? `calc(${table.indent.length}ch * var(--pz, 1))`
+    : "";
+  ctrl.tableEl.className = `cm-tbl-grid cm-tbl-b-${table.border}`;
+}
+
+function reconcileTableGrid(ctrl: TableController): void {
+  const table = ctrl.table;
+  const activeEl =
+    typeof document !== "undefined" ? document.activeElement : null;
+  const focusedInput =
+    activeEl instanceof HTMLInputElement &&
+    activeEl.classList.contains("cm-tbl-cell") &&
+    ctrl.wrap.contains(activeEl)
+      ? activeEl
+      : null;
+  const focusedCoords = focusedInput
+    ? {
+        row: Number(focusedInput.dataset.row),
+        col: Number(focusedInput.dataset.col),
+      }
+    : null;
+
+  const domHasHeader = ctrl.thead.rows.length === 1;
+  const domBodyRows = ctrl.tbody.rows.length;
+  const sampleRow = ctrl.thead.rows[0] ?? ctrl.tbody.rows[0];
+  const domCols = sampleRow ? sampleRow.cells.length : 0;
+
+  const sameShape =
+    domHasHeader === (table.header !== null) &&
+    domBodyRows === table.rows.length &&
+    domCols === table.cols;
+
+  if (!sameShape) {
+    buildTableSections(ctrl);
+    const target = ctrl.pendingFocus ?? focusedCoords;
+    ctrl.pendingFocus = null;
+    if (target) {
+      focusTableCell(ctrl, target.row, target.col);
+    }
+    return;
+  }
+
+  const allRows: TableCell[][] = table.header
+    ? [table.header, ...table.rows]
+    : table.rows;
+  for (let r = 0; r < allRows.length; r += 1) {
+    const row = allRows[r]!;
+    for (let c = 0; c < table.cols; c += 1) {
+      const input = ctrl.tableEl.querySelector<HTMLInputElement>(
+        `input.cm-tbl-cell[data-row="${r}"][data-col="${c}"]`,
+      );
+      if (!input) continue;
+      input.setAttribute("aria-label", ctrl.copy.cellLabel(r + 1, c + 1));
+      const nextValue = row[c]?.text ?? "";
+      if (input === focusedInput && ctrl.dirty) {
+        continue;
+      }
+      if (input.value !== nextValue) {
+        const selStart = input === focusedInput ? input.selectionStart : null;
+        const selEnd = input === focusedInput ? input.selectionEnd : null;
+        input.value = nextValue;
+        if (input === focusedInput && selStart !== null && selEnd !== null) {
+          const max = nextValue.length;
+          input.setSelectionRange(
+            Math.min(selStart, max),
+            Math.min(selEnd, max),
+          );
+        }
+      }
+    }
+  }
+
+  if (ctrl.pendingFocus) {
+    const target = ctrl.pendingFocus;
+    ctrl.pendingFocus = null;
+    focusTableCell(ctrl, target.row, target.col);
+  }
+}
+
+class TableGridWidget extends WidgetType {
+  constructor(
+    readonly spanFrom: number,
+    readonly replaceFrom: number,
+    readonly replaceTo: number,
+    readonly table: ParsedTable,
+    readonly serialized: string,
+    readonly copy: TableWidgetCopy,
+  ) {
+    super();
+  }
+
+  eq(other: WidgetType): boolean {
+    return (
+      other instanceof TableGridWidget &&
+      other.spanFrom === this.spanFrom &&
+      other.replaceFrom === this.replaceFrom &&
+      other.replaceTo === this.replaceTo &&
+      other.serialized === this.serialized &&
+      other.copy.localeKey === this.copy.localeKey
+    );
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "cm-tbl-wrap";
+
+    const bar = document.createElement("div");
+    bar.className = "cm-tbl-bar";
+    bar.setAttribute("role", "toolbar");
+
+    const makeBtn = (cls = "cm-tbl-btn"): HTMLButtonElement => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = cls;
+      return btn;
+    };
+
+    const addRowBtn = makeBtn();
+    const removeRowBtn = makeBtn();
+    const addColBtn = makeBtn();
+    const removeColBtn = makeBtn();
+    const headerBtn = makeBtn();
+    const borderGroup = document.createElement("div");
+    borderGroup.className = "cm-tbl-borders";
+    borderGroup.setAttribute("role", "group");
+    const borderBtns: Record<TableBorderStyle, HTMLButtonElement> = {
+      grid: makeBtn("cm-tbl-btn cm-tbl-border-btn"),
+      horizontal: makeBtn("cm-tbl-btn cm-tbl-border-btn"),
+      none: makeBtn("cm-tbl-btn cm-tbl-border-btn"),
+    };
+    borderGroup.append(borderBtns.grid, borderBtns.horizontal, borderBtns.none);
+    const sourceBtn = makeBtn("cm-tbl-btn cm-tbl-src");
+
+    bar.append(
+      addRowBtn,
+      removeRowBtn,
+      addColBtn,
+      removeColBtn,
+      headerBtn,
+      borderGroup,
+      sourceBtn,
+    );
+
+    const scroll = document.createElement("div");
+    scroll.className = "cm-tbl-scroll";
+    const tableEl = document.createElement("table");
+    const thead = document.createElement("thead");
+    const tbody = document.createElement("tbody");
+    tableEl.append(thead, tbody);
+    scroll.appendChild(tableEl);
+    wrap.append(bar, scroll);
+
+    const ctrl: TableController = {
+      view,
+      spanFrom: this.spanFrom,
+      replaceFrom: this.replaceFrom,
+      replaceTo: this.replaceTo,
+      table: cloneParsedTable(this.table),
+      serialized: this.serialized,
+      copy: this.copy,
+      dirty: false,
+      isComposing: false,
+      timer: null,
+      pendingFocus: null,
+      wrap,
+      bar,
+      addRowBtn,
+      removeRowBtn,
+      addColBtn,
+      removeColBtn,
+      headerBtn,
+      borderGroup,
+      borderBtns,
+      sourceBtn,
+      tableEl,
+      thead,
+      tbody,
+      flush: () => {
+        if (ctrl.timer !== null) {
+          clearTimeout(ctrl.timer);
+          ctrl.timer = null;
+        }
+        if (!ctrl.dirty) return;
+        ctrl.dirty = false;
+        dispatchTableEdit(ctrl, ctrl.table);
+      },
+      revealSource: () => {
+        ctrl.flush();
+        const pos = Math.max(
+          0,
+          Math.min(ctrl.spanFrom + 1, ctrl.view.state.doc.length),
+        );
+        ctrl.view.dispatch({
+          selection: { anchor: pos },
+          scrollIntoView: true,
+        });
+        ctrl.view.focus();
+      },
+    };
+
+    const runMutation = (mutate: (t: ParsedTable) => ParsedTable) => {
+      ctrl.flush();
+      const next = mutate(ctrl.table);
+      if (next === ctrl.table) return;
+      dispatchTableEdit(ctrl, next);
+    };
+
+    addRowBtn.addEventListener("click", () => runMutation(addTableRow));
+    removeRowBtn.addEventListener("click", () => runMutation(removeTableRow));
+    addColBtn.addEventListener("click", () => runMutation(addTableCol));
+    removeColBtn.addEventListener("click", () => runMutation(removeTableCol));
+    headerBtn.addEventListener("click", () => runMutation(toggleTableHeader));
+    borderBtns.grid.addEventListener("click", () =>
+      runMutation((t) => setTableBorder(t, "grid")),
+    );
+    borderBtns.horizontal.addEventListener("click", () =>
+      runMutation((t) => setTableBorder(t, "horizontal")),
+    );
+    borderBtns.none.addEventListener("click", () =>
+      runMutation((t) => setTableBorder(t, "none")),
+    );
+    sourceBtn.addEventListener("click", () => ctrl.revealSource());
+
+    tableControllers.set(wrap, ctrl);
+    viewTableControllers(view).add(ctrl);
+    syncTableToolbar(ctrl);
+    buildTableSections(ctrl);
+    return wrap;
+  }
+
+  updateDOM(dom: HTMLElement, view: EditorView): boolean {
+    const ctrl = tableControllers.get(dom);
+    if (!ctrl) return false;
+    if (ctrl.view !== view) {
+      activeTableControllers.get(ctrl.view)?.delete(ctrl);
+      ctrl.view = view;
+      viewTableControllers(view).add(ctrl);
+    }
+    ctrl.spanFrom = this.spanFrom;
+    ctrl.replaceFrom = this.replaceFrom;
+    ctrl.replaceTo = this.replaceTo;
+    ctrl.serialized = this.serialized;
+    ctrl.copy = this.copy;
+    if (!ctrl.dirty) {
+      ctrl.table = cloneParsedTable(this.table);
+    }
+    syncTableToolbar(ctrl);
+    reconcileTableGrid(ctrl);
+    return true;
+  }
+
+  destroy(dom: HTMLElement): void {
+    const ctrl = tableControllers.get(dom);
+    if (!ctrl) return;
+    if (ctrl.timer !== null) {
+      clearTimeout(ctrl.timer);
+      ctrl.timer = null;
+    }
+    activeTableControllers.get(ctrl.view)?.delete(ctrl);
+    tableControllers.delete(dom);
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
 function formulaPaint(
   source: string,
   block: boolean,
@@ -1251,12 +1936,42 @@ function decorate(
   math: MathSnapshot,
   images: ReadonlyMap<string, ImageRecord>,
   notePath: string,
+  tableCopy: TableWidgetCopy,
 ) {
   const plan = planDecorations(source, spans, selection, diagnostics);
   const inline = new RangeSetBuilder<Decoration>();
   for (const range of flattenRanges(plan)) {
     if (range.from >= range.to) continue;
     if (range.kind === "replace") {
+      if (range.className === "cm-table") {
+        const span = spans.find(
+          (item) =>
+            item.kind === "table" &&
+            item.from >= range.from &&
+            item.to <= range.to,
+        );
+        const parsed = span
+          ? parseSimpleTable(source, span.from, span.to)
+          : null;
+        if (span && parsed) {
+          inline.add(
+            range.from,
+            range.to,
+            Decoration.replace({
+              widget: new TableGridWidget(
+                span.from,
+                range.from,
+                span.to,
+                parsed,
+                serializeTable(parsed),
+                tableCopy,
+              ),
+              block: true,
+            }),
+          );
+        }
+        continue;
+      }
       if (range.text.length > 0) {
         const openAt =
           isMathClass(range.className) || range.className.includes("cm-image")
@@ -1334,8 +2049,18 @@ function createPage(
   const spans = classifySpans(source, 0, source.length).spans;
   const math = emptyMathSnapshot(PAGE_TEXT.white, MATH_SIZE_PT);
   const images = new Map<string, ImageRecord>();
+  const tableCopy = currentTableCopy();
   const drawn = rendered
-    ? decorate(source, spans, [{ from: 0, to: 0 }], [], math, images, notePath)
+    ? decorate(
+        source,
+        spans,
+        [{ from: 0, to: 0 }],
+        [],
+        math,
+        images,
+        notePath,
+        tableCopy,
+      )
     : emptyDecorations;
   return {
     rendered,
@@ -1343,6 +2068,7 @@ function createPage(
     notePath,
     math,
     images,
+    tableCopy,
     spans,
     diagnostics: [],
     ...drawn,
@@ -1369,6 +2095,7 @@ function updatePage(value: PageState, tr: Transaction): PageState {
   let math = value.math;
   let images = value.images;
   let notePath = value.notePath;
+  let tableCopy = value.tableCopy;
   let modeChanged = false;
   let fontsChanged = false;
   let diagnosticsChanged = false;
@@ -1391,6 +2118,9 @@ function updatePage(value: PageState, tr: Transaction): PageState {
       paintChanged = true;
     } else if (effect.is(setNotePathEffect)) {
       notePath = effect.value;
+      paintChanged = true;
+    } else if (effect.is(refreshTableLocaleEffect)) {
+      tableCopy = effect.value;
       paintChanged = true;
     }
   }
@@ -1438,6 +2168,7 @@ function updatePage(value: PageState, tr: Transaction): PageState {
         notePath,
         math,
         images,
+        tableCopy,
         spans,
         diagnostics,
       };
@@ -1449,6 +2180,7 @@ function updatePage(value: PageState, tr: Transaction): PageState {
       notePath,
       math,
       images,
+      tableCopy,
       spans,
       diagnostics,
       ...emptyDecorations,
@@ -1492,6 +2224,7 @@ function updatePage(value: PageState, tr: Transaction): PageState {
     notePath,
     math,
     images,
+    tableCopy,
     spans,
     diagnostics,
     ...decorate(
@@ -1502,6 +2235,7 @@ function updatePage(value: PageState, tr: Transaction): PageState {
       math,
       images,
       notePath,
+      tableCopy,
     ),
   };
 }
@@ -2550,6 +3284,11 @@ export function createEditor(
 
   function onPointerDown(event: PointerEvent) {
     if (event.button !== 0) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest(".cm-tbl-wrap")) {
+      clearSelectionNotice();
+      return;
+    }
     pointerDragging = true;
     clearSelectionNotice();
     window.addEventListener("pointerup", onPointerUp);
@@ -2674,6 +3413,7 @@ export function createEditor(
               setMathEffect.of({ ...snap, paints: paintsFrom(snap) }),
               setImagesEffect.of(imageLoader.snapshot()),
               setNotePathEffect.of(live.notePath),
+              refreshTableLocaleEffect.of(currentTableCopy()),
             ],
           }).state
         : state;
@@ -2966,10 +3706,21 @@ export function createEditor(
         ),
       });
     },
+    flushActiveWidget: () => {
+      flushActiveTableWidgets(view);
+    },
+    refreshTableLocale: () => {
+      if (!view.state.field(pageField, false)) return;
+      view.dispatch({
+        effects: refreshTableLocaleEffect.of(currentTableCopy()),
+      });
+    },
     undo: () => {
+      flushActiveTableWidgets(view);
       undoCommand(view);
     },
     redo: () => {
+      flushActiveTableWidgets(view);
       redoCommand(view);
     },
     replaceRange: (from, to, insert, anchor, head) => {

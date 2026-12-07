@@ -809,6 +809,86 @@ describe("code, images, and links", () => {
       isFigure: false,
     });
   });
+
+  // covers: spec 0016 AC-13, AC-14, AC-16
+  it("recognizes flat #table(...) blocks, skips lists/headings inside them, widens dirtyWindow, reveals on caret/error, and leaves complex tables as source", () => {
+    const doc = [
+      "Wstęp.",
+      "",
+      "  #table(",
+      "    columns: 2,",
+      "    table.header([*A*], [*B*]),",
+      "    [- nie lista], [= nie nagłówek],",
+      "  )",
+      "",
+      "Koniec.",
+    ].join("\n");
+
+    const spans = classifySpans(doc, 0, doc.length).spans;
+    const tbl = spans.find((s) => s.kind === "table");
+    expect(tbl).toBeDefined();
+    expect(tbl!.block).toBe(true);
+    expect(doc.slice(tbl!.from, tbl!.to)).toMatch(/^#table\([\s\S]*\)$/);
+    // Lists and headings inside table cells must not become block spans.
+    expect(spans.some((s) => s.kind === "bullet")).toBe(false);
+    expect(spans.some((s) => s.kind === "heading")).toBe(false);
+
+    // Line-aligned replace covers leading indent through end of closing line.
+    const planOutside = planDecorations(doc, spans, [{ from: 0, to: 0 }], []);
+    const tblReplace = planOutside.replaces.find(
+      (r) => r.className === "cm-table",
+    );
+    expect(tblReplace).toBeDefined();
+    expect(tblReplace!.from).toBe(doc.indexOf("  #table("));
+    expect(tblReplace!.to).toBe(tbl!.to);
+
+    // Caret strictly inside table reveals raw source.
+    const planInside = planDecorations(
+      doc,
+      spans,
+      [{ from: tbl!.from + 1, to: tbl!.from + 1 }],
+      [],
+    );
+    expect(planInside.replaces.some((r) => r.className === "cm-table")).toBe(
+      false,
+    );
+
+    // Error diagnostic overlapping table reveals raw source automatically.
+    const planError = planDecorations(
+      doc,
+      spans,
+      [{ from: 0, to: 0 }],
+      [
+        {
+          from: tbl!.from + 10,
+          to: tbl!.from + 15,
+          severity: "error",
+          message: "bad cell",
+          hints: [],
+        },
+      ],
+    );
+    expect(planError.replaces.some((r) => r.className === "cm-table")).toBe(
+      false,
+    );
+
+    // Multi-line edit inside table widens dirtyWindow across the full #table.
+    const cellPos = doc.indexOf("nie lista");
+    const partial = classifySpans(doc, cellPos, cellPos);
+    expect(partial.windowFrom).toBeLessThanOrEqual(doc.indexOf("  #table("));
+    expect(partial.windowTo).toBeGreaterThanOrEqual(tbl!.to);
+    expect(partial.spans.some((s) => s.kind === "table")).toBe(true);
+
+    // Complex tables (colspan, hline, internal blank line, comment) stay plain source.
+    for (const complex of [
+      "#table(\n  columns: 2,\n  table.cell(colspan: 2)[wide],\n)\n",
+      "#table(\n  columns: 2,\n  [a], [b],\n  table.hline(),\n  [c], [d],\n)\n",
+      "#table(\n  columns: 2,\n\n  [a], [b],\n)\n",
+      "#table(\n  columns: 2, // comment\n  [a], [b],\n)\n",
+    ]) {
+      expect(kinds(complex), complex).not.toContain("table");
+    }
+  });
 });
 
 describe("diagnosticApplies (spec 0012 AC-23, AC-24, AC-25)", () => {

@@ -350,5 +350,23 @@ describe("editor contrast", () => {
     const figRule = /^\.cm-figure-frame \{([^}]*)\}/m.exec(editor)?.[1] ?? "";
     expect(figRule).toContain("transition: none");
     expect(figRule).toContain("animation: none");
+
+    const tblDlgRule = /^dialog\.dlg\.tbl \{([^}]*)\}/m.exec(shell)?.[1] ?? "";
+    expect(tblDlgRule).toContain(
+      "width: min(680px, calc((100vw - 32px) / var(--ui-zoom, 1)))",
+    );
+
+    const tblWrapRule = /^\.cm-tbl-wrap \{([^}]*)\}/m.exec(editor)?.[1] ?? "";
+    expect(tblWrapRule).toContain("background: var(--page-bg)");
+    expect(tblWrapRule).toContain("color: var(--page-text)");
+    expect(tblWrapRule).toContain("border: 1px solid var(--page-border)");
+    expect(tblWrapRule).toContain("transition: none");
+    expect(tblWrapRule).toContain("animation: none");
+
+    const tblCellRule =
+      /^input\.cm-tbl-cell \{([^}]*)\}/m.exec(editor)?.[1] ?? "";
+    expect(tblCellRule).toContain("transition: none");
+    expect(tblCellRule).toContain("animation: none");
+    expect(tblCellRule).toContain("var(--pz, 1)");
   });
 });

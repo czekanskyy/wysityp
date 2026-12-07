@@ -234,4 +234,94 @@ describe("shell copy", () => {
       "Remove “WYSITyp” from dictionary",
     );
   });
+
+  // covers: spec 0016 AC-20
+  it("defines every spec 0016 tables, links, and images copy key in Polish and English with matching placeholders", () => {
+    const spec0016Keys: Record<string, string[]> = {
+      link_title_insert: [],
+      link_title_edit: [],
+      link_sub: [],
+      link_url_label: [],
+      link_url_placeholder: [],
+      link_text_label: [],
+      link_text_placeholder: [],
+      link_code_label: [],
+      dlg_code_label: [],
+      link_hint: [],
+      link_insert: [],
+      link_save: [],
+      link_err_empty: [],
+      link_err_invalid: [],
+      img_title: [],
+      img_sub: [],
+      img_list_label: [],
+      img_loading: [],
+      img_empty: [],
+      img_pick_disk: [],
+      img_badge_assets: [],
+      img_width_label: [],
+      img_width_custom: [],
+      img_width_custom_label: [],
+      img_width_custom_placeholder: [],
+      img_caption_label: [],
+      img_caption_placeholder: [],
+      img_preview_label: [],
+      img_preview_empty: [],
+      img_err_width: [],
+      img_err_select: [],
+      img_hint: [],
+      img_insert: [],
+      tbl_title: [],
+      tbl_sub: [],
+      tbl_size_heading: [],
+      tbl_grid_label: [],
+      tbl_size_readout: ["cols", "rows"],
+      tbl_rows_label: [],
+      tbl_cols_label: [],
+      tbl_header_row: [],
+      tbl_header_col: [],
+      tbl_borders_heading: [],
+      tbl_border_grid: [],
+      tbl_border_horizontal: [],
+      tbl_border_none: [],
+      tbl_preview_heading: [],
+      tbl_preview_more: [],
+      tbl_col_label: ["n"],
+      tbl_row_label: ["n"],
+      tbl_hint: [],
+      tbl_insert: ["cols", "rows"],
+      tbl_bar_label: [],
+      tbl_add_row: [],
+      tbl_remove_row: [],
+      tbl_add_col: [],
+      tbl_remove_col: [],
+      tbl_toggle_header: [],
+      tbl_show_source: [],
+      tbl_cell_label: ["col", "row"],
+    };
+
+    for (const [name, expectedPlaceholders] of Object.entries(spec0016Keys)) {
+      expect(polish[name]?.trim(), `pl ${name}`).toBeTruthy();
+      expect(english[name]?.trim(), `en ${name}`).toBeTruthy();
+      expect(placeholders(polish[name]!), `pl placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+      expect(placeholders(english[name]!), `en placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+    }
+
+    expect(m.tbl_insert({ rows: 4, cols: 3 }, { locale: "pl" })).toBe(
+      "Wstaw tabelę 4 × 3",
+    );
+    expect(m.tbl_insert({ rows: 4, cols: 3 }, { locale: "en" })).toBe(
+      "Insert table 4 × 3",
+    );
+    expect(m.tbl_cell_label({ row: 2, col: 3 }, { locale: "pl" })).toBe(
+      "Wiersz 2, kolumna 3",
+    );
+    expect(m.tbl_cell_label({ row: 2, col: 3 }, { locale: "en" })).toBe(
+      "Row 2, column 3",
+    );
+  });
 });

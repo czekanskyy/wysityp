@@ -5348,3 +5348,79 @@ describe("table dialog in session (spec 0016 M3)", () => {
     }
   });
 });
+
+// covers: spec 0016 AC-16, AC-20
+describe("table widget flush and locale refresh in session (spec 0016 M4)", () => {
+  it("flushes active table widget edits before PDF export, view switch, and save, and refreshes table locale on changeLocale", async () => {
+    const initial = [
+      "Wstęp",
+      "#table(",
+      "  columns: 2,",
+      "  [a], [b],",
+      ")",
+    ].join("\n");
+    api.openNote.mockResolvedValue({
+      path: "tbl.typ",
+      text: initial,
+      fingerprint: { size: initial.length, modified: 1 },
+      draft: false,
+      template: false,
+    });
+    api.renderNote.mockResolvedValue({
+      revision: 1,
+      pages: [],
+      diagnostics: [],
+    });
+    api.setLocale.mockResolvedValue(settings({ locale: "en" }));
+    api.saveNote.mockResolvedValue({ size: 50, modified: 2 });
+    const exportPdf = vi.fn().mockResolvedValue("tbl.pdf");
+    (api as Record<string, unknown>).exportPdf = exportPdf;
+
+    const session = await start(settings({ view: "rendered" }));
+    await session.openNote("tbl.typ");
+    await settle();
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      session.setView("rendered");
+      await settle();
+      session.editor!.setSelection(0);
+
+      const cell = document.querySelector<HTMLInputElement>(
+        '.cm-tbl-wrap input.cm-tbl-cell[data-row="0"][data-col="0"]',
+      )!;
+      expect(cell).not.toBeNull();
+
+      // Unflushed dirty edit (< 250 ms) is flushed synchronously before PDF export.
+      cell.focus();
+      cell.value = "pdf-val";
+      cell.dispatchEvent(new Event("input", { bubbles: true }));
+      await session.exportPdf();
+      expect(exportPdf).toHaveBeenCalledWith(
+        "tbl.typ",
+        expect.stringContaining("[pdf-val], [b],"),
+      );
+
+      // Locale switch updates live TableGridWidget labels via refreshTableLocale.
+      await session.changeLocale("en");
+      await settle();
+      const addRowEn = document.querySelector<HTMLButtonElement>(
+        '.cm-tbl-bar button[aria-label="Add row"]',
+      );
+      expect(addRowEn).not.toBeNull();
+
+      // Unflushed dirty edit is flushed synchronously before switching to source view.
+      const cell2 = document.querySelector<HTMLInputElement>(
+        '.cm-tbl-wrap input.cm-tbl-cell[data-row="0"][data-col="1"]',
+      )!;
+      cell2.focus();
+      cell2.value = "view-val";
+      cell2.dispatchEvent(new Event("input", { bubbles: true }));
+      session.setView("source");
+      await settle();
+      expect(session.editor!.getText()).toContain("[pdf-val], [view-val],");
+    } finally {
+      stage.unmount();
+    }
+  });
+});

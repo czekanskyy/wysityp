@@ -8,7 +8,9 @@
 .cm-math-block,
 .cm-error-range,
 .cm-warning-range,
-.cm-error-note {
+.cm-error-note,
+.cm-tbl-wrap,
+.cm-tbl-cell {
   transition: none;
   animation: none;
 }
@@ -343,6 +345,132 @@
   display: block;
   max-width: 100%;
   height: auto;
+}
+
+/* Interactive on-page table grid editor (spec 0016, AC-14 to AC-16, AC-18). */
+.cm-tbl-wrap {
+  margin: calc(var(--space-3) * var(--pz, 1)) 0;
+  border: 1px solid var(--page-border);
+  border-radius: var(--radius-md);
+  background: var(--page-bg);
+  color: var(--page-text);
+  overflow: hidden;
+  transition: none;
+  animation: none;
+}
+
+.cm-tbl-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--page-border);
+  background: var(--page-code-bg);
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  font-size: calc(11.5px * var(--ui-zoom, 1));
+  line-height: 1.3;
+}
+
+.cm-tbl-borders {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+button.cm-tbl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(22px * var(--ui-zoom, 1));
+  padding: 0 7px;
+  border: 1px solid var(--page-border);
+  border-radius: var(--radius-sm);
+  background: var(--page-bg);
+  color: var(--page-text);
+  font: inherit;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+button.cm-tbl-btn:hover:not(:disabled) {
+  border-color: var(--color-accent);
+}
+
+button.cm-tbl-btn[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+  color: var(--color-accent-soft-text);
+}
+
+button.cm-tbl-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.cm-tbl-src {
+  margin-left: auto;
+}
+
+.cm-tbl-scroll {
+  overflow-x: auto;
+}
+
+.cm-tbl-grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-family: var(--editor-render-font, Inter, "Segoe UI", sans-serif);
+  font-size: calc(var(--editor-render-size, 17px) * 15 / 17 * var(--pz, 1));
+}
+
+.cm-tbl-grid th,
+.cm-tbl-grid td {
+  padding: 0;
+  vertical-align: middle;
+}
+
+.cm-tbl-grid thead th {
+  background: var(--page-code-bg);
+  font-weight: 700;
+}
+
+.cm-tbl-grid.cm-tbl-b-grid th,
+.cm-tbl-grid.cm-tbl-b-grid td {
+  border: 1px solid var(--page-border);
+}
+
+.cm-tbl-grid.cm-tbl-b-horizontal th,
+.cm-tbl-grid.cm-tbl-b-horizontal td {
+  border-top: 1px solid var(--page-border);
+  border-bottom: 1px solid var(--page-border);
+}
+
+.cm-tbl-grid.cm-tbl-b-none th,
+.cm-tbl-grid.cm-tbl-b-none td {
+  border: 0;
+}
+
+input.cm-tbl-cell {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  padding: calc(5px * var(--pz, 1)) calc(8px * var(--pz, 1));
+  transition: none;
+  animation: none;
+}
+
+input.cm-tbl-cell:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--color-focus-ring);
 }
 
 .cm-link {
