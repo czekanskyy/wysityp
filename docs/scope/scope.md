@@ -32,7 +32,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 13 | Smart suggestions for Typst and math | Release 2 | done |
 | 11 | Spell checking in Polish and English | Release 2 | done |
 | 8 | Tables, code, images and links | Release 2 | done |
-| 22 | Search screen | Release 3 | planned |
+| 22 | Search screen | Release 3 | in-progress |
 | 26 | Recent folders | Release 3 | planned |
 | 27 | Duplicate and Show in Explorer | Release 3 | planned |
 | 29 | Float style, pins and autohide | Release 4 | planned |
@@ -301,10 +301,17 @@ Grow the page beyond prose and math with tables you can edit on the page, code b
 
 Find and reach notes faster: a search screen, recent folders, and two more row actions in the sidebar.
 
-### 22. Search screen · needs a decision
+### 22. Search screen · in-progress
 Restyle search to match the export. Search still finds text inside notes, with the path, line, and snippet it already returns. Replace, and a separate search of folder names or file names, wait.
 **Done when:** a student can search note text and open a hit from a screen that matches the export, in both languages and both themes, and replace is not offered.
-- [ ] Design it (spec): `/architect search screen`
+**Spec:** [0017. Search screen](../specs/0017-search-screen/index.md)
+- [x] Design it (spec): `/architect search screen`
+- [ ] Build it: `/develop search screen`
+  - [ ] Pure search model: grouping, snippet highlighting, line-offset lookup, and summary plurals (AC-4, AC-6 to AC-9)
+  - [ ] Session state, line jump, `focusSearch` prefill, and PL/EN copy (AC-2, AC-4, AC-8 to AC-10, AC-12)
+  - [ ] Restyled sidebar search UI, collapsible note groups, keyboard stepping, and CSS (AC-1, AC-3, AC-5 to AC-7, AC-11)
+- [ ] Verify it: `/check verify search screen`
+- [ ] Test it: `/test search screen`
 
 ### 26. Recent folders · needs a decision
 Remember recently opened note folders in Rust settings and offer them on the welcome page and at the top of the sidebar folder menu, opening a chosen folder by index so the page never sends a root path.
