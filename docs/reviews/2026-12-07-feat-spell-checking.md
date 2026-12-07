@@ -1,9 +1,32 @@
 # Review, feat/spell-checking, 2026-12-07
 
 **Reviewed by**: Gemini 4 Hydrogen (independent review subagent)
-**Scope**: 55 files, `git diff feat/smart-suggestions..HEAD` (`d1275a2..62da665`), against spec 0015 (`AC-1` to `AC-16`, D1 to D10) and `AGENTS.md` invariants
-**Verdict**: Request changes
-**Severity counts**: 0 Blocker / 2 Major / 3 Minor / 1 Nit
+**Scope**: Initial review `feat/smart-suggestions..62da665` (55 files) + Stage G2 re-review of `7ae8606` (10 files), against spec 0015 (`AC-1` to `AC-16`, D1 to D10) and `AGENTS.md` invariants
+**Verdict**: Approve
+**Severity counts**: 0 Blocker / 0 Major / 0 Minor / 0 Nit (initial review at `62da665`: 0 Blocker / 2 Major / 3 Minor / 1 Nit; all 6 resolved in `7ae8606`)
+
+## Re-review (Stage G2, `7ae8606`)
+
+All 6 findings from the initial review are thoroughly fixed in `7ae8606`, with no new edge cases or regressions found:
+
+- **Concurrent dictionary serialization & atomic temp filenames** (`Major 1` resolved): [lib.rs:43-45](file:///C:/Users/Dominik/Dev/wysityp/src-tauri/src/lib.rs#L43-L45) adds `dictionary_io_lock: Arc<Mutex<()>>` alongside `user_dictionary: Arc<Mutex<dictionary::UserDictionary>>`. [commands.rs:96-127](file:///C:/Users/Dominik/Dev/wysityp/src-tauri/src/commands.rs#L96-L127) routes `list_dictionary`, `add_dictionary_word`, and `remove_dictionary_word` through `run_dictionary_op`, which acquires `dictionary_io_lock` inside `spawn_blocking` (never across `.await`), performs disk I/O, and updates `user_dictionary` under strict `dictionary_io_lock` -> `user_dictionary` lock ordering with explicit poison error handling; `check_spelling` and `suggest_spelling` read only `user_dictionary` snapshots without waiting on disk I/O. [files.rs:1042-1054](file:///C:/Users/Dominik/Dev/wysityp/src-tauri/src/files.rs#L1042-L1054) adds a process-wide `AtomicU64` sequence (`TEMP_SEQ`) to `write_atomically` temp filenames (`.wysityp-<pid>-<seq>.tmp`). Covered by `commands::tests::concurrent_dictionary_commands_preserve_exact_disk_and_state_parity` ([commands.rs:1969-2043](file:///C:/Users/Dominik/Dev/wysityp/src-tauri/src/commands.rs#L1969-L2043)) and `files::tests::concurrent_write_atomically_uses_unique_temp_files_without_collisions` ([files.rs:2265-2316](file:///C:/Users/Dominik/Dev/wysityp/src-tauri/src/files.rs#L2265-L2316)).
+- **Deferred off-screen `Alt+Enter` (`spell-fix`)** (`Major 2` resolved): [editor.ts:1518-1624](file:///C:/Users/Dominik/Dev/wysityp/src/lib/editor.ts#L1518-L1624) checks vertical visibility in `.pg-scroll` or `view.scrollDOM` (`isPosVerticallyVisible`), opens visible caret issues synchronously without dispatching `scrollIntoView`, and for off-screen words schedules `requestMeasure` -> `requestAnimationFrame` gated by a per-view `PendingSpellFix` token so programmatic `scrollIntoView` and its `scroll` event settle before reading fresh coordinates and opening the menu. Pending opens are cancelled across `blur`, `contextmenu`, document edits, selection changes, `clearSpellIssues`, `setState`, repeated `openSpellFixAtCaret`, and `destroy()`. Covered by two new tests in [editor.test.ts:2077-2263](file:///C:/Users/Dominik/Dev/wysityp/src/lib/editor.test.ts#L2077-L2263).
+- **`expectedWord` guard in `replaceSpellWord`** (`Minor 1` resolved): [editor.ts:2673-2681](file:///C:/Users/Dominik/Dev/wysityp/src/lib/editor.ts#L2673-L2681) verifies `view.state.sliceDoc(from, to) === expectedWord` when `expectedWord` is supplied, and [session.svelte.ts:1613](file:///C:/Users/Dominik/Dev/wysityp/src/lib/state/session.svelte.ts#L1613) passes `menu.word`. Covered in [editor.test.ts:2059-2075](file:///C:/Users/Dominik/Dev/wysityp/src/lib/editor.test.ts#L2059-L2075).
+- **Pre-check `activeSuppressPos` continuity** (`Minor 2` resolved): [editor.ts:1565-1575](file:///C:/Users/Dominik/Dev/wysityp/src/lib/editor.ts#L1565-L1575) and [editor.ts:1698-1715](file:///C:/Users/Dominik/Dev/wysityp/src/lib/editor.ts#L1698-L1715) preserve `activeSuppressPos` across single-line collapsed caret moves within contiguous word characters (`SPELL_SUPPRESS_WORD_RE`, capped at 128 code units) before `setSpellIssues` arrives, clearing immediately on whitespace, punctuation, line change, or non-collapsed selection. Covered in [editor.test.ts:2004-2057](file:///C:/Users/Dominik/Dev/wysityp/src/lib/editor.test.ts#L2004-L2057).
+- **`--ui-zoom` max-width scaling on `.menu.spell-menu`** (`Minor 3` resolved): [shell.css:1727-1731](file:///C:/Users/Dominik/Dev/wysityp/src/styles/shell.css#L1727-L1731) adds `max-width: calc((100vw - var(--space-4)) / var(--ui-zoom, 1));`, verified by [tokens.test.ts:314-322](file:///C:/Users/Dominik/Dev/wysityp/src/lib/ui/tokens.test.ts#L314-L322).
+- **Unconditional `.pg-scroll` `closeSpellMenu`** (`Nit 1` resolved): [NoteStage.svelte:291](file:///C:/Users/Dominik/Dev/wysityp/src/lib/shell/NoteStage.svelte#L291) calls `session.closeSpellMenu?.(false);` unconditionally on `.pg-scroll` scroll, verified in [NoteStage.test.ts:823-830](file:///C:/Users/Dominik/Dev/wysityp/src/lib/shell/NoteStage.test.ts#L823-L830).
+
+### Re-review check results (`7ae8606`)
+
+All 8 automated checks pass at `7ae8606`:
+- `bun run check` (`paraglide-js compile` + `svelte-check`: 0 errors, 0 warnings)
+- `bun run lint` (ESLint: 0 errors)
+- `bun run format:check` (Prettier: passed)
+- `bun run test` (Vitest: 56 files, 1159 tests passed)
+- `bun run build` (Vite production build succeeded: 816 modules transformed)
+- `bun run rust:fmt:check` (passed)
+- `bun run rust:clippy` (0 warnings)
+- `bun run rust:test` (319 Rust tests passed)
 
 ## Summary
 
@@ -11,7 +34,9 @@ Feature 11 adds offline Polish (`pl_PL`) and US English (`en_US`) Hunspell spell
 
 How this was checked: the branch diff (`feat/smart-suggestions..HEAD`) and surrounding file context were read across Rust, TypeScript, Svelte, CSS, licence notices, and message files, and the full check suite ran cleanly (`bun run check` with 0 errors and 0 warnings, `bun run lint`, `bun run format:check`, `bun run test` with 56 files / 1155 tests, `bun run build`, `bun run rust:fmt:check`, `bun run rust:clippy` with 0 warnings, and `bun run rust:test` with 317 passed).
 
-## Major
+## Initial review findings (`62da665`, resolved in `7ae8606`)
+
+### Major
 
 ### 🟠 Unsynchronized concurrent dictionary commands race on disk and `AppState.user_dictionary`, [commands.rs:1232-1272](file:///C:/Users/Dominik/Dev/wysityp/src-tauri/src/commands.rs#L1232-L1272)
 
