@@ -196,7 +196,11 @@ fn folder_display_name(path: &Path) -> String {
 fn activate_workspace(state: &AppState, path: &Path) -> Result<WorkspaceInfo, String> {
     let root = files::canonical_root(path).map_err(String::from)?;
     if !root.is_dir() {
-        return Err("recent-folder-missing".to_string());
+        return Err(AppError::io(
+            path,
+            std::io::Error::new(std::io::ErrorKind::NotFound, "folder not found"),
+        )
+        .to_string());
     }
     let notes = files::list_notes(&root).map_err(String::from)?;
     let root_name = folder_display_name(&root);
@@ -277,9 +281,13 @@ fn open_recent_folder_in(state: &AppState, index: u32) -> Result<WorkspaceInfo, 
     }
     match activate_workspace(state, candidate) {
         Ok(info) => Ok(info),
-        Err(_) => {
-            let _ = settings::remove_recent_folder(&settings_path, raw);
-            Err("recent-folder-missing".to_string())
+        Err(err) => {
+            if !candidate.is_dir() {
+                let _ = settings::remove_recent_folder(&settings_path, raw);
+                Err("recent-folder-missing".to_string())
+            } else {
+                Err(err)
+            }
         }
     }
 }
@@ -443,15 +451,23 @@ fn resolve_reveal_target(state: &AppState, path: &str) -> Result<PathBuf, String
 
 #[tauri::command]
 #[specta::specta]
-pub fn reveal_in_explorer(
+pub async fn reveal_in_explorer(
     app: AppHandle,
     state: State<'_, AppState>,
     path: String,
 ) -> Result<(), String> {
     let target = resolve_reveal_target(&state, &path)?;
-    app.opener()
-        .reveal_item_in_dir(&target)
-        .map_err(|err| AppError::Message(err.to_string()).to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = if target.parent().is_some() {
+            app.opener().reveal_item_in_dir(&target)
+        } else {
+            app.opener()
+                .open_path(target.to_string_lossy().to_string(), None::<&str>)
+        };
+        result.map_err(|err| AppError::Message(err.to_string()).to_string())
+    })
+    .await
+    .map_err(|err| AppError::Message(err.to_string()).to_string())?
 }
 
 #[tauri::command]
@@ -2238,7 +2254,15 @@ mod tests {
         assert_eq!(dup.path, "Fizyka/lab1-kopia.typ");
         assert!(sub.join("lab1-kopia.typ").is_file());
 
-        // Refuses duplicating unallowed outside path or traversal.
+        // Baseline is registered: saving the duplicated note immediately succeeds without force.
+        let saved =
+            super::save_note_in(&state, "Fizyka/lab1-kopia.typ", "= Lab 1 edited\r\n", false)
+                .unwrap();
+        assert_eq!(saved.byte_len, "= Lab 1 edited\r\n".len() as u32);
+
+        // Refuses duplicating non-.typ files, unallowed outside paths, or traversal.
+        std::fs::write(sub.join("notes.md"), "# md").unwrap();
+        assert!(super::duplicate_note_in(&state, "Fizyka/notes.md").is_err());
         assert!(super::duplicate_note_in(&state, &outside.to_string_lossy()).is_err());
         assert!(super::duplicate_note_in(&state, "../outside.typ").is_err());
 

@@ -124,8 +124,10 @@
     });
   });
 
+  const activeSearchIndex = $derived(search?.activeIndex ?? -1);
+
   $effect(() => {
-    const activeIndex = search?.activeIndex ?? -1;
+    const activeIndex = activeSearchIndex;
     if (activeIndex < 0 || !navEl) return;
     void tick().then(() => {
       const el = navEl?.querySelector<HTMLElement>(
@@ -149,7 +151,12 @@
       }
       return;
     }
-    if (event.key === "Enter" && search && search.total > 0) {
+    if (
+      event.key === "Enter" &&
+      search &&
+      !search.pending &&
+      search.total > 0
+    ) {
       event.preventDefault();
       onSearchStep?.(event.shiftKey ? -1 : 1, true);
     }
@@ -559,7 +566,10 @@
               title={search.toggleAllLabel}
               onclick={() => search.onToggleAll()}
             >
-              <Icon id="bulletList" size="sm" />
+              <Icon
+                id={search.allCollapsed ? "chevronDown" : "chevronUp"}
+                size="sm"
+              />
             </button>
           {/if}
         </div>

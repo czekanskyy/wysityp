@@ -309,6 +309,7 @@ export class Session {
   toasts = $state.raw<Toast[]>([]);
   searchQuery = $state("");
   searchHits = $state<SearchHit[]>([]);
+  searchHitsQuery = $state("");
   searchTouched = $state(false);
   searchPending = $state(false);
   searchActiveIndex = $state(-1);
@@ -1347,9 +1348,11 @@ export class Session {
     ];
   }
 
-  private get searchGroups(): SearchFileGroup[] {
-    return groupSearchHits(this.searchHits, this.searchQuery);
-  }
+  private readonly searchGroups = $derived<SearchFileGroup[]>(
+    this.searchHitsQuery === this.searchQuery
+      ? groupSearchHits(this.searchHits, this.searchHitsQuery)
+      : [],
+  );
 
   private formatSearchSummary(total: number, files: number): string {
     const params = { count: total, files };
@@ -1374,20 +1377,22 @@ export class Session {
   /** Note text hits grouped by file in place of the tree while the box holds text (spec 0017). */
   get sidebarSearch(): SidebarSearch | null {
     if (!this.rootName || this.searchQuery.trim() === "") return null;
-    if (!this.searchPending && !this.searchTouched) return null;
+    const stale = this.searchHitsQuery !== this.searchQuery;
+    const pending = this.searchPending || stale;
+    if (!pending && !this.searchTouched) return null;
     void this.locale;
-    const groups = this.searchGroups;
-    const total = this.searchHits.length;
+    const groups = pending ? [] : this.searchGroups;
+    const total = pending ? 0 : this.searchHits.length;
     const allCollapsed =
       groups.length > 0 &&
       groups.every((group) => this.searchCollapsed.includes(group.path));
-    const status = this.searchPending
+    const status = pending
       ? this.labels.searchSearching
       : total === 0
         ? this.labels.searchEmpty
         : this.formatSearchSummary(total, groups.length);
     return {
-      pending: this.searchPending,
+      pending,
       groups,
       total,
       activeIndex: this.searchActiveIndex,
@@ -2146,9 +2151,24 @@ export class Session {
   }
 
   openRecentFolder(index: number, name: string): Promise<void> {
-    const existing = this.recentFolders.find((item) => item.index === index);
-    if (existing?.active) return Promise.resolve();
-    return this.run(() => this.openRecentFolderNow(index, name));
+    const clicked = this.recentFolders.find((item) => item.index === index);
+    if (clicked?.active) return Promise.resolve();
+    const targetPath = clicked?.path;
+    return this.run(async () => {
+      if (targetPath !== undefined) {
+        const fresh = this.recentFolders.find(
+          (item) => item.path === targetPath,
+        );
+        if (!fresh || fresh.active) return;
+        await this.openRecentFolderNow(fresh.index, fresh.name);
+        return;
+      }
+      const freshByIndex = this.recentFolders.find(
+        (item) => item.index === index,
+      );
+      if (freshByIndex?.active) return;
+      await this.openRecentFolderNow(index, freshByIndex?.name ?? name);
+    });
   }
 
   openNote(path: string): Promise<void> {
@@ -3258,6 +3278,7 @@ export class Session {
 
   private clearSearchResults(): void {
     this.searchHits = [];
+    this.searchHitsQuery = "";
     this.searchTouched = false;
     this.searchPending = false;
     this.searchActiveIndex = -1;
@@ -3309,6 +3330,7 @@ export class Session {
     hit: SearchHitItem,
     options?: { pin?: boolean; keepSearchFocus?: boolean },
   ): Promise<void> {
+    const matchQuery = this.searchHitsQuery;
     return this.run(async () => {
       this.searchActiveIndex = hit.index;
       if (this.searchCollapsed.includes(hit.path)) {
@@ -3326,7 +3348,7 @@ export class Session {
         const { anchor, head } = findLineMatchOffset(
           tab.text,
           hit.line,
-          this.searchQuery,
+          matchQuery,
         );
         await this.jumpToTabOffset(tab.id, anchor, head, !keepSearchFocus);
       }
@@ -3341,12 +3363,21 @@ export class Session {
   }
 
   stepSearchHit(delta: 1 | -1, keepSearchFocus = false): Promise<void> {
+    if (this.searchPending || this.searchHitsQuery !== this.searchQuery) {
+      return Promise.resolve();
+    }
     const groups = this.searchGroups;
     const flat = groups.flatMap((group) => group.hits);
     const next = nextHitIndex(this.searchActiveIndex, flat.length, delta);
     if (next < 0) return Promise.resolve();
     const target = flat[next];
     if (!target) return Promise.resolve();
+    this.searchActiveIndex = target.index;
+    if (this.searchCollapsed.includes(target.path)) {
+      this.searchCollapsed = this.searchCollapsed.filter(
+        (item) => item !== target.path,
+      );
+    }
     return this.openSearchHit(target, { keepSearchFocus });
   }
 
@@ -5227,10 +5258,14 @@ export class Session {
         const hits = await api.searchNotes(query);
         if (this.searchQuery !== query) return;
         this.searchHits = hits;
+        this.searchHitsQuery = query;
+        this.searchActiveIndex = -1;
+        this.searchCollapsed = [];
         this.searchTouched = true;
       } catch (error) {
         if (this.searchQuery !== query) return;
         this.searchHits = [];
+        this.searchHitsQuery = query;
         this.notify("err", `${this.labels.searchFailed}: ${messageOf(error)}`);
       } finally {
         if (this.searchQuery === query) this.searchPending = false;

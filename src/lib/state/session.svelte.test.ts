@@ -5733,6 +5733,53 @@ describe("sidebar search screen (spec 0017)", () => {
       stage.unmount();
     }
   });
+
+  // covers: spec 0017 B1 stale-results guard and rapid stepping without awaiting
+  it("refuses stepping during pending debounce and advances across rapid unawaited steps", async () => {
+    api.openWorkspace.mockResolvedValueOnce({
+      root_name: "Semestr 3",
+      notes: ["a.typ", "b.typ"],
+    });
+    api.openNote.mockImplementation(async (path: string) => ({
+      path,
+      text: path === "a.typ" ? "alpha one\n" : "alpha two\n",
+      fingerprint: { size: 10, modified: 1 },
+    }));
+    api.searchNotes.mockResolvedValue([
+      { path: "a.typ", line: 1, snippet: "alpha one" },
+      { path: "b.typ", line: 1, snippet: "alpha two" },
+    ]);
+
+    const session = await start(settings());
+    await session.openFolder();
+
+    session.onSearchInput("alpha");
+    // Before debounce resolves, sidebarSearch is pending and stepping is ignored.
+    expect(session.sidebarSearch?.pending).toBe(true);
+    expect(session.sidebarSearch?.total).toBe(0);
+    await session.stepSearchHit(1, false);
+    expect(session.searchActiveIndex).toBe(-1);
+    expect(session.active).toBeUndefined();
+
+    await vi.waitFor(() => {
+      expect(session.sidebarSearch?.pending).toBe(false);
+      expect(session.sidebarSearch?.total).toBe(2);
+    });
+
+    // Two rapid unawaited steps advance 0 -> 1 rather than opening hit 0 twice.
+    const s1 = session.stepSearchHit(1, true);
+    const s2 = session.stepSearchHit(1, true);
+    await Promise.all([s1, s2]);
+    expect(session.searchActiveIndex).toBe(1);
+    expect(session.active?.key).toBe("b.typ");
+
+    // Changing the query marks previous results stale immediately so Enter cannot step into them.
+    session.onSearchInput("beta");
+    expect(session.sidebarSearch?.pending).toBe(true);
+    expect(session.sidebarSearch?.total).toBe(0);
+    await session.stepSearchHit(1, true);
+    expect(session.searchActiveIndex).toBe(-1);
+  });
 });
 
 describe("recent folders (spec 0018)", () => {
@@ -5821,6 +5868,34 @@ describe("recent folders (spec 0018)", () => {
     expect(session.toasts.at(-1)?.type).toBe("warn");
     expect(session.toasts.at(-1)?.text).toContain("Semestr 3");
   });
+
+  // covers: spec 0018 B2 stale index protection on rapid double-click
+  it("ignores a queued duplicate click after the folder list reorders", async () => {
+    api.listRecentFolders
+      .mockResolvedValueOnce([
+        { index: 0, name: "A", path: "C:/A", active: false },
+        { index: 1, name: "B", path: "C:/B", active: false },
+        { index: 2, name: "C", path: "C:/C", active: false },
+      ])
+      .mockResolvedValue([
+        { index: 0, name: "C", path: "C:/C", active: true },
+        { index: 1, name: "A", path: "C:/A", active: false },
+        { index: 2, name: "B", path: "C:/B", active: false },
+      ]);
+    api.openRecentFolder.mockResolvedValueOnce({
+      root_name: "C",
+      notes: [],
+    });
+
+    const session = await start(settings());
+    const p1 = session.openRecentFolder(2, "C");
+    const p2 = session.openRecentFolder(2, "C");
+    await Promise.all([p1, p2]);
+
+    expect(api.openRecentFolder).toHaveBeenCalledTimes(1);
+    expect(api.openRecentFolder).toHaveBeenCalledWith(2);
+    expect(session.rootName).toBe("C");
+  });
 });
 
 describe("duplicate and show in explorer (spec 0019)", () => {
@@ -5874,22 +5949,45 @@ describe("duplicate and show in explorer (spec 0019)", () => {
       "Usuń",
     ]);
 
-    // Root folderMenu includes Show in Explorer above Close folder.
+    // Root folderMenu includes Show in Explorer directly above Close folder.
     const rootLabels = session.folderMenu.map((e) =>
       "label" in e ? e.label : "header" in e ? e.header : "sep",
     );
-    expect(rootLabels).toContain("Pokaż w Eksploratorze");
+    const revealIdx = rootLabels.indexOf("Pokaż w Eksploratorze");
+    const closeIdx = rootLabels.indexOf("Zamknij folder");
+    expect(revealIdx).toBeGreaterThan(-1);
+    expect(closeIdx).toBe(revealIdx + 1);
 
-    // Duplicate creates copy, refreshes tree, shows ok toast.
-    api.duplicateNote.mockResolvedValueOnce({
-      path: "Analiza/wyklad-kopia.typ",
-      text: "= Wykład\n",
-      fingerprint: { size: 10, modified: 1 },
+    // Duplicate flushes a dirty active open tab before calling Rust duplicateNote.
+    api.openNote.mockResolvedValueOnce({
+      path: "Analiza/wyklad.typ",
+      text: "= Stary\n",
+      fingerprint: { size: 8, modified: 1 },
     });
-    await session.duplicateNote("Analiza/wyklad.typ");
-    expect(api.duplicateNote).toHaveBeenCalledWith("Analiza/wyklad.typ");
-    expect(session.toasts.at(-1)?.type).toBe("ok");
-    expect(session.toasts.at(-1)?.text).toBe("Utworzono wyklad-kopia.typ");
+    api.saveNote.mockResolvedValueOnce({ size: 14, modified: 2 });
+    await session.openNote("Analiza/wyklad.typ");
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      session.editor?.insertText("Nowy ");
+      const editedText = session.editor?.getText() ?? "";
+      api.duplicateNote.mockResolvedValueOnce({
+        path: "Analiza/wyklad-kopia.typ",
+        text: editedText,
+        fingerprint: { size: editedText.length, modified: 2 },
+      });
+      await session.duplicateNote("Analiza/wyklad.typ");
+      expect(api.saveNote).toHaveBeenCalledWith(
+        "Analiza/wyklad.typ",
+        editedText,
+        false,
+      );
+      expect(api.duplicateNote).toHaveBeenCalledWith("Analiza/wyklad.typ");
+      expect(session.toasts.at(-1)?.type).toBe("ok");
+      expect(session.toasts.at(-1)?.text).toBe("Utworzono wyklad-kopia.typ");
+    } finally {
+      stage.unmount();
+    }
 
     // Show in Explorer calls revealInExplorer with relative path or "" for root.
     api.revealInExplorer.mockResolvedValue(undefined);

@@ -272,6 +272,14 @@ pub fn note_from_placed(placed: &PlacedNote) -> Note {
 /// `{stem}-copy.typ` / `{stem}-copy-2.typ` for English), keeping exact UTF-8
 /// bytes and line endings intact (spec 0019, AC-1 to AC-3).
 pub fn duplicate_note_file(resolved: &ResolvedNote, locale: &str) -> AppResult<(PathBuf, Note)> {
+    let is_typ = resolved
+        .file
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("typ"));
+    if !is_typ {
+        return Err(AppError::NotAllowed(resolved.key.clone()));
+    }
     let meta = std::fs::symlink_metadata(&resolved.file)
         .map_err(|err| AppError::io(&resolved.file, err))?;
     if meta.file_type().is_symlink() || !meta.is_file() {
@@ -292,17 +300,11 @@ pub fn duplicate_note_file(resolved: &ResolvedNote, locale: &str) -> AppResult<(
     } else {
         "kopia"
     };
-    let siblings = files::entry_names(parent)?;
-    let new_name =
-        next_duplicate_name(&siblings, stem, suffix).ok_or(AppError::NoteNamesExhausted)?;
-    let dest = parent.join(&new_name);
-    if dest.exists() {
-        return Err(AppError::AlreadyExists(new_name));
-    }
     let bytes = std::fs::read(&resolved.file).map_err(|err| AppError::io(&resolved.file, err))?;
     let text = String::from_utf8(bytes.clone())
         .map_err(|_| AppError::Message(format!("file is not UTF-8: {}", resolved.key)))?;
-    files::write_atomically(&dest, &bytes)?;
+    let siblings = files::entry_names(parent)?;
+    let dest = create_unique_duplicate(parent, &siblings, stem, suffix, &bytes)?;
     let canon = canonical_file(&dest)?;
     let new_key = if resolved.in_workspace {
         canon
@@ -323,18 +325,42 @@ pub fn duplicate_note_file(resolved: &ResolvedNote, locale: &str) -> AppResult<(
     ))
 }
 
-fn next_duplicate_name(siblings: &[String], stem: &str, suffix: &str) -> Option<String> {
+fn create_unique_duplicate(
+    parent: &Path,
+    siblings: &[String],
+    stem: &str,
+    suffix: &str,
+    bytes: &[u8],
+) -> AppResult<PathBuf> {
+    use std::io::Write;
+
     for index in 0..100 {
         let name = if index == 0 {
             format!("{stem}-{suffix}.typ")
         } else {
             format!("{stem}-{suffix}-{}.typ", index + 1)
         };
-        if !files::is_reserved_device_name(&name) && !files::name_is_taken(siblings, &name, false) {
-            return Some(name);
+        if files::is_reserved_device_name(&name) || files::name_is_taken(siblings, &name, true) {
+            continue;
+        }
+        let dest = parent.join(&name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&dest)
+        {
+            Ok(mut file) => {
+                if let Err(err) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+                    let _ = std::fs::remove_file(&dest);
+                    return Err(AppError::io(&dest, err));
+                }
+                return Ok(dest);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(AppError::io(&dest, err)),
         }
     }
-    None
+    Err(AppError::NoteNamesExhausted)
 }
 
 /// Create `untitled.typ`, then `untitled-2.typ`, through `untitled-100.typ`.
@@ -860,6 +886,20 @@ mod tests {
             std::fs::read(&original).unwrap(),
             b"= Wyk\xc5\x82ad 1\r\nTre\xc5\x9b\xc4\x87\r\n"
         );
+
+        // Skips case-insensitive clash and leftover .assets folder.
+        write_typ(&sub, "WYKLAD-KOPIA-3.typ", "= Existing\n");
+        std::fs::create_dir_all(sub.join("wyklad-kopia-4.assets")).unwrap();
+        let (_, copy5) = duplicate_note_file(&resolved, "pl").unwrap();
+        assert_eq!(copy5.path, "Analiza/wyklad-kopia-5.typ");
+
+        // Refuses non-.typ files inside the workspace (spec 0019 AC-1).
+        write_typ(&sub, "readme.txt", "plain text");
+        let resolved_txt = gate.resolve("Analiza/readme.txt").unwrap();
+        assert!(matches!(
+            duplicate_note_file(&resolved_txt, "pl"),
+            Err(AppError::NotAllowed(_))
+        ));
     }
 
     // covers: spec 0019 AC-4, resolve_entry validates workspace root, subfolders, notes, drafts, and rejects traversal/outside
