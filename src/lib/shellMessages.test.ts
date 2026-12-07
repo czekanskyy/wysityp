@@ -191,4 +191,47 @@ describe("shell copy", () => {
       "LaTeX alias: \\alpha",
     );
   });
+
+  // covers: spec 0015 AC-16
+  it("defines every spec 0015 spell checking copy key in Polish and English with matching placeholders", () => {
+    const spec0015Keys: Record<string, string[]> = {
+      spell_fix: [],
+      spell_menu_label: [],
+      spell_loading: [],
+      spell_no_suggestions: [],
+      spell_add_dict: [],
+      spell_ignore_session: [],
+      spell_add_failed: [],
+      settings_spellcheck: [],
+      settings_spellcheck_hint: [],
+      settings_dict_heading: [],
+      settings_dict_hint: [],
+      settings_dict_placeholder: [],
+      settings_dict_add: [],
+      settings_dict_empty: [],
+      settings_dict_list: [],
+      settings_dict_remove: ["word"],
+      settings_dict_bad_word: [],
+      settings_dict_load_failed: [],
+      settings_dict_save_failed: [],
+    };
+
+    for (const [name, expectedPlaceholders] of Object.entries(spec0015Keys)) {
+      expect(polish[name]?.trim(), `pl ${name}`).toBeTruthy();
+      expect(english[name]?.trim(), `en ${name}`).toBeTruthy();
+      expect(placeholders(polish[name]!), `pl placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+      expect(placeholders(english[name]!), `en placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+    }
+
+    expect(m.settings_dict_remove({ word: "WYSITyp" }, { locale: "pl" })).toBe(
+      "Usuń „WYSITyp” ze słownika",
+    );
+    expect(m.settings_dict_remove({ word: "WYSITyp" }, { locale: "en" })).toBe(
+      "Remove “WYSITyp” from dictionary",
+    );
+  });
 });

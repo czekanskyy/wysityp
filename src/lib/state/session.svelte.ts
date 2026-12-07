@@ -1636,6 +1636,26 @@ export class Session {
     }
   }
 
+  /** Saved words in the personal dictionary (`dictionary.txt`), sorted by Rust. */
+  listDictionary(): Promise<string[]> {
+    return api.listDictionary();
+  }
+
+  /** Add a word to the personal dictionary from Settings and recheck live notes. */
+  async addDictionaryWord(word: string): Promise<string[]> {
+    const words = await api.addDictionaryWord(word);
+    this.editor?.removeSpellWord(word);
+    void this.runSpellcheck();
+    return words;
+  }
+
+  /** Remove a word from the personal dictionary from Settings and recheck live notes. */
+  async removeDictionaryWord(word: string): Promise<string[]> {
+    const words = await api.removeDictionaryWord(word);
+    void this.runSpellcheck();
+    return words;
+  }
+
   tabLabel(tab: TabModel): string {
     return tabTitle(tab.kind, tab.key, this.labels.untitled);
   }

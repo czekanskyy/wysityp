@@ -36,6 +36,7 @@
   import type { IconId } from "./icons";
   import SegmentedControl from "./SegmentedControl.svelte";
   import SettingsAbout from "./SettingsAbout.svelte";
+  import SettingsDictionary from "./SettingsDictionary.svelte";
   import SettingsFiles from "./SettingsFiles.svelte";
   import SettingsPreview from "./SettingsPreview.svelte";
   import SettingsPackages from "./SettingsPackages.svelte";
@@ -93,6 +94,9 @@
     onRecording,
     onListPackages,
     onClearPackages,
+    onListDictionary,
+    onAddDictionaryWord,
+    onRemoveDictionaryWord,
     onChangeDraftsDir,
     onReadSettingsFile,
     shortcutKeys,
@@ -124,6 +128,9 @@
     onRecording: (on: boolean) => void;
     onListPackages: () => Promise<PackageInfo[]>;
     onClearPackages: () => Promise<number>;
+    onListDictionary: () => Promise<string[]>;
+    onAddDictionaryWord: (word: string) => Promise<string[]>;
+    onRemoveDictionaryWord: (word: string) => Promise<string[]>;
     onChangeDraftsDir: () => Promise<number | null>;
     onReadSettingsFile: () => Promise<SettingsFileText>;
     shortcutKeys: readonly string[];
@@ -851,6 +858,13 @@
             </div>
           </div>
         </section>
+        <SettingsDictionary
+          {copy}
+          active={open}
+          list={onListDictionary}
+          add={onAddDictionaryWord}
+          remove={onRemoveDictionaryWord}
+        />
         <section class="st-sec" aria-labelledby="st-saving">
           <h3 id="st-saving">{copy.savingHeading}</h3>
           <div class="cd">

@@ -4559,4 +4559,71 @@ describe("spell corrections menu, Alt+Enter, ignore, and add to dictionary (spec
       stage.unmount();
     }
   });
+
+  // covers: spec 0015 AC-13
+  it("lists, adds, and removes personal dictionary words from Settings and rechecks active editor live", async () => {
+    const encoder = new TextEncoder();
+    const note = "Słowo wysityp\n";
+    const start_byte = encoder.encode("Słowo ").length;
+    const issue = {
+      start_byte,
+      end_byte: start_byte + encoder.encode("wysityp").length,
+      word: "wysityp",
+    };
+
+    const dict = new Set<string>();
+    api.restoreSession.mockResolvedValue({
+      files: [
+        {
+          path: "C:\\Data\\drafts\\d.typ",
+          text: note,
+          fingerprint: { size: note.length, modified: 1 },
+          draft: true,
+          template: false,
+        },
+      ],
+      active: "C:\\Data\\drafts\\d.typ",
+    });
+    api.renderNote.mockResolvedValue({
+      pages: [],
+      diagnostics: [],
+      revision: 1,
+    });
+    api.checkSpelling.mockImplementation(async () =>
+      dict.has("wysityp") ? [] : [issue],
+    );
+    api.listDictionary.mockImplementation(async () => [...dict]);
+    api.addDictionaryWord.mockImplementation(async (word: string) => {
+      dict.add(word.toLowerCase());
+      return [...dict];
+    });
+    api.removeDictionaryWord.mockImplementation(async (word: string) => {
+      dict.delete(word.toLowerCase());
+      return [...dict];
+    });
+
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+
+    const session = await start(settings({ autosave: false }));
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+      expect(await session.listDictionary()).toEqual([]);
+
+      // Adding from Settings clears underline immediately and rechecks.
+      expect(await session.addDictionaryWord("wysityp")).toEqual(["wysityp"]);
+      await settle();
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(0);
+
+      // Removing from Settings triggers live recheck so underline returns right away.
+      expect(await session.removeDictionaryWord("wysityp")).toEqual([]);
+      await settle();
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+    } finally {
+      stage.unmount();
+    }
+  });
 });

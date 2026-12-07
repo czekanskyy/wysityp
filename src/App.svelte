@@ -288,6 +288,9 @@
     onRecording={(on) => (session.recordingKeys = on)}
     onListPackages={() => session.listPackages()}
     onClearPackages={() => session.clearPackages()}
+    onListDictionary={() => session.listDictionary()}
+    onAddDictionaryWord={(word) => session.addDictionaryWord(word)}
+    onRemoveDictionaryWord={(word) => session.removeDictionaryWord(word)}
     onChangeDraftsDir={() => session.changeDraftsDir()}
     onReadSettingsFile={() => session.readSettingsFile()}
     shortcutKeys={session.shortcutFor("show-shortcuts")}

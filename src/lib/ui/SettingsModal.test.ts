@@ -99,6 +99,9 @@ function makeProps(over: Partial<Props> = {}): Props {
     onRecording: vi.fn(),
     onListPackages: vi.fn(async () => []),
     onClearPackages: vi.fn(async () => 0),
+    onListDictionary: vi.fn(async () => []),
+    onAddDictionaryWord: vi.fn(async (word: string) => [word]),
+    onRemoveDictionaryWord: vi.fn(async () => []),
     onChangeDraftsDir: vi.fn(async () => null),
     onReadSettingsFile: vi.fn(async () => ({
       path: "C:\\Config\\settings.json",
@@ -1545,6 +1548,40 @@ describe("a refused write", () => {
     props.view.prefs = { ...props.view.prefs, spellcheck: false };
     await settle();
     expect(sw.getAttribute("aria-checked")).toBe("false");
+  });
+
+  // covers: spec 0015 AC-13
+  it("mounts Personal dictionary under Edytor źródła and wires list, add, and remove callbacks", async () => {
+    const onListDictionary = vi.fn(async () => ["WYSITyp"]);
+    const onAddDictionaryWord = vi.fn(async (word: string) => [
+      "WYSITyp",
+      word,
+    ]);
+    const onRemoveDictionaryWord = vi.fn(async () => ["Typst"]);
+    await openModal({
+      onListDictionary,
+      onAddDictionaryWord,
+      onRemoveDictionaryWord,
+    });
+    await goTo("Edytor źródła");
+    await settle();
+
+    expect(onListDictionary).toHaveBeenCalled();
+    expect(document.querySelector(".st-main [role='alert']")).toBeNull();
+    expect(document.querySelector(".st-dict-word")?.textContent?.trim()).toBe(
+      "WYSITyp",
+    );
+
+    const input = byName<HTMLInputElement>("input", copy.dictPlaceholder);
+    input.value = "Typst";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    byName("button", copy.dictAdd).click();
+    await settle();
+    expect(onAddDictionaryWord).toHaveBeenCalledWith("Typst");
+
+    byName("button", copy.dictRemove("WYSITyp")).click();
+    await settle();
+    expect(onRemoveDictionaryWord).toHaveBeenCalledWith("WYSITyp");
   });
 });
 

@@ -270,13 +270,13 @@ As a student types, offer Typst functions, math symbols, ready made pieces of co
 Check spelling as students type, in Polish and in English, underline mistakes on the rendered page, offer corrections, respect math and Typst commands, and let students teach the checker words from their own subjects.
 **Done when:** a Polish paragraph and an English paragraph in one note are each checked in their own language, symbols and commands are never flagged, and a word a student adds stays accepted across notes.
 **Spec:** [0015. Spell checking in Polish and English](../specs/0015-spell-checking/index.md)
-**Code:** `src-tauri/dictionaries/`, `src-tauri/src/dictionary.rs`, `src-tauri/src/spellcheck.rs`, `src-tauri/src/error.rs`, `src-tauri/src/settings.rs`, `src-tauri/src/settings/keys.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`, `src/lib/api.ts`, `src/lib/spell.ts`, `src/lib/shortcuts.ts`, `src/lib/actions.ts`, `src/lib/actionLabels.ts`, `src/lib/editorPrefs.ts`, `src/lib/editor.ts`, `src/lib/state/session.svelte.ts`, `src/lib/ui/Menu.svelte`, `src/lib/shell/NoteStage.svelte`, `src/lib/ui/SettingsModal.svelte`, `src/lib/settingsLabels.ts`, `src/styles/tokens.css`, `src/styles/base.css`, `src/styles/editor.css`, `src/styles/shell.css`, `messages/pl.json`, `messages/en.json`, `THIRD-PARTY-NOTICES.md`
+**Code:** `src-tauri/dictionaries/`, `src-tauri/src/dictionary.rs`, `src-tauri/src/spellcheck.rs`, `src-tauri/src/error.rs`, `src-tauri/src/settings.rs`, `src-tauri/src/settings/keys.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`, `src/App.svelte`, `src/lib/api.ts`, `src/lib/spell.ts`, `src/lib/shortcuts.ts`, `src/lib/actions.ts`, `src/lib/actionLabels.ts`, `src/lib/editorPrefs.ts`, `src/lib/editor.ts`, `src/lib/state/session.svelte.ts`, `src/lib/ui/Menu.svelte`, `src/lib/shell/NoteStage.svelte`, `src/lib/ui/SettingsDictionary.svelte`, `src/lib/ui/SettingsModal.svelte`, `src/lib/settingsLabels.ts`, `src/styles/tokens.css`, `src/styles/base.css`, `src/styles/editor.css`, `src/styles/shell.css`, `src/styles/settings.css`, `messages/pl.json`, `messages/en.json`, `THIRD-PARTY-NOTICES.md`
 - [x] Design it (spec): `/architect spell checking in Polish and English`
-- [ ] Build it: `/develop spell checking in Polish and English`
+- [x] Build it: `/develop spell checking in Polish and English`
   - [x] Rust Hunspell engine, bundled dictionaries, CST prose extractor, and personal dictionary (milestone 1: AC-1 to AC-6)
   - [x] Editor underlines, live debounced checking, active word protection, and `spellcheck` toggle (milestone 2: AC-8, AC-9, AC-12, part of AC-16)
   - [x] Corrections menu (right click and `Alt+Enter`), `"Enter"` shortcut support, and session ignore (milestone 3: AC-7, AC-10, AC-11, AC-14, AC-15, part of AC-16)
-  - [ ] Personal dictionary UI in Settings, complete PL/EN copy, and cross view verification (milestone 4: AC-13, AC-16, full AC-1 to AC-16)
+  - [x] Personal dictionary UI in Settings, complete PL/EN copy, and cross view verification (milestone 4: AC-13, AC-16, full AC-1 to AC-16)
 - [ ] Verify it: `/check verify spell checking in Polish and English`
 - [ ] Test it: `/test spell checking in Polish and English`
 

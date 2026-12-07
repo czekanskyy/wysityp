@@ -1114,3 +1114,33 @@ button.krec:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
+
+/* Personal dictionary (spec 0015, AC-13) */
+.st-dict-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.st-dict-add .st-dict-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.st-dict-list {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.st-dict-row {
+  min-height: 38px;
+  padding: 6px 14px;
+}
+
+.st-dict-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text);
+}
