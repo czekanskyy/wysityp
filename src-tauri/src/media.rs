@@ -140,15 +140,45 @@ pub fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    // covers: spec 0016 AC-2, AC-19
     #[test]
     fn links_allow_only_web_and_mail() {
         assert!(allowed_link("https://example.com/a"));
         assert!(allowed_link("HTTP://example.com"));
+        assert!(allowed_link("HTTPS://TYPST.APP/docs"));
         assert!(allowed_link("mailto:a@b.c"));
+        assert!(allowed_link("MAILTO:jan@pwr.edu.pl"));
+        assert!(allowed_link("  https://example.com  "));
+
+        // Exact 2000 UTF-8 byte boundary allowed; 2001 bytes (ASCII and multi-byte) rejected.
+        let prefix = "https://a.pl/";
+        let exact = format!("{prefix}{}", "a".repeat(2000 - prefix.len()));
+        assert_eq!(exact.len(), 2000);
+        assert!(allowed_link(&exact));
+        assert!(!allowed_link(&format!("{exact}b")));
+        let multi_byte = format!("{prefix}{}", "ą".repeat(1000));
+        assert!(multi_byte.len() > 2000);
+        assert!(!allowed_link(&multi_byte));
+
+        // Disallowed schemes, relative paths, whitespace, and control chars.
+        assert!(!allowed_link(""));
+        assert!(!allowed_link("   "));
         assert!(!allowed_link("javascript:alert(1)"));
+        assert!(!allowed_link("JAVASCRIPT:alert(1)"));
         assert!(!allowed_link("file:///c:/note.typ"));
+        assert!(!allowed_link("ftp://example.com"));
         assert!(!allowed_link("https://bad host"));
+        assert!(!allowed_link("https://example.com/\tpath"));
+        assert!(!allowed_link("https://example.com/\npath"));
+        assert!(!allowed_link("https://example.com/\rpath"));
+        assert!(!allowed_link("https://example.com/\u{0000}"));
+        assert!(!allowed_link("https://example.com/\u{0007}"));
+        assert!(!allowed_link("https://example.com/\u{007f}"));
+        assert!(!allowed_link("https://example.com/\u{0085}x"));
+        assert!(!allowed_link("https://example.com/\u{009f}x"));
         assert!(!allowed_link("notes/a.typ"));
+        assert!(!allowed_link("./local.typ"));
+        assert!(!allowed_link("/abs/path"));
     }
 
     // covers: spec 0016 AC-6, AC-19

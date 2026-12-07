@@ -368,5 +368,15 @@ describe("editor contrast", () => {
     expect(tblCellRule).toContain("transition: none");
     expect(tblCellRule).toContain("animation: none");
     expect(tblCellRule).toContain("var(--pz, 1)");
+
+    const figCaptionRule =
+      /^\.cm-image-caption \{([^}]*)\}/m.exec(editor)?.[1] ?? "";
+    expect(figCaptionRule).toContain("var(--page-muted)");
+    expect(figCaptionRule).toContain("var(--pz, 1)");
+
+    expect(shell).toContain("@media (max-width: 640px)");
+    expect(shell).toContain(".tbl-body");
+    expect(shell).toContain(".tgrid");
+    expect(shell).toContain(".tc");
   });
 });

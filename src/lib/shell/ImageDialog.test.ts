@@ -268,4 +268,90 @@ describe("ImageDialog", () => {
     expect(esc.defaultPrevented).toBe(true);
     expect(session.closeImageDialog).toHaveBeenCalledTimes(1);
   });
+
+  it("handles empty list selection error, cancelled disk pick, double-click insert, aria-describedby on invalid width, and blob URL revocation on unmount and stale async resolve", async () => {
+    stubBlobUrls();
+
+    // 1. Empty list shows empty copy, zero alerts initially, and inline select error on submit.
+    const emptySession = await open({
+      listNoteImages: vi.fn(async () => []),
+      pickNoteImage: vi.fn(async () => null),
+    });
+    expect(dialog().querySelector(".img-empty")?.textContent).toBe(
+      m.img_empty(),
+    );
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(0);
+
+    // Cancelled disk pick leaves no error and does not insert.
+    button(m.img_pick_disk()).click();
+    await settle();
+    await Promise.resolve();
+    await settle();
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(0);
+
+    // Clicking insert with no selected image shows inline select error.
+    button(m.img_insert()).click();
+    await settle();
+    expect(emptySession.insertImage).not.toHaveBeenCalled();
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
+      m.img_err_select(),
+    );
+
+    // 2. Unmounting while thumbnail is active revokes the blob URL.
+    await open();
+    expect(createdUrls.length).toBeGreaterThanOrEqual(1);
+    const activeUrl = createdUrls.at(-1)!;
+    mounted?.unmount();
+    mounted = null;
+    expect(revokedUrls).toContain(activeUrl);
+
+    // 3. Stale readNoteImage resolving after dialog closes revokes its blob URL immediately.
+    let resolvePreview!: (value: NoteImageBytes) => void;
+    const delayedSession = await open({
+      readNoteImage: vi.fn(
+        () =>
+          new Promise<NoteImageBytes>((resolve) => {
+            resolvePreview = resolve;
+          }),
+      ),
+    });
+    delayedSession.closeImageDialog();
+    await settle();
+    const beforeCount = createdUrls.length;
+    resolvePreview({ bytes: [1, 2, 3], mime: "image/png" });
+    await Promise.resolve();
+    await settle();
+    expect(createdUrls.length).toBe(beforeCount);
+
+    // 4. Custom width alert links via aria-describedby, and double-clicking a row inserts directly.
+    const dblSession = await open();
+    const select = dialog().querySelector<HTMLSelectElement>("select")!;
+    select.value = "__custom__";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    const customInput = dialog().querySelector<HTMLInputElement>(
+      `input[placeholder="${m.img_width_custom_placeholder()}"]`,
+    )!;
+    customInput.value = "0%";
+    customInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    const widthAlert = dialog().querySelector<HTMLElement>('[role="alert"]')!;
+    expect(widthAlert.id).not.toBe("");
+    expect(customInput.getAttribute("aria-invalid")).toBe("true");
+    expect(customInput.getAttribute("aria-describedby")).toBe(widthAlert.id);
+
+    select.value = "50%";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(0);
+
+    const rows = [
+      ...dialog().querySelectorAll<HTMLButtonElement>("button.img-row"),
+    ];
+    rows[1]!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await settle();
+    expect(dblSession.insertImage).toHaveBeenCalledWith(
+      '#image("/img/shared.webp", width: 50%)',
+    );
+  });
 });

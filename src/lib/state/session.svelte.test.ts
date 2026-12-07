@@ -5214,6 +5214,68 @@ describe("link dialog in session (spec 0016 M1)", () => {
       session.closeLinkDialog();
       expect(session.linkDialogOpen).toBe(false);
       expect(session.linkContext).toBeNull();
+
+      // Ctrl+K works across source, split, and rendered (page) views.
+      for (const viewMode of ["source", "split", "rendered"] as const) {
+        session.setView(viewMode);
+        await settle();
+        const content = document.querySelector<HTMLElement>(".cm-content")!;
+        content.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "k",
+            code: "KeyK",
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(session.linkDialogOpen, viewMode).toBe(true);
+        session.closeLinkDialog();
+      }
+
+      // SelectionToolbar Link button opens LinkDialog and dismisses SelectionToolbar.
+      session.setView("rendered");
+      await settle();
+      session.editor!.setSelection(0, 6);
+      session.selectionToolbar = {
+        anchor: 0,
+        head: 6,
+        from: 0,
+        to: 6,
+        rect: { top: 200, bottom: 220, left: 100, right: 160 },
+      };
+      await settle();
+      const floatLink = document.querySelector<HTMLButtonElement>(
+        '.float-tb button[aria-label="Odnośnik"]',
+      )!;
+      expect(floatLink).not.toBeNull();
+      floatLink.click();
+      await settle();
+      expect(session.linkDialogOpen).toBe(true);
+      expect(session.selectionToolbar).toBeNull();
+      session.closeLinkDialog();
+
+      // Modal exclusion: settings, symbols, new note, confirm delete, image, and table block LinkDialog.
+      session.openSettings();
+      expect(session.perform("format:link")).toBe(false);
+      session.closeSettings();
+
+      session.symbolsOpen = true;
+      expect(session.perform("format:link")).toBe(false);
+      session.symbolsOpen = false;
+
+      session.newNoteOpen = true;
+      expect(session.perform("format:link")).toBe(false);
+      session.newNoteOpen = false;
+
+      session.pendingDelete = "a.typ";
+      expect(session.perform("format:link")).toBe(false);
+      session.pendingDelete = "";
+
+      session.openTableDialog();
+      expect(session.perform("format:link")).toBe(false);
+      expect(session.perform("insert-image")).toBe(false);
+      session.closeTableDialog();
     } finally {
       stage.unmount();
     }
@@ -5282,6 +5344,39 @@ describe("image dialog in session (spec 0016 M2)", () => {
       expect(session.editor!.getText()).toBe(
         'Wstęp\n#image("a.assets/plot.png", width: 70%)',
       );
+
+      // Rebinding insert-image and pressing it toggles ImageDialog open and closed.
+      api.setKeys.mockResolvedValue(
+        settings({ keys: { "insert-image": "Ctrl+Alt+I" } }),
+      );
+      await session.setKeys({ "insert-image": "Ctrl+Alt+I" });
+      const openEv = chord({
+        key: "i",
+        code: "KeyI",
+        ctrlKey: true,
+        altKey: true,
+      });
+      session.onWindowKey(openEv);
+      expect(openEv.defaultPrevented).toBe(true);
+      expect(session.imageDialogOpen).toBe(true);
+      const closeEv = chord({
+        key: "i",
+        code: "KeyI",
+        ctrlKey: true,
+        altKey: true,
+      });
+      session.onWindowKey(closeEv);
+      expect(closeEv.defaultPrevented).toBe(true);
+      expect(session.imageDialogOpen).toBe(false);
+
+      // Template tab sets canAttachImage = false while still allowing ImageDialog to open with image_needs_note.
+      const tmplTab = session.tabs[0]!;
+      tmplTab.kind = "template";
+      await settle();
+      expect(session.canAttachImage).toBe(false);
+      expect(session.perform("insert-image")).toBe(true);
+      expect(session.imageDialogOpen).toBe(true);
+      session.closeImageDialog();
     } finally {
       stage.unmount();
     }
@@ -5401,15 +5496,75 @@ describe("table widget flush and locale refresh in session (spec 0016 M4)", () =
         expect.stringContaining("[pdf-val], [b],"),
       );
 
-      // Locale switch updates live TableGridWidget labels via refreshTableLocale.
+      // Locale switch updates live TableGridWidget labels via refreshTableLocale (PL -> EN -> PL).
       await session.changeLocale("en");
       await settle();
       const addRowEn = document.querySelector<HTMLButtonElement>(
         '.cm-tbl-bar button[aria-label="Add row"]',
       );
       expect(addRowEn).not.toBeNull();
+      expect(
+        document
+          .querySelector<HTMLInputElement>(
+            '.cm-tbl-wrap input.cm-tbl-cell[data-row="0"][data-col="0"]',
+          )
+          ?.getAttribute("aria-label"),
+      ).toBe("Row 1, column 1");
 
-      // Unflushed dirty edit is flushed synchronously before switching to source view.
+      api.setLocale.mockResolvedValueOnce(settings({ locale: "pl" }));
+      await session.changeLocale("pl");
+      await settle();
+      expect(
+        document.querySelector<HTMLButtonElement>(
+          '.cm-tbl-bar button[aria-label="Dodaj wiersz"]',
+        ),
+      ).not.toBeNull();
+
+      // Unflushed dirty edit is flushed synchronously on saveActiveNow (Ctrl+S path).
+      const cellSave = document.querySelector<HTMLInputElement>(
+        '.cm-tbl-wrap input.cm-tbl-cell[data-row="0"][data-col="0"]',
+      )!;
+      cellSave.focus();
+      cellSave.value = "save-val";
+      cellSave.dispatchEvent(new Event("input", { bubbles: true }));
+      await session.saveActive();
+      expect(api.saveNote).toHaveBeenCalledWith(
+        "tbl.typ",
+        expect.stringContaining("[save-val], [b],"),
+        false,
+      );
+
+      // Unflushed dirty edit is flushed synchronously on focusTabNow (tab switch).
+      api.openNote.mockResolvedValueOnce({
+        path: "other.typ",
+        text: "= Inna",
+        fingerprint: { size: 6, modified: 1 },
+        draft: false,
+        template: false,
+      });
+      await session.openNote("other.typ");
+      await settle();
+      const tblTab = session.tabs.find((t) => t.key === "tbl.typ")!;
+      const otherTab = session.tabs.find((t) => t.key === "other.typ")!;
+      await session.focusTab(tblTab.id);
+      await settle();
+      session.editor!.setSelection(0);
+      const cellTab = document.querySelector<HTMLInputElement>(
+        '.cm-tbl-wrap input.cm-tbl-cell[data-row="0"][data-col="1"]',
+      )!;
+      cellTab.focus();
+      cellTab.value = "tab-val";
+      cellTab.dispatchEvent(new Event("input", { bubbles: true }));
+      await session.focusTab(otherTab.id);
+      await settle();
+      expect(session.tabs.find((t) => t.key === "tbl.typ")?.text).toContain(
+        "[save-val], [tab-val],",
+      );
+
+      // Switch back and verify unflushed dirty edit flushes synchronously on setView.
+      await session.focusTab(tblTab.id);
+      await settle();
+      session.editor!.setSelection(0);
       const cell2 = document.querySelector<HTMLInputElement>(
         '.cm-tbl-wrap input.cm-tbl-cell[data-row="0"][data-col="1"]',
       )!;
@@ -5418,7 +5573,7 @@ describe("table widget flush and locale refresh in session (spec 0016 M4)", () =
       cell2.dispatchEvent(new Event("input", { bubbles: true }));
       session.setView("source");
       await settle();
-      expect(session.editor!.getText()).toContain("[pdf-val], [view-val],");
+      expect(session.editor!.getText()).toContain("[save-val], [view-val],");
     } finally {
       stage.unmount();
     }

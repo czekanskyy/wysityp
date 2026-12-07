@@ -808,6 +808,48 @@ describe("code, images, and links", () => {
       caption: null,
       isFigure: false,
     });
+
+    // Multi-line #figure skips numbered (+) and term (/) lines too, and supports string captions.
+    const multiAll = [
+      "Przed.",
+      "",
+      "#figure(",
+      '  image("a.png", width: 12mm),',
+      "  caption: [",
+      "- bullet",
+      "+ numbered",
+      "= heading",
+      "/ term: desc",
+      "  ],",
+      ")",
+      "",
+      "Po.",
+    ].join("\n");
+    const allSpans = classifySpans(multiAll, 0, multiAll.length).spans;
+    expect(allSpans.some((s) => s.kind === "bullet")).toBe(false);
+    expect(allSpans.some((s) => s.kind === "enum")).toBe(false);
+    expect(allSpans.some((s) => s.kind === "heading")).toBe(false);
+    expect(allSpans.some((s) => s.kind === "term")).toBe(false);
+
+    // Editing near the start of #figure widens forward to include closing paren.
+    const headEdit = multiAll.indexOf("image(");
+    const fwdWidened = classifySpans(multiAll, headEdit, headEdit);
+    expect(fwdWidened.windowTo).toBeGreaterThanOrEqual(
+      multiAll.indexOf("\n)") + 2,
+    );
+    expect(fwdWidened.spans.some((s) => s.kind === "image")).toBe(true);
+
+    // String caption and missing width parse cleanly; non-image span returns null.
+    const strFig = '#figure(image("a.png"), caption: "Opis \\"1\\"")\n';
+    const strSpan = spanOf(strFig, "image");
+    expect(parseImageSpan(strFig, strSpan)).toEqual({
+      path: "a.png",
+      width: null,
+      caption: 'Opis "1"',
+      isFigure: true,
+    });
+    const headingSpan = spanOf("= Tytuł\n", "heading");
+    expect(parseImageSpan("= Tytuł\n", headingSpan)).toBeNull();
   });
 
   // covers: spec 0016 AC-13, AC-14, AC-16
@@ -819,6 +861,7 @@ describe("code, images, and links", () => {
       "    columns: 2,",
       "    table.header([*A*], [*B*]),",
       "    [- nie lista], [= nie nagłówek],",
+      "    [+ nie numer], [/ nie termin: opis],",
       "  )",
       "",
       "Koniec.",
@@ -829,9 +872,11 @@ describe("code, images, and links", () => {
     expect(tbl).toBeDefined();
     expect(tbl!.block).toBe(true);
     expect(doc.slice(tbl!.from, tbl!.to)).toMatch(/^#table\([\s\S]*\)$/);
-    // Lists and headings inside table cells must not become block spans.
+    // Lists (-, +, /) and headings (=) inside table cells must not become block spans.
     expect(spans.some((s) => s.kind === "bullet")).toBe(false);
+    expect(spans.some((s) => s.kind === "enum")).toBe(false);
     expect(spans.some((s) => s.kind === "heading")).toBe(false);
+    expect(spans.some((s) => s.kind === "term")).toBe(false);
 
     // Line-aligned replace covers leading indent through end of closing line.
     const planOutside = planDecorations(doc, spans, [{ from: 0, to: 0 }], []);
@@ -853,7 +898,25 @@ describe("code, images, and links", () => {
       false,
     );
 
-    // Error diagnostic overlapping table reveals raw source automatically.
+    // Warning diagnostic does NOT reveal raw source; error diagnostic DOES.
+    const planWarning = planDecorations(
+      doc,
+      spans,
+      [{ from: 0, to: 0 }],
+      [
+        {
+          from: tbl!.from + 10,
+          to: tbl!.from + 15,
+          severity: "warning",
+          message: "minor hint",
+          hints: [],
+        },
+      ],
+    );
+    expect(planWarning.replaces.some((r) => r.className === "cm-table")).toBe(
+      true,
+    );
+
     const planError = planDecorations(
       doc,
       spans,
@@ -872,12 +935,22 @@ describe("code, images, and links", () => {
       false,
     );
 
-    // Multi-line edit inside table widens dirtyWindow across the full #table.
+    // Multi-line edit inside table widens dirtyWindow backward and forward across the full #table.
     const cellPos = doc.indexOf("nie lista");
     const partial = classifySpans(doc, cellPos, cellPos);
     expect(partial.windowFrom).toBeLessThanOrEqual(doc.indexOf("  #table("));
     expect(partial.windowTo).toBeGreaterThanOrEqual(tbl!.to);
     expect(partial.spans.some((s) => s.kind === "table")).toBe(true);
+
+    const headEdit = doc.indexOf("columns: 2");
+    const fwdPartial = classifySpans(doc, headEdit, headEdit);
+    expect(fwdPartial.windowTo).toBeGreaterThanOrEqual(tbl!.to);
+    expect(fwdPartial.spans.some((s) => s.kind === "table")).toBe(true);
+
+    // bareLinks ignores URLs inside #table(...) so they don't collide with widget replace.
+    const urlTable = "#table(\n  columns: 1,\n  [https://typst.app],\n)\n";
+    const urlSpans = classifySpans(urlTable, 0, urlTable.length).spans;
+    expect(bareLinks(urlTable, urlSpans)).toEqual([]);
 
     // Complex tables (colspan, hline, internal blank line, comment) stay plain source.
     for (const complex of [

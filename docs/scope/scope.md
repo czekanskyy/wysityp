@@ -295,7 +295,7 @@ Grow the page beyond prose and math with tables you can edit on the page, code b
   - [x] Table insert dialog replacing the 6 by 6 popover (spec 0016 milestone 3: AC-10 to AC-12, part of AC-13 and AC-17 to AC-20)
   - [x] Interactive on page `#table(...)` grid editor and cross view polish (spec 0016 milestone 4: AC-13 to AC-20)
 - [ ] Verify it: `/check verify tables, code, images and links`
-- [ ] Test it: `/test tables, code, images and links`
+- [x] Test it: `/test tables, code, images and links`
 
 ## Release 3: Files and search
 

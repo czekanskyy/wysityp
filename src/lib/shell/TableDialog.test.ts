@@ -237,4 +237,80 @@ describe("TableDialog", () => {
     expect(esc.defaultPrevented).toBe(true);
     expect(session.closeTableDialog).toHaveBeenCalledTimes(1);
   });
+
+  it("clamps grid arrows at 1x1 and 8x10, clamps low numeric inputs, restores blank input on blur, supports none border / headerRow off / double-click insert, and closes on Cancel", async () => {
+    const session = await open();
+
+    // ArrowUp / ArrowLeft clamp at (1, 1); ArrowDown / ArrowRight clamp at (8, 10).
+    cell(1, 1).click();
+    await settle();
+    key(cell(1, 1), "ArrowUp");
+    key(cell(1, 1), "ArrowLeft");
+    await settle();
+    expect(dialog().querySelector(".tbl-size")?.textContent).toBe(
+      m.tbl_size_readout({ rows: 1, cols: 1 }),
+    );
+
+    cell(8, 10).click();
+    await settle();
+    key(cell(8, 10), "ArrowDown");
+    key(cell(8, 10), "ArrowRight");
+    await settle();
+    expect(dialog().querySelector(".tbl-size")?.textContent).toBe(
+      m.tbl_size_readout({ rows: 8, cols: 10 }),
+    );
+
+    // Low numeric inputs clamp to 1, and blurring empty input restores the locked count.
+    const rowsInput = dialog().querySelector<HTMLInputElement>(
+      'input[type="number"][max="40"]',
+    )!;
+    const colsInput = dialog().querySelector<HTMLInputElement>(
+      'input[type="number"][max="12"]',
+    )!;
+    rowsInput.value = "0";
+    rowsInput.dispatchEvent(new Event("input", { bubbles: true }));
+    colsInput.value = "-4";
+    colsInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    expect(rowsInput.value).toBe("1");
+    expect(colsInput.value).toBe("1");
+
+    rowsInput.value = "";
+    rowsInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    rowsInput.dispatchEvent(new FocusEvent("blur"));
+    await settle();
+    expect(rowsInput.value).toBe("1");
+
+    // Unchecking headerRow removes table.header; border "none" emits stroke: none.
+    const [headerRowBox] = [
+      ...dialog().querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    ];
+    headerRowBox!.checked = false;
+    headerRowBox!.dispatchEvent(new Event("change", { bubbles: true }));
+    const noneBtn = [
+      ...dialog().querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+    ].find((el) => el.textContent?.trim() === m.tbl_border_none())!;
+    noneBtn.click();
+    await settle();
+    expect(codebox().textContent).not.toContain("table.header(");
+    expect(codebox().textContent).toContain("stroke: none,");
+    expect(
+      dialog().querySelector(".tbl-prev")?.classList.contains("b-none"),
+    ).toBe(true);
+    expect(dialog().querySelectorAll(".tbl-prev th")).toHaveLength(0);
+
+    // Cancel closes without inserting.
+    button(m.cancel()).click();
+    await settle();
+    expect(session.closeTableDialog).toHaveBeenCalledTimes(1);
+    expect(session.insertTable).not.toHaveBeenCalled();
+
+    // Double-clicking a grid cell locks its size and inserts immediately.
+    const dblSession = await open();
+    cell(2, 3).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await settle();
+    expect(dblSession.insertTable).toHaveBeenCalledTimes(1);
+    expect(dblSession.insertTable.mock.calls[0]?.[0]).toContain("columns: 3,");
+  });
 });

@@ -27,10 +27,20 @@ describe("isValidLinkUrl", () => {
     expect(isValidLinkUrl("javascript:alert(1)")).toBe(false);
     expect(isValidLinkUrl("file:///c:/a.typ")).toBe(false);
     expect(isValidLinkUrl("ftp://example.com")).toBe(false);
+    expect(isValidLinkUrl("notes/a.typ")).toBe(false);
+    expect(isValidLinkUrl("./local.typ")).toBe(false);
+    expect(isValidLinkUrl("/abs/path")).toBe(false);
+    expect(isValidLinkUrl("MAILTO:jan@pwr.edu.pl")).toBe(true);
     expect(isValidLinkUrl("https://bad host.com")).toBe(false);
     expect(isValidLinkUrl("https://example.com/\tpath")).toBe(false);
+    expect(isValidLinkUrl("https://example.com/\npath")).toBe(false);
+    expect(isValidLinkUrl("https://example.com/\rpath")).toBe(false);
+    expect(isValidLinkUrl("https://example.com/\u0000")).toBe(false);
     expect(isValidLinkUrl("https://example.com/\u0007")).toBe(false);
+    expect(isValidLinkUrl("https://example.com/\u001f")).toBe(false);
     expect(isValidLinkUrl("https://example.com/\u007f")).toBe(false);
+    expect(isValidLinkUrl("https://example.com/\u0085")).toBe(false);
+    expect(isValidLinkUrl("https://example.com/\u009f")).toBe(false);
 
     const exact = `https://a.pl/${"a".repeat(2000 - "https://a.pl/".length)}`;
     expect(new TextEncoder().encode(exact).byteLength).toBe(2000);
@@ -56,13 +66,28 @@ describe("link escaping and formatting", () => {
 
   it("escapes brackets and trailing odd backslashes and round-trips cleanly", () => {
     expect(escapeContentBrackets("tablica [1]")).toBe("tablica \\[1\\]");
+    expect(escapeContentBrackets("[[nested]]")).toBe("\\[\\[nested\\]\\]");
+    expect(escapeContentBrackets("][")).toBe("\\]\\[");
+    expect(escapeContentBrackets("[")).toBe("\\[");
+    expect(escapeContentBrackets("]")).toBe("\\]");
     expect(escapeContentBrackets("koniec\\")).toBe("koniec\\\\");
     expect(escapeContentBrackets("dwa\\\\")).toBe("dwa\\\\");
     expect(escapeContentBrackets("trzy\\\\\\")).toBe("trzy\\\\\\\\");
+    expect(escapeContentBrackets("cztery\\\\\\\\")).toBe("cztery\\\\\\\\");
     expect(escapeContentBrackets("a\\\\[b]")).toBe("a\\\\\\[b\\]");
     expect(escapeContentBrackets("a\\[b\\]")).toBe("a\\[b\\]");
+    expect(
+      escapeContentBrackets('zażółć "cytat" <script>alert(1)</script> [1]'),
+    ).toBe('zażółć "cytat" <script>alert(1)</script> \\[1\\]');
 
-    for (const sample of ["tablica [1]", "a\\\\[b]", "zwykły tekst"]) {
+    for (const sample of [
+      "tablica [1]",
+      "[[nested]]",
+      "][",
+      "a\\\\[b]",
+      'zażółć "cytat" <img src=x onerror=alert(1)>',
+      "zwykły tekst",
+    ]) {
       const escaped = escapeContentBrackets(sample);
       expect(unescapeContentBrackets(escaped)).toBe(sample);
     }
@@ -164,6 +189,58 @@ describe("detectLinkContext", () => {
       replaceFrom: 0,
       replaceTo: 0,
       initialUrl: "",
+      initialText: "",
+    });
+  });
+
+  it("handles boundary cursors, partial/full selections, inverted selections, and selections crossing link boundaries", () => {
+    const source = 'Ala #link("https://typst.app")[docs] kot.';
+    const spans = classifySpans(source, 0, source.length).spans;
+    const linkFrom = source.indexOf("#link");
+    const linkTo = source.indexOf(" kot.");
+
+    // Boundary cursors at exact span.from and span.to still open edit mode via fallback match.
+    expect(detectLinkContext(source, linkFrom, linkFrom, spans).mode).toBe(
+      "edit",
+    );
+    expect(detectLinkContext(source, linkTo, linkTo, spans).mode).toBe("edit");
+
+    // Partial selection inside #link("url")[text] opens edit mode replacing full span.
+    const docStart = source.indexOf("docs");
+    expect(detectLinkContext(source, docStart, docStart + 2, spans)).toEqual({
+      mode: "edit",
+      replaceFrom: linkFrom,
+      replaceTo: linkTo,
+      initialUrl: "https://typst.app",
+      initialText: "docs",
+    });
+
+    // Full selection of the link span (including inverted selection from > to) opens edit mode.
+    expect(detectLinkContext(source, linkTo, linkFrom, spans)).toEqual({
+      mode: "edit",
+      replaceFrom: linkFrom,
+      replaceTo: linkTo,
+      initialUrl: "https://typst.app",
+      initialText: "docs",
+    });
+
+    // Selection spanning across prose + link opens insert mode (does not clobber outer text).
+    expect(detectLinkContext(source, 0, linkTo, spans)).toEqual({
+      mode: "insert",
+      replaceFrom: 0,
+      replaceTo: linkTo,
+      initialUrl: "",
+      initialText: source.slice(0, linkTo),
+    });
+
+    // Uppercase URL selection prefills initialUrl in insert mode when not a bare link span.
+    const upper = "Zobacz HTTPS://";
+    const uFrom = upper.indexOf("HTTPS://");
+    expect(detectLinkContext(upper, uFrom, upper.length, [])).toEqual({
+      mode: "insert",
+      replaceFrom: uFrom,
+      replaceTo: upper.length,
+      initialUrl: "HTTPS://",
       initialText: "",
     });
   });

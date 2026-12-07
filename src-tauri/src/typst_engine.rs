@@ -1207,11 +1207,38 @@ entrypoint = \"lib.typ\"
     fn generated_tables_compile_cleanly() {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new();
-        let samples = [
-            "#table(\n  columns: 1,\n  table.header([*Kol. 1*]),\n)\n",
-            "#table(\n  columns: 1,\n  stroke: none,\n  [*W. 1*],\n)\n",
-            "#table(\n  columns: 3,\n  stroke: (x: none),\n  table.header([*Kol. 1*], [*Kol. 2*], [*Kol. 3*]),\n  [*W. 1*], [a\\[b], [a\\\\],\n  [*W. 2*], [a\\//b], [\"quoted\"],\n)\n",
-            "#table(\n  columns: (1fr,),\n  align: center,\n  [single],\n)\n",
+        let max_row_cells = (0..12).map(|_| "[x]").collect::<Vec<_>>().join(", ");
+        let max_body = (0..39)
+            .map(|_| format!("  {max_row_cells},"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let max_table = format!(
+            "#table(\n  columns: 12,\n  table.header({}),\n{max_body}\n)\n",
+            (1..=12)
+                .map(|n| format!("[*Kol. {n}*]"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        let samples: Vec<String> = vec![
+            // 1x1 header only, grid border
+            "#table(\n  columns: 1,\n  table.header([*Kol. 1*]),\n)\n".to_string(),
+            // 1x1 headerCol only, none border
+            "#table(\n  columns: 1,\n  stroke: none,\n  [*W. 1*],\n)\n".to_string(),
+            // horizontal border + both headers + escaped special cells (brackets, backslashes, slashes, quotes, math, Polish)
+            "#table(\n  columns: 3,\n  stroke: (x: none),\n  table.header([*Kol. 1*], [*Kol. 2*], [*Kol. 3*]),\n  [*W. 1*], [a\\[b\\]], [a\\\\],\n  [*W. 2*], [a\\//b a\\/\\//c a\\/\\/*d*], [\"quoted\" $x^2 + alpha$ zażółć],\n)\n"
+                .to_string(),
+            // no headers, grid border, plain body cells + string cells
+            "#table(\n  columns: 2,\n  [a], \"b \\\"c\\\"\",\n  [\\*raw\\*], [https://typst.app],\n)\n"
+                .to_string(),
+            // no headers, horizontal border
+            "#table(\n  columns: 2,\n  stroke: (x: none),\n  [1], [2],\n)\n".to_string(),
+            // headerRow only, none border
+            "#table(\n  columns: 2,\n  stroke: none,\n  table.header([*Col. 1*], [*Col. 2*]),\n  [], [],\n)\n"
+                .to_string(),
+            // 1-column tuple + align
+            "#table(\n  columns: (1fr,),\n  align: center,\n  [single],\n)\n".to_string(),
+            // maximum bounds 40x12
+            max_table,
         ];
         for (idx, source) in samples.iter().enumerate() {
             let result = engine

@@ -182,10 +182,85 @@ describe("tables parser, serializer, builder, and mutators", () => {
       ],
       ["inline prefix on same line", "Tekst #table(columns: 1, [a])"],
       ["inline suffix on same line", "#table(columns: 1, [a]) dalej"],
+      ["empty table call", "#table()"],
+      ["zero total rows", "#table(\n  columns: 2,\n)"],
+      ["zero columns", "#table(\n  columns: 0,\n  [a],\n)"],
+      ["empty columns tuple", "#table(\n  columns: (),\n  [a],\n)"],
+      ["bad tuple atom", "#table(\n  columns: (1fr, bad),\n  [a], [b],\n)"],
+      [
+        "duplicate columns arg",
+        "#table(\n  columns: 2,\n  columns: 2,\n  [a], [b],\n)",
+      ],
+      [
+        "duplicate stroke arg",
+        "#table(\n  columns: 1,\n  stroke: none,\n  stroke: none,\n  [a],\n)",
+      ],
+      [
+        "duplicate align arg",
+        "#table(\n  columns: 1,\n  align: left,\n  align: right,\n  [a],\n)",
+      ],
+      [
+        "unsupported named arg inset",
+        "#table(\n  columns: 1,\n  inset: 6pt,\n  [a],\n)",
+      ],
+      [
+        "unsupported named arg rows",
+        "#table(\n  columns: 1,\n  rows: 2,\n  [a],\n)",
+      ],
+      [
+        "align closure",
+        "#table(\n  columns: 2,\n  align: (x, y) => left,\n  [a], [b],\n)",
+      ],
+      [
+        "header after body cell",
+        "#table(\n  columns: 1,\n  [a],\n  table.header([h]),\n)",
+      ],
+      [
+        "second table.header",
+        "#table(\n  columns: 1,\n  table.header([h1]),\n  table.header([h2]),\n)",
+      ],
+      [
+        "named arg in table.header",
+        "#table(\n  columns: 1,\n  table.header(repeat: false, [h]),\n)",
+      ],
+      ["empty table.header", "#table(\n  columns: 1,\n  table.header(),\n)"],
+      ["consecutive commas", "#table(\n  columns: 2,\n  [a], , [b],\n)"],
+      ["unclosed content bracket", "#table(\n  columns: 1,\n  [unclosed,\n)"],
+      ["unclosed string quote", '#table(\n  columns: 1,\n  "unclosed,\n)'],
+      ["unclosed paren", "#table(\n  columns: 1,\n  [a],\n"],
+      ["unclosed backtick", "#table(\n  columns: 1,\n  [`unclosed],\n)"],
+      ["identifier prefix mismatch", "#tablex(\n  columns: 1,\n  [a],\n)"],
     ];
     for (const [label, src] of cases) {
       expect(parseSimpleTable(src), label).toBeNull();
     }
+  });
+
+  it("parses omitted columns (default 1), horizontal stroke with trailing comma, string escapes, tab indent, and CRLF", () => {
+    const omittedCols = "#table(\n  [solo],\n)";
+    const parsedOmitted = parseSimpleTable(omittedCols);
+    expect(parsedOmitted).not.toBeNull();
+    expect(parsedOmitted!.cols).toBe(1);
+    expect(parsedOmitted!.rows).toEqual([[{ kind: "content", text: "solo" }]]);
+
+    const crlf = [
+      "\t#table(",
+      "\t  columns: (auto, 20%, 10mm, 12pt, 1in, 2em),",
+      "\t  stroke: (x: none,),",
+      '\t  "line1\\nline2\\t\\u{105}", [b], [c], [d], [e], [f],',
+      "\t)",
+    ].join("\r\n");
+    const parsedCrlf = parseSimpleTable(crlf);
+    expect(parsedCrlf).not.toBeNull();
+    expect(parsedCrlf!.indent).toBe("\t");
+    expect(parsedCrlf!.cols).toBe(6);
+    expect(parsedCrlf!.border).toBe("horizontal");
+    expect(parsedCrlf!.customStroke).toBeNull();
+    expect(parsedCrlf!.rows[0]![0]).toEqual({
+      kind: "string",
+      text: "line1\nline2\tą",
+    });
+    expect(parseSimpleTable(serializeTable(parsedCrlf!))).not.toBeNull();
   });
 
   it("safely escapes arbitrary content and string cell values so serialize -> parse ALWAYS succeeds", () => {
@@ -194,23 +269,44 @@ describe("tables parser, serializer, builder, and mutators", () => {
       "",
       "*bold* _italic_ $x^2 + y^2$",
       "#text(fill: red)[balanced]",
+      "[",
+      "]",
+      "[[",
+      "]]",
+      "[[[",
+      "]]]",
       "a[b",
       "a]b",
       "][",
       "a[[b]",
       "a[b]]",
+      "\\",
+      "\\\\",
+      "\\\\\\",
+      "\\\\\\\\",
       "a\\",
       "a\\\\",
       "a\\\\\\",
       "a[\\",
       "a]\\",
       'quote "inside" content',
+      '\\"escaped\\" quotes',
+      "$sum_(k=1)^n alpha_k / 2$",
+      "zażółć gęślą jaźń ŻÓŁĆ",
+      "<script>alert(1)</script>",
+      "<img src=x onerror=alert(1)>",
       "a // comment",
+      "a /// triple slash",
+      "a //* slash slash star",
+      "http://///",
       "a /* block */",
+      "a /*/* nested",
       "https://typst.app/docs",
       "raw `code` ok",
       "unclosed ` backtick",
+      "double ``backtick` mix",
       "line1\n\nline2",
+      "crlf1\r\n\r\ncrlf2",
     ];
 
     for (const sample of trickyInputs) {

@@ -146,6 +146,9 @@ function setup(over: Record<string, unknown> = {}) {
     setSetting: vi.fn(async () => {}),
     perform: vi.fn(() => true),
     symbolsOpen: false,
+    linkDialogOpen: false,
+    imageDialogOpen: false,
+    tableDialogOpen: false,
     ...over,
   });
   mounted = render(EditorToolbar, {
@@ -959,5 +962,56 @@ describe("table dialog trigger", () => {
     item.click();
     await settle();
     expect(session.perform).toHaveBeenLastCalledWith("format:table");
+  });
+
+  // covers: spec 0016 AC-1, AC-5, AC-10, D10
+  it("opens Link, Image, and Table dialogs from ⋯ without stealing focus back to the editor while a dialog opens", async () => {
+    const { session, editor } = setup({
+      toolbarMode: "full",
+      linkDialogOpen: false,
+      imageDialogOpen: false,
+      tableDialogOpen: false,
+      perform: vi.fn((id: string) => {
+        if (id === "format:table") session.tableDialogOpen = true;
+        if (id === "insert-image") session.imageDialogOpen = true;
+        return true;
+      }),
+      runEditorFormat: vi.fn((action: string) => {
+        if (action === "link") session.linkDialogOpen = true;
+      }),
+    });
+    midWidth = 100;
+    await settle();
+
+    // Table from ⋯
+    let menu = await openMore();
+    [...menu.querySelectorAll<HTMLButtonElement>(".menu-item")]
+      .find((el) => el.getAttribute("title") === `${m.insert_table()}…`)!
+      .click();
+    await settle();
+    expect(session.tableDialogOpen).toBe(true);
+    expect(editor.focus).not.toHaveBeenCalled();
+
+    // Image from ⋯
+    session.tableDialogOpen = false;
+    menu = await openMore();
+    [...menu.querySelectorAll<HTMLButtonElement>(".menu-item")]
+      .find((el) => el.getAttribute("title") === `${m.insert_image()}…`)!
+      .click();
+    await settle();
+    expect(session.imageDialogOpen).toBe(true);
+    expect(editor.focus).not.toHaveBeenCalled();
+
+    // Link from ⋯
+    session.imageDialogOpen = false;
+    menu = await openMore();
+    [...menu.querySelectorAll<HTMLButtonElement>(".menu-item")]
+      .find((el) =>
+        el.getAttribute("title")?.startsWith(`${m.insert_link()}…`),
+      )!
+      .click();
+    await settle();
+    expect(session.linkDialogOpen).toBe(true);
+    expect(editor.focus).not.toHaveBeenCalled();
   });
 });

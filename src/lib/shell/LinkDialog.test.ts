@@ -240,4 +240,66 @@ describe("LinkDialog", () => {
     expect(dialog().open).toBe(false);
     expect(openLayerCount()).toBe(0);
   });
+
+  it("links validation alert via aria-describedby, ignores composing/Ctrl+Enter, resets errors on reopen, and closes on Cancel", async () => {
+    const session = await open({
+      mode: "insert",
+      replaceFrom: 0,
+      replaceTo: 0,
+      initialUrl: "",
+      initialText: "",
+    });
+    const [urlInput, textInput] = inputs();
+
+    // Composing Enter and Ctrl+Enter do not submit.
+    urlInput.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    textInput.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await settle();
+    expect(session.applyLink).not.toHaveBeenCalled();
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(0);
+
+    // Invalid submit mounts alert linked via aria-describedby.
+    button(m.link_insert()).click();
+    await settle();
+    const alert = dialog().querySelector<HTMLElement>('[role="alert"]')!;
+    expect(alert).not.toBeNull();
+    expect(alert.id).not.toBe("");
+    expect(urlInput.getAttribute("aria-describedby")).toBe(alert.id);
+
+    // Cancel closes without applying.
+    button(m.cancel()).click();
+    await settle();
+    expect(session.closeLinkDialog).toHaveBeenCalledTimes(1);
+    expect(session.applyLink).not.toHaveBeenCalled();
+
+    // Reopening starts clean with zero alerts and renders XSS URL/text as text nodes only.
+    session.linkContext = {
+      mode: "insert",
+      replaceFrom: 0,
+      replaceTo: 0,
+      initialUrl: "https://example.com/<b>x</b>",
+      initialText: "zażółć [1] <img src=x onerror=alert(1)>",
+    };
+    session.linkDialogOpen = true;
+    await settle();
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(0);
+    expect(codebox().querySelector("b, img, script")).toBeNull();
+    expect(codebox().textContent).toBe(
+      '#link("https://example.com/<b>x</b>")[zażółć \\[1\\] <img src=x onerror=alert(1)>]',
+    );
+  });
 });

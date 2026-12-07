@@ -2884,25 +2884,140 @@ mod tests {
         assert!(err.to_string().starts_with("image-refused:"));
 
         // Sanitizer maps empty and reserved Windows device stems to `image.{ext}`.
-        assert_eq!(
-            sanitize_picked_image_name(Path::new("CON.png")).unwrap(),
-            "image.png"
-        );
-        assert_eq!(
-            sanitize_picked_image_name(Path::new("nul.JPG")).unwrap(),
-            "image.jpg"
-        );
-        assert_eq!(
-            sanitize_picked_image_name(Path::new("COM1.webp")).unwrap(),
-            "image.webp"
-        );
-        assert_eq!(
-            sanitize_picked_image_name(Path::new("....gif")).unwrap(),
-            "image.gif"
-        );
+        for reserved in [
+            "CON.png",
+            "PRN.jpg",
+            "AUX.jpeg",
+            "NUL.gif",
+            "nul.JPG",
+            "COM1.webp",
+            "COM9.png",
+            "LPT1.png",
+            "LPT9.jpg",
+            "....gif",
+            "...png",
+        ] {
+            let ext = Path::new(reserved)
+                .extension()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_ascii_lowercase();
+            assert_eq!(
+                sanitize_picked_image_name(Path::new(reserved)).unwrap(),
+                format!("image.{ext}"),
+                "failed for {reserved}"
+            );
+        }
         assert_eq!(
             sanitize_picked_image_name(Path::new("wykres 1.PNG")).unwrap(),
             "wykres 1.png"
+        );
+
+        // Uppercase `.PNG` file on disk copies with normalized lowercase extension.
+        let upper_img = outside.path().join("CHART.PNG");
+        std::fs::write(&upper_img, b"upper-png").unwrap();
+        let copied_upper =
+            resolve_or_copy_picked_image(ws.path(), "math/lec1.typ", true, &upper_img).unwrap();
+        assert_eq!(copied_upper.relative_path, "lec1.assets/CHART.png");
+        assert_eq!(copied_upper.byte_len, 9);
+        assert!(copied_upper.in_note_assets);
+
+        // Picking a second external file with the same name deduplicates instead of overwriting.
+        let dup_img = outside.path().join("shot.jpg");
+        let copied_dup =
+            resolve_or_copy_picked_image(ws.path(), "math/lec1.typ", true, &dup_img).unwrap();
+        assert_eq!(copied_dup.relative_path, "lec1.assets/shot-1.jpg");
+        assert!(copied_dup.in_note_assets);
+
+        // Picking an image from another note's `*.assets/` or a `.hidden/` folder in workspace
+        // copies into active `{stem}.assets/` instead of reusing private/hidden paths.
+        create_note(ws.path(), "math", "other.typ").unwrap();
+        save_note_image(ws.path(), "math/other.typ", "priv.png", b"priv").unwrap();
+        let other_asset = ws.path().join("math").join("other.assets").join("priv.png");
+        let copied_other =
+            resolve_or_copy_picked_image(ws.path(), "math/lec1.typ", true, &other_asset).unwrap();
+        assert_eq!(copied_other.relative_path, "lec1.assets/priv.png");
+        assert!(copied_other.in_note_assets);
+
+        std::fs::create_dir(ws.path().join(".hidden")).unwrap();
+        let hidden_img = ws.path().join(".hidden").join("hid.png");
+        std::fs::write(&hidden_img, b"hid").unwrap();
+        let copied_hidden =
+            resolve_or_copy_picked_image(ws.path(), "math/lec1.typ", true, &hidden_img).unwrap();
+        assert_eq!(copied_hidden.relative_path, "lec1.assets/hid.png");
+        assert!(copied_hidden.in_note_assets);
+
+        // Picking a directory or missing file is refused.
+        assert!(
+            resolve_or_copy_picked_image(ws.path(), "math/lec1.typ", true, outside.path()).is_err()
+        );
+        assert!(
+            resolve_or_copy_picked_image(
+                ws.path(),
+                "math/lec1.typ",
+                true,
+                &outside.path().join("missing.png")
+            )
+            .is_err()
+        );
+    }
+
+    // covers: spec 0016 AC-6, AC-7, AC-16, AC-19 (draft isolation, symlinks, uppercase exts, traversal, CRLF save)
+    #[test]
+    fn list_and_read_images_enforce_draft_isolation_symlinks_uppercase_and_crlf_table_save() {
+        // 1. Top-level draft (`in_workspace == false`) lists ONLY `{stem}.assets/`, ignoring siblings and subfolders.
+        let drafts = tempfile::tempdir().unwrap();
+        create_note(drafts.path(), "", "draft1.typ").unwrap();
+        save_note_image(drafts.path(), "draft1.typ", "MINE.PNG", b"mine").unwrap();
+        std::fs::write(drafts.path().join("sibling.png"), b"sib").unwrap();
+        std::fs::create_dir(drafts.path().join("sub")).unwrap();
+        std::fs::write(drafts.path().join("sub").join("nested.jpg"), b"sub").unwrap();
+
+        let listed = list_note_images(drafts.path(), "draft1.typ", false).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].relative_path, "draft1.assets/MINE.PNG");
+        assert!(listed[0].in_note_assets);
+
+        // 2. read_note_image rejects relative traversal, missing file, directory, and disallowed .svg.
+        std::fs::write(drafts.path().join("vec.svg"), b"<svg/>").unwrap();
+        assert!(read_note_image(drafts.path(), "draft1.typ", "../escape.png").is_err());
+        assert!(read_note_image(drafts.path(), "draft1.typ", "draft1.assets/missing.png").is_err());
+        assert!(read_note_image(drafts.path(), "draft1.typ", "sub").is_err());
+        assert!(read_note_image(drafts.path(), "draft1.typ", "vec.svg").is_err());
+
+        // 3. Symlinks are skipped during workspace and asset listing when the OS permits creating them.
+        let outside = tempfile::tempdir().unwrap();
+        let target_img = outside.path().join("linked.png");
+        std::fs::write(&target_img, b"secret-link").unwrap();
+        let link_in_assets = drafts.path().join("draft1.assets").join("sym.png");
+        let link_in_ws = drafts.path().join("sub").join("sym_ws.png");
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&target_img, &link_in_assets).is_ok()
+            && std::os::windows::fs::symlink_file(&target_img, &link_in_ws).is_ok();
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&target_img, &link_in_assets).is_ok()
+            && std::os::unix::fs::symlink(&target_img, &link_in_ws).is_ok();
+        if linked {
+            let ws_listed = list_note_images(drafts.path(), "draft1.typ", true).unwrap();
+            assert!(!ws_listed.iter().any(|e| e.file_name.starts_with("sym")));
+        }
+
+        // 4. Saving an LF-serialized `#table(...)` edit onto a CRLF note preserves CRLF on disk.
+        let crlf_note = "= Tytuł\r\n\r\n#table(\r\n  columns: 2,\r\n  [a], [b],\r\n)\r\n";
+        let note_file = drafts.path().join("crlf.typ");
+        std::fs::write(&note_file, crlf_note).unwrap();
+        let mut baselines = NoteBaselines::default();
+        let opened = read_note(drafts.path(), "crlf.typ").unwrap();
+        baselines.remember("crlf.typ", opened.fingerprint);
+        let lf_updated = "= Tytuł\n\n#table(\n  columns: 2,\n  [zmienione], [b],\n)\n";
+        baselines
+            .save(drafts.path(), "crlf.typ", lf_updated, false)
+            .unwrap();
+        let saved_bytes = std::fs::read_to_string(&note_file).unwrap();
+        assert_eq!(
+            saved_bytes,
+            "= Tytuł\r\n\r\n#table(\r\n  columns: 2,\r\n  [zmienione], [b],\r\n)\r\n"
         );
     }
 }

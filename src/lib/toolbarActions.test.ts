@@ -242,4 +242,16 @@ describe("spec 0011 toolbar actions (AC-25 to AC-27)", () => {
     expect(formatShortcut.footnote).toBe("Ctrl+Alt+F");
     expect(formatShortcut.term).toBeUndefined();
   });
+
+  // covers: spec 0016 AC-4
+  it('preserves label-free #link("url") code arguments in clearFormatting while stripping surrounding marks', () => {
+    expect(
+      clearFormatting(
+        '*ważne* #link("https://example.com/_a_*b*") oraz _kursywa_',
+      ),
+    ).toBe('ważne #link("https://example.com/_a_*b*") oraz kursywa');
+    expect(clearFormatting('#link("https://typst.app/a_b")[*tekst*]')).toBe(
+      '#link("https://typst.app/a_b")[tekst]',
+    );
+  });
 });

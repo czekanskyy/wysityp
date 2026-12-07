@@ -2273,13 +2273,20 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
         { rendered: true },
       );
       try {
+        const view = EditorView.findFromDOM(host.querySelector(".cm-editor")!)!;
+        // Prior typing before the link edit must remain in its own undo step.
+        view.dispatch({
+          changes: { from: 0, to: 0, insert: ">> " },
+          selection: { anchor: 3 },
+          userEvent: "input.type",
+        });
         const linkPos = handle.getText().indexOf("typst");
         handle.setSelection(linkPos);
         const ctx = handle.getLinkContext();
         expect(ctx).toEqual({
           mode: "edit",
-          replaceFrom: 7,
-          replaceTo: 33,
+          replaceFrom: 10,
+          replaceTo: 36,
           initialUrl: "https://typst.app",
           initialText: "",
         });
@@ -2290,11 +2297,12 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
           '#link("https://typst.app/docs")[Docs]',
         );
         expect(handle.getText()).toBe(
-          'Zobacz #link("https://typst.app/docs")[Docs] i tekst.',
+          '>> Zobacz #link("https://typst.app/docs")[Docs] i tekst.',
         );
+        // Single undo reverts ONLY the link edit, preserving ">> ".
         handle.undo();
         expect(handle.getText()).toBe(
-          'Zobacz #link("https://typst.app") i tekst.',
+          '>> Zobacz #link("https://typst.app") i tekst.',
         );
       } finally {
         handle.destroy();
@@ -2378,6 +2386,17 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
 
         // Clicking caption reveals the figure's raw Typst source.
         cap.dispatchEvent(
+          new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+        );
+        expect(host.textContent).toContain('#figure(image("b.png"');
+
+        // Moving caret back to 0 restores the figure, and clicking the <img> itself also reveals source.
+        handle.setSelection(0);
+        const restoredImg = host.querySelector<HTMLImageElement>(
+          "figure.cm-figure-frame img",
+        )!;
+        expect(restoredImg).not.toBeNull();
+        restoredImg.dispatchEvent(
           new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
         );
         expect(host.textContent).toContain('#figure(image("b.png"');
@@ -2700,6 +2719,192 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
           true,
         );
         expect(host.querySelector(".cm-tbl-wrap")).toBeNull();
+      } finally {
+        unregisterSidebar();
+        applyLocale("pl");
+        handle.destroy();
+        host.remove();
+        vi.useRealTimers();
+      }
+    });
+
+    // covers: spec 0016 AC-14, AC-15, AC-16, AC-17, AC-19
+    it("preserves focused cell while dirty, clamps caret on !dirty undo, flushes on blur/Esc/Źródło, enforces 1..40 and 1..12 bounds, and lets Esc fall through to sidebar after leaving cell", () => {
+      vi.useFakeTimers();
+      initLocale("pl");
+      const source = [
+        "Wstęp",
+        "#table(",
+        "  columns: 2,",
+        "  [ab], [cd],",
+        ")",
+        "Koniec",
+      ].join("\n");
+      const { handle, host } = mountEditor(source, { rendered: true });
+      let sidebarClosed = 0;
+      const unregisterSidebar = registerLayer("sidebar", () => {
+        sidebarClosed += 1;
+        unregisterSidebar();
+      });
+      try {
+        handle.setSelection(0);
+        const wrap = () => host.querySelector<HTMLElement>(".cm-tbl-wrap")!;
+        const cellAt = (r: number, c: number) =>
+          wrap().querySelector<HTMLInputElement>(
+            `input.cm-tbl-cell[data-row="${r}"][data-col="${c}"]`,
+          )!;
+        const barBtn = (label: string) =>
+          wrap().querySelector<HTMLButtonElement>(
+            `.cm-tbl-bar button[aria-label="${label}"]`,
+          )!;
+
+        // At 1 total row, remove row is disabled.
+        expect(barBtn(m.tbl_remove_row()).disabled).toBe(true);
+
+        // Dirty preservation: while user has uncommitted text in focused cell, updateDOM (e.g. locale refresh) keeps it intact.
+        const c00 = cellAt(0, 0);
+        c00.focus();
+        c00.value = "abcdefgh";
+        c00.setSelectionRange(8, 8);
+        c00.dispatchEvent(new Event("input", { bubbles: true }));
+        applyLocale("en");
+        handle.refreshTableLocale();
+        expect(cellAt(0, 0).value).toBe("abcdefgh");
+        applyLocale("pl");
+        handle.refreshTableLocale();
+        expect(cellAt(0, 0).value).toBe("abcdefgh");
+
+        // Blur flushes synchronously before 250 ms timer elapses.
+        c00.dispatchEvent(new FocusEvent("blur"));
+        expect(handle.getText()).toContain("[abcdefgh], [cd],");
+
+        // Undo while !dirty overwrites focused input ("abcdefgh" -> "ab") and clamps caret from 8 to 2.
+        c00.focus();
+        c00.setSelectionRange(8, 8);
+        c00.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "z",
+            code: "KeyZ",
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(c00.value).toBe("ab");
+        expect(c00.selectionStart).toBe(2);
+        expect(c00.selectionEnd).toBe(2);
+
+        // XSS payload typed into a cell stays plain input text with zero injected DOM tags.
+        c00.value = "<img src=x onerror=alert(1)>";
+        c00.dispatchEvent(new Event("input", { bubbles: true }));
+        c00.dispatchEvent(new FocusEvent("blur"));
+        expect(wrap().querySelector("img")).toBeNull();
+        expect(handle.getText()).toContain("[<img src=x onerror=alert(1)>]");
+
+        // Border none & grid buttons toggle aria-pressed and stroke:.
+        barBtn(m.tbl_border_none()).click();
+        expect(handle.getText()).toContain("stroke: none,");
+        expect(barBtn(m.tbl_border_none()).getAttribute("aria-pressed")).toBe(
+          "true",
+        );
+        barBtn(m.tbl_border_grid()).click();
+        expect(handle.getText()).not.toContain("stroke:");
+        expect(barBtn(m.tbl_border_grid()).getAttribute("aria-pressed")).toBe(
+          "true",
+        );
+
+        // Add columns up to 12 -> addCol button becomes disabled.
+        for (let i = 0; i < 12; i += 1) {
+          if (!barBtn(m.tbl_add_col()).disabled)
+            barBtn(m.tbl_add_col()).click();
+        }
+        expect(handle.getText()).toContain("columns: 12,");
+        expect(barBtn(m.tbl_add_col()).disabled).toBe(true);
+
+        // Shift+Tab at (0, 0) stays safely at (0, 0); ArrowDown moves down once a second row exists.
+        barBtn(m.tbl_add_row()).click();
+        expect(barBtn(m.tbl_remove_row()).disabled).toBe(false);
+        cellAt(0, 0).focus();
+        cellAt(0, 0).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Tab",
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(document.activeElement).toBe(cellAt(0, 0));
+        cellAt(0, 0).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "ArrowDown",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(document.activeElement).toBe(cellAt(1, 0));
+        // Enter on last row does not throw or leave cell.
+        cellAt(1, 0).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(document.activeElement).toBe(cellAt(1, 0));
+
+        // Źródło button flushes dirty cell edit before revealing raw source.
+        const c10 = cellAt(1, 0);
+        c10.focus();
+        c10.value = "src-flush";
+        c10.dispatchEvent(new Event("input", { bubbles: true }));
+        barBtn(m.tbl_show_source()).click();
+        expect(host.querySelector(".cm-tbl-wrap")).toBeNull();
+        expect(handle.getText()).toContain("[src-flush]");
+
+        // Restore widget, fill to 40 rows, verify addRow disables and Tab on last cell stops at 40.
+        handle.setSelection(0);
+        while (!barBtn(m.tbl_add_row()).disabled) {
+          barBtn(m.tbl_add_row()).click();
+        }
+        expect(wrap().querySelectorAll("tbody tr")).toHaveLength(40);
+        expect(barBtn(m.tbl_add_row()).disabled).toBe(true);
+        const lastCell = cellAt(39, 11);
+        lastCell.focus();
+        lastCell.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Tab",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(wrap().querySelectorAll("tbody tr")).toHaveLength(40);
+
+        // Esc inside cell flushes dirty edit and reveals source without closing sidebar layer;
+        // a second Esc on the editor (no open tooltip/cell) closes the sidebar layer.
+        lastCell.value = "esc-flush";
+        lastCell.dispatchEvent(new Event("input", { bubbles: true }));
+        lastCell.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            code: "Escape",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(sidebarClosed).toBe(0);
+        expect(host.querySelector(".cm-tbl-wrap")).toBeNull();
+        expect(handle.getText()).toContain("[esc-flush]");
+
+        const content = host.querySelector<HTMLElement>(".cm-content")!;
+        content.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            code: "Escape",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(sidebarClosed).toBe(1);
       } finally {
         unregisterSidebar();
         applyLocale("pl");
