@@ -3235,4 +3235,57 @@ mod tests {
             assert_eq!(std::fs::read(&path).unwrap(), before);
         }
     }
+
+    // covers: spec 0015 AC-12, spellcheck defaults to true, tolerates invalid JSON types untouched, and persists false keeping unknown keys
+    #[test]
+    fn spellcheck_reads_defaults_ignores_bad_types_and_persists_false() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for bad in [
+            serde_json::json!("false"),
+            serde_json::json!(0),
+            serde_json::json!(null),
+        ] {
+            let body = serde_json::json!({
+                "locale": "pl",
+                "spellcheck": bad,
+                "future_flag": "keep-me",
+            });
+            let text = format!("{body}\n");
+            std::fs::write(&path, &text).unwrap();
+            let loaded = load_settings(&path).unwrap();
+            assert!(loaded.spellcheck, "bad value {bad} should default true");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        }
+        let saved = set_setting(&path, &SettingChange::Spellcheck(false)).unwrap();
+        assert!(!saved.spellcheck);
+        let reloaded = load_settings(&path).unwrap();
+        assert!(!reloaded.spellcheck);
+        let raw = read_settings(&path);
+        assert_eq!(raw["spellcheck"], serde_json::json!(false));
+        assert_eq!(raw["future_flag"], serde_json::json!("keep-me"));
+    }
+
+    // covers: spec 0015 AC-14, Enter shortcut combos pass set_keys while bare Enter and Shift+Enter are refused
+    #[test]
+    fn enter_shortcut_combos_pass_set_keys_and_bare_or_shift_enter_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for allowed in [
+            "Alt+Enter",
+            "Ctrl+Enter",
+            "Ctrl+Shift+Enter",
+            "Alt+Shift+Enter",
+            "Ctrl+Alt+Enter",
+        ] {
+            let saved = set_keys(&path, &key_map(&[("spell-fix", allowed)])).unwrap();
+            assert_eq!(saved.keys["spell-fix"], allowed);
+        }
+        let before = std::fs::read(&path).unwrap();
+        for rejected in ["Enter", "Shift+Enter"] {
+            let err = set_keys(&path, &key_map(&[("spell-fix", rejected)])).unwrap_err();
+            assert!(matches!(err, AppError::BadShortcut { .. }), "{rejected}");
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+    }
 }

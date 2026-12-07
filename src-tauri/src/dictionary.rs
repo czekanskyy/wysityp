@@ -348,4 +348,43 @@ mod tests {
         assert!(remove_word(&settings, "valid").is_err());
         assert_eq!(std::fs::read(&dict_path).unwrap(), bad_bytes);
     }
+
+    // covers: spec 0015 AC-6
+    #[test]
+    fn load_tolerates_bom_crlf_blank_lines_duplicates_and_corrupt_entries() {
+        let dir = TempDir::new().unwrap();
+        let settings = settings_in(&dir);
+        let dict_path = dictionary_path(&settings);
+        let raw = "\u{feff}WYSITyp\r\n\r\nwysityp\r\ntwo words\r\n12345\r\nbad-hyphen\r\n'leading\r\nO\u{2019}Connor\r\n  żółć  \r\n";
+        std::fs::write(&dict_path, raw.as_bytes()).unwrap();
+
+        let loaded = list(&settings).unwrap();
+        assert_eq!(loaded.words(), &["O'Connor", "WYSITyp", "żółć"]);
+
+        // Subsequent add rewrites clean UTF-8 LF without BOM or invalid lines.
+        let updated = add_word(&settings, "Algorytmika").unwrap();
+        assert_eq!(
+            updated.words(),
+            &["Algorytmika", "O'Connor", "WYSITyp", "żółć"]
+        );
+        let saved = std::fs::read_to_string(&dict_path).unwrap();
+        assert!(!saved.starts_with('\u{feff}'));
+        assert!(!saved.contains('\r'));
+        assert_eq!(saved, "Algorytmika\nO'Connor\nWYSITyp\nżółć\n");
+    }
+
+    // covers: spec 0015 AC-6
+    #[test]
+    fn remove_whitespace_is_noop_and_bare_settings_filename_resolves_locally() {
+        let dir = TempDir::new().unwrap();
+        let settings = settings_in(&dir);
+        add_word(&settings, "WYSITyp").unwrap();
+
+        let after_blank = remove_word(&settings, "   ").unwrap();
+        assert_eq!(after_blank.words(), &["WYSITyp"]);
+        assert_eq!(
+            dictionary_path(Path::new("settings.json")),
+            Path::new(".").join(DICTIONARY_FILE_NAME)
+        );
+    }
 }

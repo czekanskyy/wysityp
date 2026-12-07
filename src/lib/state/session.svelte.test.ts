@@ -4626,4 +4626,507 @@ describe("spell corrections menu, Alt+Enter, ignore, and add to dictionary (spec
       stage.unmount();
     }
   });
+
+  // covers: spec 0015 AC-8, AC-9
+  it("keeps underlines across source, split, and page views, discards out-of-order checkSpelling replies, resets debounce, skips empty docs, and fails silently on IPC error", async () => {
+    const encoder = new TextEncoder();
+    const issueFor = (text: string, word: string) => {
+      const idx = text.indexOf(word);
+      const start_byte = encoder.encode(text.slice(0, idx)).length;
+      return {
+        start_byte,
+        end_byte: start_byte + encoder.encode(word).length,
+        word,
+      };
+    };
+
+    const initial = "Tekst typoo\n";
+    api.restoreSession.mockResolvedValue({
+      files: [
+        {
+          path: "C:\\Data\\drafts\\views.typ",
+          text: initial,
+          fingerprint: { size: initial.length, modified: 1 },
+          draft: true,
+          template: false,
+        },
+      ],
+      active: "C:\\Data\\drafts\\views.typ",
+    });
+    api.renderNote.mockResolvedValue({
+      pages: [],
+      diagnostics: [],
+      revision: 1,
+    });
+    api.checkSpelling.mockResolvedValue([issueFor(initial, "typoo")]);
+
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+
+    const session = await start(settings({ autosave: false }));
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      // Split -> source -> page (rendered) all keep the .cm-spell-err mark intact.
+      expect(session.viewMode).toBe("split");
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+      session.setView("source");
+      await settle();
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+      session.setView("rendered");
+      await settle();
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+
+      // Rapid consecutive edits reset the 350ms debounce timer.
+      vi.useFakeTimers();
+      api.checkSpelling.mockReset();
+      const firstEdit = "Pierwszy bladzik";
+      const secondEdit = "Drugi nowyy";
+      let resolveFirst!: (v: ReturnType<typeof issueFor>[]) => void;
+      let resolveSecond!: (v: ReturnType<typeof issueFor>[]) => void;
+      api.checkSpelling
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirst = resolve;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveSecond = resolve;
+            }),
+        );
+
+      session.editor?.setText(firstEdit);
+      session.onEditorChange(firstEdit);
+      vi.advanceTimersByTime(200);
+      session.onEditorChange(firstEdit);
+      vi.advanceTimersByTime(200);
+      expect(api.checkSpelling).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(150);
+      expect(api.checkSpelling).toHaveBeenCalledTimes(1);
+
+      // Second check starts while first is still in flight; second resolves first, stale first resolves last and is ignored.
+      session.editor?.setText(secondEdit);
+      session.onEditorChange(secondEdit);
+      vi.advanceTimersByTime(350);
+      expect(api.checkSpelling).toHaveBeenCalledTimes(2);
+
+      resolveSecond([issueFor(secondEdit, "nowyy")]);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(document.querySelector(".cm-spell-err")?.textContent).toBe(
+        "nowyy",
+      );
+
+      resolveFirst([issueFor(firstEdit, "bladzik")]);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+      expect(document.querySelector(".cm-spell-err")?.textContent).toBe(
+        "nowyy",
+      );
+
+      // Empty document clears issues without calling checkSpelling IPC.
+      api.checkSpelling.mockClear();
+      session.editor?.setText("");
+      await session.runSpellcheck();
+      expect(api.checkSpelling).not.toHaveBeenCalled();
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(0);
+
+      // Background checkSpelling failure never shows an error toast.
+      const toastsBefore = session.toasts.length;
+      api.checkSpelling.mockRejectedValueOnce(new Error("engine busy"));
+      session.editor?.setText("Tekst typoo");
+      await session.runSpellcheck();
+      expect(session.toasts).toHaveLength(toastsBefore);
+    } finally {
+      vi.useRealTimers();
+      stage.unmount();
+    }
+  });
+
+  // covers: spec 0015 AC-9, AC-12, AC-15
+  it("cancels pending checks and closes spellMenu on tab close, reload, toggle-off, modal, palette, view switch, edit, scroll, and stale suggestSpelling replies", async () => {
+    const encoder = new TextEncoder();
+    const issueFor = (text: string, word: string) => {
+      const idx = text.indexOf(word);
+      const start_byte = encoder.encode(text.slice(0, idx)).length;
+      return {
+        start_byte,
+        end_byte: start_byte + encoder.encode(word).length,
+        word,
+      };
+    };
+
+    const noteA = "Pierwsza typoo\n";
+    const noteB = "Druga bladzik\n";
+    api.restoreSession.mockResolvedValue({
+      files: [
+        {
+          path: "C:\\Data\\drafts\\a.typ",
+          text: noteA,
+          fingerprint: { size: noteA.length, modified: 1 },
+          draft: true,
+          template: false,
+        },
+        {
+          path: "C:\\Data\\drafts\\b.typ",
+          text: noteB,
+          fingerprint: { size: noteB.length, modified: 1 },
+          draft: true,
+          template: false,
+        },
+      ],
+      active: "C:\\Data\\drafts\\a.typ",
+    });
+    api.renderNote.mockResolvedValue({
+      pages: [],
+      diagnostics: [],
+      revision: 1,
+    });
+    api.checkSpelling.mockImplementation(async (src: string) => {
+      const out = [];
+      for (const word of ["typoo", "bladzik", "nowyy"]) {
+        if (src.includes(word)) out.push(issueFor(src, word));
+      }
+      return out;
+    });
+    api.saveNote.mockResolvedValue({
+      path: "C:\\Data\\drafts\\a.typ",
+      fingerprint: { size: noteA.length, modified: 2 },
+    });
+
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+
+    const session = await start(settings({ autosave: false }));
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+
+      // Out-of-order suggestSpelling replies: slow request 1 is discarded after fast request 2.
+      let resolveSug1!: (v: string[]) => void;
+      let resolveSug2!: (v: string[]) => void;
+      api.suggestSpelling
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveSug1 = resolve;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveSug2 = resolve;
+            }),
+        );
+
+      session.openSpellMenu({
+        issue: { from: 9, to: 14, word: "typoo" },
+        at: { x: 80, y: 80 },
+      });
+      session.openSpellMenu({
+        issue: { from: 0, to: 8, word: "Pierwsza" },
+        at: { x: 120, y: 100 },
+      });
+      resolveSug2(["pierwszy"]);
+      await settle();
+      expect(session.spellMenu?.word).toBe("Pierwsza");
+      expect(session.spellMenu?.suggestions).toEqual(["pierwszy"]);
+      resolveSug1(["typo"]);
+      await settle();
+      expect(session.spellMenu?.word).toBe("Pierwsza");
+      expect(session.spellMenu?.suggestions).toEqual(["pierwszy"]);
+
+      // Modal open, palette open, view switch, editor edit, and .cm-scroller scroll all close spellMenu.
+      session.openSettings();
+      expect(session.spellMenu).toBeNull();
+      session.closeSettings();
+
+      api.suggestSpelling.mockResolvedValue(["typo"]);
+      const openOne = async () => {
+        session.openSpellMenu({
+          issue: { from: 9, to: 14, word: "typoo" },
+          at: { x: 80, y: 80 },
+        });
+        await settle();
+        expect(session.spellMenu).not.toBeNull();
+      };
+
+      await openOne();
+      session.openPalette("commands");
+      expect(session.spellMenu).toBeNull();
+      session.closePalette();
+
+      await openOne();
+      session.setView("source");
+      expect(session.spellMenu).toBeNull();
+
+      await openOne();
+      const cmScroller = document.querySelector<HTMLElement>(".cm-scroller")!;
+      cmScroller.dispatchEvent(new Event("scroll"));
+      expect(session.spellMenu).toBeNull();
+
+      await openOne();
+      session.onEditorChange("Pierwsza typoo!\n");
+      expect(session.spellMenu).toBeNull();
+
+      // Reloading active tab closes open spellMenu and rechecks reloaded text.
+      await openOne();
+      const reloadedA = "Po przeładowaniu nowyy\n";
+      api.openNote.mockResolvedValueOnce({
+        path: "C:\\Data\\drafts\\a.typ",
+        text: reloadedA,
+        fingerprint: { size: reloadedA.length, modified: 3 },
+      });
+      await session.reloadFromDisk();
+      await settle();
+      expect(session.spellMenu).toBeNull();
+      expect(document.querySelector(".cm-spell-err")?.textContent).toBe(
+        "nowyy",
+      );
+
+      // Toggling spellcheck off cancels pending 80ms loading timer / in-flight suggestSpelling.
+      vi.useFakeTimers();
+      let resolvePendingSug!: (v: string[]) => void;
+      api.suggestSpelling.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePendingSug = resolve;
+          }),
+      );
+      session.openSpellMenu({
+        issue: { from: 17, to: 22, word: "nowyy" },
+        at: { x: 80, y: 80 },
+      });
+      api.setSetting.mockResolvedValueOnce(
+        settings({ autosave: false, spellcheck: false }),
+      );
+      await session.setSetting({ key: "spellcheck", value: false });
+      vi.advanceTimersByTime(100);
+      resolvePendingSug(["nowy"]);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(session.spellMenu).toBeNull();
+
+      api.setSetting.mockResolvedValueOnce(
+        settings({ autosave: false, spellcheck: true }),
+      );
+      await session.setSetting({ key: "spellcheck", value: true });
+      vi.useRealTimers();
+      await settle();
+
+      // Closing active tab closes open spellMenu, cancels pending checks, and rechecks the neighbor tab.
+      await openOne();
+      api.checkSpelling.mockClear();
+      await session.closeTab(session.tabs[0]!.id);
+      await settle();
+      expect(session.spellMenu).toBeNull();
+      expect(session.active?.key).toBe("C:\\Data\\drafts\\b.typ");
+      expect(api.checkSpelling).toHaveBeenCalledWith(noteB);
+      expect(document.querySelector(".cm-spell-err")?.textContent).toBe(
+        "bladzik",
+      );
+    } finally {
+      vi.useRealTimers();
+      stage.unmount();
+    }
+  });
+
+  // covers: spec 0015 AC-7, AC-11, AC-15, AC-16
+  it("handles fast reply vs error fallback, Esc vs outside-click focus restore, addSpellWord failure keeping underline, session ignore across repeated words, spell-fix guards, and PL/EN copy switch", async () => {
+    const encoder = new TextEncoder();
+    const allIssuesFor = (text: string, words: string[]) => {
+      const out: { start_byte: number; end_byte: number; word: string }[] = [];
+      for (const word of words) {
+        let pos = 0;
+        while ((pos = text.indexOf(word, pos)) !== -1) {
+          const start_byte = encoder.encode(text.slice(0, pos)).length;
+          out.push({
+            start_byte,
+            end_byte: start_byte + encoder.encode(word).length,
+            word,
+          });
+          pos += word.length;
+        }
+      }
+      return out.sort((a, b) => a.start_byte - b.start_byte);
+    };
+
+    const noteA = "O'Conor i o\u2019conor oraz typoo\n";
+    const noteB = "Drugi O'Conor\n";
+    api.restoreSession.mockResolvedValue({
+      files: [
+        {
+          path: "C:\\Data\\drafts\\repA.typ",
+          text: noteA,
+          fingerprint: { size: noteA.length, modified: 1 },
+          draft: true,
+          template: false,
+        },
+        {
+          path: "C:\\Data\\drafts\\repB.typ",
+          text: noteB,
+          fingerprint: { size: noteB.length, modified: 1 },
+          draft: true,
+          template: false,
+        },
+      ],
+      active: "C:\\Data\\drafts\\repA.typ",
+    });
+    api.renderNote.mockResolvedValue({
+      pages: [],
+      diagnostics: [],
+      revision: 1,
+    });
+    api.checkSpelling.mockImplementation(async (src: string) =>
+      allIssuesFor(src, ["O'Conor", "o\u2019conor", "typoo"]),
+    );
+
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+
+    const session = await start(settings({ autosave: false }));
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(3);
+
+      // Fast suggestSpelling reply (< 80ms) opens directly with suggestions and never enters loading state.
+      vi.useFakeTimers();
+      api.suggestSpelling.mockResolvedValueOnce(["typo"]);
+      session.openSpellMenu({
+        issue: { from: 23, to: 28, word: "typoo" },
+        at: { x: 100, y: 100 },
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(session.spellMenu?.loading).toBe(false);
+      expect(session.spellMenu?.suggestions).toEqual(["typo"]);
+      // Advancing past 80ms must not overwrite suggestions with loading.
+      vi.advanceTimersByTime(100);
+      expect(session.spellMenu?.loading).toBe(false);
+      expect(session.spellMenu?.suggestions).toEqual(["typo"]);
+      vi.useRealTimers();
+      await settle();
+
+      // Esc restores focus to editor; outside click does not call editor.focus().
+      const focusSpy = vi.spyOn(session.editor!, "focus");
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await settle();
+      expect(session.spellMenu).toBeNull();
+      expect(focusSpy).toHaveBeenCalledTimes(1);
+
+      focusSpy.mockClear();
+      api.suggestSpelling.mockRejectedValueOnce(new Error("ipc failed"));
+      session.openSpellMenu({
+        issue: { from: 23, to: 28, word: "typoo" },
+        at: { x: 100, y: 100 },
+      });
+      await settle();
+      // Failed suggestSpelling falls back cleanly to empty suggestions (not stuck loading).
+      expect(session.spellMenu?.loading).toBe(false);
+      expect(session.spellMenu?.suggestions).toEqual([]);
+      document.body.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true }),
+      );
+      await settle();
+      expect(session.spellMenu).toBeNull();
+      expect(focusSpy).not.toHaveBeenCalled();
+
+      // addSpellWord failure surfaces error toast and KEEPS the underline in the editor.
+      api.addDictionaryWord.mockRejectedValueOnce(new Error("disk full"));
+      await session.addSpellWord("typoo");
+      await settle();
+      expect(session.toasts.at(-1)?.type).toBe("err");
+      expect(session.toasts.at(-1)?.text).toBe(
+        "Nie udało się zapisać słowa w słowniku.",
+      );
+      expect(
+        [...document.querySelectorAll(".cm-spell-err")].map(
+          (el) => el.textContent,
+        ),
+      ).toContain("typoo");
+
+      // Session ignore hides every repeated occurrence (mixed casing + curly apostrophe) in this tab and across tabs.
+      session.ignoreSpellWord("O'Conor");
+      await settle();
+      expect(
+        [...document.querySelectorAll(".cm-spell-err")].map(
+          (el) => el.textContent,
+        ),
+      ).toEqual(["typoo"]);
+      await session.focusTab(session.tabs[1]!.id);
+      await settle();
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(0);
+      await session.focusTab(session.tabs[0]!.id);
+      await settle();
+
+      // perform("spell-fix") guards: refuses when settings modal open, on start page, or when spellcheck off.
+      session.openSettings();
+      expect(session.perform("spell-fix")).toBe(false);
+      session.closeSettings();
+
+      session.showStart();
+      expect(session.perform("spell-fix")).toBe(false);
+      session.backToTabs();
+
+      api.setSetting.mockResolvedValueOnce(
+        settings({ autosave: false, spellcheck: false }),
+      );
+      await session.setSetting({ key: "spellcheck", value: false });
+      expect(session.perform("spell-fix")).toBe(false);
+
+      api.setSetting.mockResolvedValueOnce(
+        settings({ autosave: false, spellcheck: true }),
+      );
+      await session.setSetting({ key: "spellcheck", value: true });
+      await settle();
+
+      const openFixSpy = vi.spyOn(session.editor!, "openSpellFixAtCaret");
+      const rafCallbacks: FrameRequestCallback[] = [];
+      const rafSpy = vi
+        .spyOn(window, "requestAnimationFrame")
+        .mockImplementation((cb) => {
+          rafCallbacks.push(cb);
+          return rafCallbacks.length;
+        });
+      try {
+        expect(session.perform("spell-fix")).toBe(true);
+        for (const cb of rafCallbacks) cb(0);
+        expect(openFixSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        rafSpy.mockRestore();
+      }
+
+      // Live locale switch PL -> EN updates spellMenuCopy immediately.
+      expect(session.spellMenuCopy.addToDictionary).toBe("Dodaj do słownika");
+      api.setLocale.mockResolvedValueOnce(
+        settings({ autosave: false, locale: "en" }),
+      );
+      await session.changeLocale("en");
+      await settle();
+      expect(session.spellMenuCopy).toEqual({
+        label: "Spelling corrections",
+        loading: "Finding suggestions…",
+        noSuggestions: "No suggestions",
+        addToDictionary: "Add to dictionary",
+        ignoreInSession: "Ignore in session",
+      });
+    } finally {
+      vi.useRealTimers();
+      stage.unmount();
+    }
+  });
 });

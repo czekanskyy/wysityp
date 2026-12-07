@@ -61,6 +61,28 @@ describe("mapByteRangesToUtf16", () => {
     expect(mapped).toHaveLength(1);
     expect(source.slice(mapped[0]!.from, mapped[0]!.to)).toBe("typoo");
   });
+
+  // covers: spec 0015 AC-2, AC-8
+  it("maps CRLF lines with surrogate pairs and sorts out-of-order byte spans", () => {
+    const source = "🎓pierwszyy\r\nZażółć → 🧮drugii\r\nostatnii";
+    const third = issueFor(source, "ostatnii");
+    const second = issueFor(source, "drugii");
+    const first = issueFor(source, "pierwszyy");
+
+    expect(mapByteRangesToUtf16("", [first])).toEqual([]);
+    expect(mapByteRangesToUtf16(source, [])).toEqual([]);
+
+    // Deliberately pass issues unsorted to verify sorted UTF-16 output.
+    const mapped = mapByteRangesToUtf16(source, [third, first, second]);
+    expect(mapped.map((r) => source.slice(r.from, r.to))).toEqual([
+      "pierwszyy",
+      "drugii",
+      "ostatnii",
+    ]);
+    // 🎓 occupies 2 UTF-16 code units before "pierwszyy".
+    expect(mapped[0]!.from).toBe(2);
+    expect(mapped[0]!.to).toBe(11);
+  });
 });
 
 describe("filterSpellIssues", () => {
@@ -84,6 +106,11 @@ describe("preserveReplacementCase", () => {
     expect(preserveReplacementCase("Ksiazka", "książka")).toBe("Książka");
     expect(preserveReplacementCase("Theorm", "theorem")).toBe("Theorem");
     expect(preserveReplacementCase("Zolc", "żółć")).toBe("Żółć");
+    expect(preserveReplacementCase("Ćwiczeniee", "ćwiczenie")).toBe(
+      "Ćwiczenie",
+    );
+    expect(preserveReplacementCase("Łodz", "łódź")).toBe("Łódź");
+    expect(preserveReplacementCase("Ksiazka", "")).toBe("");
   });
 
   it("leaves suggestion casing untouched for lowercase, ALL-CAPS, camelCase, or proper-noun suggestions", () => {
@@ -119,7 +146,14 @@ describe("dictionary validation and error helpers", () => {
     expect(validateDictionaryInput("hyphen-word")).toBe(false);
     expect(validateDictionaryInput("'leading")).toBe(false);
     expect(validateDictionaryInput("trailing'")).toBe(false);
+    expect(validateDictionaryInput("\u2019leading")).toBe(false);
+    expect(validateDictionaryInput("trailing\u2019")).toBe(false);
     expect(validateDictionaryInput("double''quote")).toBe(false);
+    expect(validateDictionaryInput("mixed'\u2019quote")).toBe(false);
+    expect(validateDictionaryInput("'")).toBe(false);
+    expect(validateDictionaryInput("line\nbreak")).toBe(false);
+    expect(validateDictionaryInput("tab\there")).toBe(false);
+    expect(validateDictionaryInput("foo/bar")).toBe(false);
     expect(validateDictionaryInput("a".repeat(65))).toBe(false);
   });
 });
@@ -150,6 +184,17 @@ describe("active-word and menu coordinate helpers", () => {
     expect(spellMenuCoordinates(withCoords, 10, 12)).toEqual({
       x: 120,
       y: 204,
+    });
+
+    const headFallback = {
+      coordsAtPos: vi.fn((pos: number) =>
+        pos === 12 ? { left: 150, bottom: 220 } : null,
+      ),
+      dom: { getBoundingClientRect: () => ({ left: 10, top: 20 }) },
+    };
+    expect(spellMenuCoordinates(headFallback, 10, 12)).toEqual({
+      x: 150,
+      y: 224,
     });
 
     const fallback = {

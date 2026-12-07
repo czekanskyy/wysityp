@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NoteRefs } from "../bindings";
 import type { MathFormula } from "./math";
 import { EDITOR_PREF_DEFAULTS } from "./editorPrefs";
+import { DEFAULT_BINDINGS } from "./actions";
 import {
   applyEditorDiagnostics,
   createEditor,
@@ -1850,6 +1851,154 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       scroller.dispatchEvent(new Event("scroll"));
       expect(onSpellScroll).toHaveBeenCalledTimes(1);
       host.remove();
+    });
+
+    // covers: spec 0015 AC-10
+    it("falls back to posAtDOM when posAtCoords returns null and handles text-node contextmenu targets", () => {
+      const source = "Poprawny typoo koniec";
+      const onSpellMenu = vi.fn();
+      const { handle: ed, host } = mountEditor(source, {
+        rendered: false,
+        onSpellMenu,
+      });
+      const from = source.indexOf("typoo");
+      ed.setSpellIssues([{ from, to: from + 5, word: "typoo" }], source);
+
+      const view = EditorView.findFromDOM(host.querySelector(".cm-editor")!)!;
+      vi.spyOn(view, "posAtCoords").mockReturnValue(null);
+
+      const spellSpan = host.querySelector<HTMLElement>(".cm-spell-err")!;
+      const textNode = spellSpan.firstChild!;
+      expect(textNode.nodeType).toBe(Node.TEXT_NODE);
+      const evt = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 77,
+        clientY: 88,
+      });
+      textNode.dispatchEvent(evt);
+      expect(evt.defaultPrevented).toBe(true);
+      expect(onSpellMenu).toHaveBeenCalledWith({
+        issue: { from, to: from + 5, word: "typoo" },
+        at: { x: 77, y: 88 },
+      });
+
+      // Right clicking empty .cm-content margin leaves default menu alone.
+      onSpellMenu.mockClear();
+      const content = host.querySelector<HTMLElement>(".cm-content")!;
+      const marginEvt = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 400,
+        clientY: 400,
+      });
+      content.dispatchEvent(marginEvt);
+      expect(marginEvt.defaultPrevented).toBe(false);
+      expect(onSpellMenu).not.toHaveBeenCalled();
+    });
+
+    // covers: spec 0015 AC-9, AC-11, AC-14
+    it("opens spell fix even on a suppressed active word, obeys rebound keys, rejects invalid ranges, and isolates history both sides", () => {
+      const source = "Poprawny typoo koniec";
+      const onSpellMenu = vi.fn();
+      const { handle: ed, host } = mountEditor(source, {
+        rendered: false,
+        onSpellMenu,
+      });
+      const view = EditorView.findFromDOM(host.querySelector(".cm-editor")!)!;
+      const from = source.indexOf("typoo");
+
+      // Active-word typing suppresses the decoration, yet Alt+Enter still opens the menu.
+      view.dispatch({
+        changes: { from: from + 4, to: from + 5, insert: "o" },
+        selection: { anchor: from + 5 },
+        userEvent: "input.type",
+      });
+      ed.setSpellIssues([{ from, to: from + 5, word: "typoo" }], source);
+      expect(spellSnapshot(ed.getState()).decorations).toBe(0);
+      expect(ed.openSpellFixAtCaret()).toBe(true);
+      expect(onSpellMenu).toHaveBeenCalledTimes(1);
+
+      // Rebinding spell-fix to Ctrl+Enter makes Alt+Enter a no-op and Ctrl+Enter open the menu.
+      onSpellMenu.mockClear();
+      ed.setKeys({ ...DEFAULT_BINDINGS, "spell-fix": "Ctrl+Enter" });
+      const content = host.querySelector<HTMLElement>(".cm-content")!;
+      content.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          code: "Enter",
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(onSpellMenu).not.toHaveBeenCalled();
+      content.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          code: "Enter",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(onSpellMenu).toHaveBeenCalledTimes(1);
+
+      // spellcheck off makes openSpellFixAtCaret return false.
+      ed.setPrefs({ ...EDITOR_PREF_DEFAULTS, spellcheck: false });
+      expect(ed.openSpellFixAtCaret()).toBe(false);
+      ed.setPrefs({ ...EDITOR_PREF_DEFAULTS, spellcheck: true });
+      ed.setSpellIssues([{ from, to: from + 5, word: "typoo" }], source);
+
+      // Out-of-bounds or inverted replaceSpellWord returns false cleanly.
+      expect(ed.replaceSpellWord(-1, 2, "x")).toBe(false);
+      expect(ed.replaceSpellWord(5, 5, "x")).toBe(false);
+      expect(ed.replaceSpellWord(5, 2, "x")).toBe(false);
+      expect(ed.replaceSpellWord(0, source.length + 10, "x")).toBe(false);
+
+      // Typing after replaceSpellWord stays in its own undo step (isolated both before and after).
+      expect(ed.replaceSpellWord(from, from + 5, "typo")).toBe(true);
+      view.dispatch({
+        changes: {
+          from: ed.getText().length,
+          to: ed.getText().length,
+          insert: "?",
+        },
+        selection: { anchor: ed.getText().length + 1 },
+        userEvent: "input.type",
+      });
+      expect(ed.getText()).toBe("Poprawny typo koniec?");
+      // 1st undo reverts only the trailing "?".
+      ed.undo();
+      expect(ed.getText()).toBe("Poprawny typo koniec");
+      // 2nd undo reverts only the spelling replacement.
+      ed.undo();
+      expect(ed.getText()).toBe(source);
+    });
+
+    // covers: spec 0015 AC-9
+    it("does not arm active-word suppression for non-collapsed selection edits and clears it on undo", () => {
+      const source = "typoo koniec";
+      const { handle: ed, host } = mountEditor(source, { rendered: false });
+      const view = EditorView.findFromDOM(host.querySelector(".cm-editor")!)!;
+
+      // Non-collapsed selection after user edit must not arm suppression.
+      view.dispatch({
+        changes: { from: 4, to: 5, insert: "o" },
+        selection: { anchor: 0, head: 5 },
+        userEvent: "input.type",
+      });
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBeNull();
+
+      // Arm suppression via normal collapsed input, then undo -> non-input/delete docChanged clears it.
+      view.dispatch({
+        changes: { from: 5, to: 5, insert: "x" },
+        selection: { anchor: 6 },
+        userEvent: "input.type",
+      });
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBe(6);
+      ed.undo();
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBeNull();
     });
   });
 });

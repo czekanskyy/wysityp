@@ -1910,4 +1910,36 @@ mod tests {
         assert_eq!(issues_final.len(), 1);
         assert_eq!(issues_final[0].word, "WYSITyp");
     }
+
+    // covers: spec 0015 AC-5, AC-6, AC-7
+    #[test]
+    fn list_dictionary_syncs_external_disk_edits_into_app_state_and_requires_ready_settings() {
+        let unready = AppState::new();
+        assert!(super::settings_file(&unready).is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let settings_path = dir.path().join("settings.json");
+        let state = AppState::new();
+        *state.settings_file.lock().unwrap() = Some(settings_path.clone());
+
+        // Simulate external edit to dictionary.txt (with BOM and CRLF).
+        let dict_path = crate::dictionary::dictionary_path(&settings_path);
+        std::fs::write(&dict_path, "\u{feff}Kwantyfikatorx\r\nO\u{2019}Connor\r\n").unwrap();
+
+        let reloaded = crate::dictionary::list(&settings_path).unwrap();
+        let words = super::replace_user_dictionary(&state, reloaded).unwrap();
+        assert_eq!(words, vec!["Kwantyfikatorx", "O'Connor"]);
+
+        let snap = super::user_dictionary_snapshot(&state).unwrap();
+        assert!(
+            crate::spellcheck::check_source("Kwantyfikatorx O'Connor", &snap)
+                .unwrap()
+                .is_empty()
+        );
+        let sugs = crate::spellcheck::suggest_word("Kwantyfikatory", "pl", &snap).unwrap();
+        assert!(
+            sugs.iter().any(|s| s == "Kwantyfikatorx"),
+            "expected Kwantyfikatorx in {sugs:?}"
+        );
+    }
 }

@@ -190,4 +190,87 @@ describe("SettingsDictionary", () => {
       "disk full",
     );
   });
+
+  it("skips loading while inactive, handles idempotent duplicates, surfaces remove errors, guards stale loads, and switches PL/EN copy", async () => {
+    const list = vi.fn(async () => ["WYSITyp"]);
+    const { props } = await show({ active: false, list });
+    expect(list).not.toHaveBeenCalled();
+
+    // Activating loads dictionary.txt.
+    props.active = true;
+    await settle();
+    expect(list).toHaveBeenCalledTimes(1);
+
+    // Idempotent duplicate submission clears input with zero alerts.
+    const add = vi.fn(async () => ["WYSITyp"]);
+    props.add = add;
+    const input = document.querySelector<HTMLInputElement>(".st-dict-input")!;
+    input.value = "wysityp";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    key(input, "Enter");
+    await settle();
+    expect(add).toHaveBeenCalledWith("wysityp");
+    expect(input.value).toBe("");
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+
+    // Failed remove surfaces dictSaveFailed alert and keeps word visible.
+    props.remove = vi.fn(async () => {
+      throw new Error("readonly");
+    });
+    const removeBtn = [...document.querySelectorAll("button")].find(
+      (btn) => accessibleName(btn) === props.copy.dictRemove("WYSITyp"),
+    )!;
+    removeBtn.click();
+    await settle();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      props.copy.dictSaveFailed,
+    );
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "readonly",
+    );
+
+    // Stale list() reply resolving after add() does not clobber the newer list.
+    let resolveStaleList!: (words: string[]) => void;
+    props.list = vi.fn(
+      () =>
+        new Promise<string[]>((resolve) => {
+          resolveStaleList = resolve;
+        }),
+    );
+    props.active = false;
+    await settle();
+    props.active = true;
+    await settle();
+
+    props.add = vi.fn(async () => ["Nowe", "WYSITyp"]);
+    input.value = "Nowe";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    key(input, "Enter");
+    await settle();
+    resolveStaleList(["Stare"]);
+    await settle();
+    expect(
+      [...document.querySelectorAll(".st-dict-word")].map((el) =>
+        el.textContent?.trim(),
+      ),
+    ).toEqual(["Nowe", "WYSITyp"]);
+
+    // Live locale switch PL -> EN updates heading, placeholder, and accessible Remove labels.
+    initLocale("en");
+    try {
+      const enCopy = settingsCopy();
+      props.copy = enCopy;
+      await settle();
+      expect(document.querySelector("#st-dict-heading")?.textContent).toBe(
+        enCopy.dictHeading,
+      );
+      expect(input.placeholder).toBe(enCopy.dictPlaceholder);
+      const enRemove = [...document.querySelectorAll("button")].find(
+        (btn) => accessibleName(btn) === enCopy.dictRemove("WYSITyp"),
+      );
+      expect(enRemove).toBeDefined();
+    } finally {
+      initLocale("pl");
+    }
+  });
 });

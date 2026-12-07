@@ -106,6 +106,22 @@ function fakeSession(over: Record<string, unknown> = {}) {
     problemsOpen: false,
     problemsHeight: 200,
     selectionToolbar: null as EditorSelectionRect | null,
+    spellMenu: null as {
+      id: number;
+      from: number;
+      to: number;
+      word: string;
+      at: { x: number; y: number };
+      suggestions: string[];
+      loading: boolean;
+    } | null,
+    spellMenuCopy: {
+      label: "Poprawki pisowni",
+      loading: "Szukam poprawek…",
+      noSuggestions: "Brak podpowiedzi",
+      addToDictionary: "Dodaj do słownika",
+      ignoreInSession: "Ignoruj w tej sesji",
+    },
     toolbarMode: "compact" as "compact" | "full",
     statusBarOn: true,
     previewTabsOn: true,
@@ -262,6 +278,12 @@ function fakeSession(over: Record<string, unknown> = {}) {
     dismissSelectionToolbar: vi.fn(() => {
       session.selectionToolbar = null;
     }),
+    closeSpellMenu: vi.fn(() => {
+      session.spellMenu = null;
+    }),
+    applySpellSuggestion: vi.fn(),
+    addSpellWord: vi.fn(async () => {}),
+    ignoreSpellWord: vi.fn(),
     runEditorFormat: vi.fn(),
     editSelectionInSource: vi.fn(async () => {}),
     jumpToTabDiagnostic: vi.fn(async () => {}),
@@ -738,5 +760,64 @@ describe("NoteStage page-view break guides, click-at-end, and Ctrl+Wheel zoom", 
     session.problemsOpen = false;
     flushSync();
     expect(dock.classList.contains("pb-open")).toBe(false);
+  });
+
+  // covers: spec 0015 AC-10, AC-15
+  it("re-mounts spell Menu via {#key} when re-opening directly on a second misspelled word and closes on .pg-scroll", async () => {
+    const { session } = fakeSession({
+      viewMode: "rendered",
+      spellMenu: {
+        id: 1,
+        from: 0,
+        to: 5,
+        word: "Typoo",
+        at: { x: 90, y: 110 },
+        suggestions: ["typo"],
+        loading: false,
+      },
+    });
+    await settle();
+
+    const firstMenu = document.querySelector<HTMLElement>(".menu.spell-menu")!;
+    expect(firstMenu).not.toBeNull();
+    // Mounted outside .pg-sheet so it never inherits --pz zoom.
+    expect(firstMenu.closest(".pg-sheet")).toBeNull();
+    expect(
+      [...firstMenu.querySelectorAll("button.menu-item")].map((el) =>
+        el.textContent?.trim(),
+      ),
+    ).toEqual(["Typo", "Dodaj do słownika", "Ignoruj w tej sesji"]);
+
+    // Directly re-open on a second misspelled word with a new open ID -> {#key} mounts a fresh DOM node.
+    session.spellMenu = {
+      id: 2,
+      from: 10,
+      to: 16,
+      word: "drugii",
+      at: { x: 220, y: 160 },
+      suggestions: [],
+      loading: false,
+    };
+    await settle();
+
+    const secondMenu = document.querySelector<HTMLElement>(".menu.spell-menu")!;
+    expect(secondMenu).not.toBeNull();
+    expect(secondMenu).not.toBe(firstMenu);
+    const items = [
+      ...secondMenu.querySelectorAll<HTMLButtonElement>("button.menu-item"),
+    ];
+    expect(items.map((el) => el.textContent?.trim())).toEqual([
+      "Brak podpowiedzi",
+      "Dodaj do słownika",
+      "Ignoruj w tej sesji",
+    ]);
+    expect(items[0]!.disabled).toBe(true);
+
+    // Scrolling .pg-scroll closes the spell menu without stealing focus.
+    const scroll = document.querySelector<HTMLElement>(".pg-scroll")!;
+    scroll.dispatchEvent(new Event("scroll"));
+    await settle();
+    expect(session.closeSpellMenu).toHaveBeenCalledWith(false);
+    expect(document.querySelector(".menu.spell-menu")).toBeNull();
   });
 });

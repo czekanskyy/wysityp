@@ -997,4 +997,152 @@ Email kowalski@pwr.edu.pl oraz (jan.nowak@pwr.edu.pl).
         let fallback = suggest_word("ksiazka", "de", &empty_dict()).unwrap();
         assert_eq!(fallback.first().map(String::as_str), Some("książka"));
     }
+
+    // covers: spec 0015 AC-1
+    #[test]
+    fn warmup_is_idempotent_across_repeated_calls() {
+        warmup().expect("first warmup succeeds");
+        warmup().expect("second warmup succeeds");
+    }
+
+    // covers: spec 0015 AC-2
+    #[test]
+    fn empty_and_whitespace_source_return_no_issues() {
+        assert!(check_source("", &empty_dict()).unwrap().is_empty());
+        assert!(
+            check_source("   \n\t\r\n   ", &empty_dict())
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    // covers: spec 0015 AC-2
+    #[test]
+    fn polish_inflections_diacritics_and_mixed_english_inflections_pass() {
+        let src = "\
+Żółć, Źdźbło, Ścieżka, Łódź, Ćwiczenie oraz Ącki? \
+Zajmujemy się całkowaniem równań różniczkowych i twierdzeniami, które rozwiązywaliśmy. \
+We are computing eigenvalues, matrices, and theorems across derivatives.";
+        let flagged = issue_words(src, &empty_dict());
+        assert_eq!(flagged, vec!["Ącki"]);
+    }
+
+    // covers: spec 0015 AC-2
+    #[test]
+    fn multibyte_utf8_and_emoji_preserve_exact_byte_offsets() {
+        let src = "Zażółć 🎓 gęślą → pierwszyy 🧮 żółćć\r\nNastępna linia ostatnii!";
+        let issues = check_source(src, &empty_dict()).unwrap();
+        let words: Vec<&str> = issues.iter().map(|i| i.word.as_str()).collect();
+        assert_eq!(words, vec!["pierwszyy", "żółćć", "ostatnii"]);
+        for issue in &issues {
+            assert_eq!(
+                &src[issue.start_byte as usize..issue.end_byte as usize],
+                issue.word
+            );
+            assert!(src.is_char_boundary(issue.start_byte as usize));
+            assert!(src.is_char_boundary(issue.end_byte as usize));
+        }
+        for pair in issues.windows(2) {
+            assert!(pair[0].end_byte <= pair[1].start_byte);
+        }
+    }
+
+    // covers: spec 0015 AC-4
+    #[test]
+    fn outer_apostrophes_hyphens_and_quotes_strip_with_exact_byte_spans() {
+        let src = "'typoo' \u{2019}drugii\u{2019} -trzecii- \"czwartyy\" \u{201e}piątyy\u{201d} \u{00ab}szóstyy\u{00bb} (siódmyy)";
+        let flagged = issue_words(src, &empty_dict());
+        assert_eq!(
+            flagged,
+            vec![
+                "typoo", "drugii", "trzecii", "czwartyy", "piątyy", "szóstyy", "siódmyy"
+            ]
+        );
+    }
+
+    // covers: spec 0015 AC-4
+    #[test]
+    fn possessives_contractions_and_user_dict_possessives_behave_as_specified() {
+        let dict = UserDictionary::from_words(["O'Connor"]);
+        let src = "\
+Student's and student\u{2019}s notes on O'Connor's and O\u{2019}Connor\u{2019}s proof. \
+All-caps STUDENT'S is skipped, while typoo's and x's stem rules apply.";
+        let flagged = issue_words(src, &dict);
+        // `STUDENT'S` is all-caps (>=2 alphabetic chars) -> skipped; `typoo's` -> flagged.
+        // `x's` has 1-char stem `x` (fails stem >= 2) and is not in dictionaries -> flagged.
+        assert_eq!(flagged, vec!["typoo's", "x's"]);
+    }
+
+    // covers: spec 0015 AC-4
+    #[test]
+    fn camel_case_is_checked_while_acronyms_digits_units_and_overlong_tokens_are_skipped() {
+        let huge = "a".repeat(spellbook::MAX_WORD_LEN + 5);
+        let src = format!(
+            "Skróty PDF CPU AGH HTML JSON AI i cyfry 123 3.14 20px v2 x1 H2O oraz camelCase myVariable WYSITyp {huge}."
+        );
+        let flagged = issue_words(&src, &empty_dict());
+        assert_eq!(flagged, vec!["camelCase", "myVariable", "WYSITyp"]);
+
+        // Adding camelCase words to user_dict accepts them case-insensitively.
+        let dict = UserDictionary::from_words(["camelCase", "myVariable", "WYSITyp"]);
+        assert!(issue_words(&src, &dict).is_empty());
+    }
+
+    // covers: spec 0015 AC-4
+    #[test]
+    fn hyphenated_split_fallback_handles_multiple_typos_digits_and_double_hyphens() {
+        let dict = UserDictionary::from_words(["O'Connor"]);
+        // Technical identifiers with digits (`UTF-8`, `ISO-8859`) are skipped whole;
+        // alphabetic hyphenated compounds split and flag only misspelled parts.
+        let src = "pierwszyy-drugii typoo--trzecii UTF-8 ISO-8859 a-b O'Connor-piątyy";
+        let flagged = issue_words(src, &dict);
+        assert_eq!(
+            flagged,
+            vec!["pierwszyy", "drugii", "typoo", "trzecii", "piątyy"]
+        );
+    }
+
+    // covers: spec 0015 AC-3, AC-4
+    #[test]
+    fn cst_checks_block_control_flow_and_slash_prose_while_skipping_links_and_paths() {
+        let src = "\
+#block(fill: luma(240))[Blok blokk]
+#if true [Warunek warunekk]
+#for x in (1,) [Pętla petlaa]
+#let f(x) = [Funkcja funkcjaa]
+Zobacz https://typoo.example/abc i mailto:typoo@pwr.edu.pl oraz C:\\Users\\typoo.typ.
+Sprawdź typoo/drugii oraz src/lib/typoo.ts, docs/typoo.png i typoo.pdf.
+";
+        let flagged = issue_words(src, &empty_dict());
+        assert_eq!(
+            flagged,
+            vec!["blokk", "warunekk", "petlaa", "funkcjaa", "typoo", "drugii"]
+        );
+    }
+
+    // covers: spec 0015 AC-5
+    #[test]
+    fn suggestions_handle_curly_apostrophe_user_dict_distance_and_large_user_dict_cap() {
+        let custom = UserDictionary::from_words(["O'Connor", "completelydifferentword"]);
+        let sugs = suggest_word("O\u{2019}Conor", "en", &custom).unwrap();
+        assert!(
+            sugs.iter().any(|s| s == "O'Connor"),
+            "expected O'Connor in {sugs:?}"
+        );
+        assert!(!sugs.iter().any(|s| s == "completelydifferentword"));
+        assert!(!sugs.iter().any(|s| s == "O\u{2019}Conor" || s == "O'Conor"));
+
+        // Over 500 user dictionary entries skips user-dict distance scan safely while built-ins still work.
+        let letters: Vec<String> = (0..505)
+            .map(|i| {
+                let a = (b'a' + ((i / 26) % 26) as u8) as char;
+                let b = (b'a' + (i % 26) as u8) as char;
+                format!("zzzz{a}{b}word")
+            })
+            .collect();
+        let big_dict = UserDictionary::from_words(letters);
+        assert!(big_dict.words().len() > MAX_USER_DICT_FOR_SUGGEST);
+        let fallback_sugs = suggest_word("ksiazka", "pl", &big_dict).unwrap();
+        assert_eq!(fallback_sugs.first().map(String::as_str), Some("książka"));
+    }
 }

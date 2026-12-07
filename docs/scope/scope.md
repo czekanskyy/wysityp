@@ -278,7 +278,7 @@ Check spelling as students type, in Polish and in English, underline mistakes on
   - [x] Corrections menu (right click and `Alt+Enter`), `"Enter"` shortcut support, and session ignore (milestone 3: AC-7, AC-10, AC-11, AC-14, AC-15, part of AC-16)
   - [x] Personal dictionary UI in Settings, complete PL/EN copy, and cross view verification (milestone 4: AC-13, AC-16, full AC-1 to AC-16)
 - [ ] Verify it: `/check verify spell checking in Polish and English`
-- [ ] Test it: `/test spell checking in Polish and English`
+- [x] Test it: `/test spell checking in Polish and English`
 
 ### 8. Tables, code, images and links
 Grow the page beyond prose and math with tables you can edit on the page, code blocks with clear structure, images you paste or drop into a note, and links that open where they promise.

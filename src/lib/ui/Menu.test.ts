@@ -234,4 +234,130 @@ describe("point mode lifecycle, async entries, and clamping", () => {
       });
     }
   });
+
+  it("clamps inside a short viewport and divides screen coordinates by currentCSSZoom", async () => {
+    const originalH = window.innerHeight;
+    const originalW = window.innerWidth;
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 220,
+    });
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 320,
+    });
+    try {
+      const props = reactive<{
+        label: string;
+        entries: MenuEntry[];
+        at: { x: number; y: number } | null;
+        returnFocus: boolean;
+      }>({
+        label: "Poprawki pisowni",
+        entries: [
+          { label: "pierwsza", onclick: vi.fn() },
+          { label: "druga", onclick: vi.fn() },
+        ],
+        at: { x: 250, y: 120 },
+        returnFocus: false,
+      });
+      mounted = render(Menu, props);
+      await settle();
+
+      const menu = menuEl()!;
+      Object.defineProperty(menu, "currentCSSZoom", {
+        configurable: true,
+        value: 1.25,
+      });
+      menu.getBoundingClientRect = () =>
+        ({
+          top: 0,
+          left: 0,
+          right: 200,
+          bottom: 180,
+          width: 200,
+          height: 180,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect;
+
+      window.dispatchEvent(new Event("resize"));
+      await settle();
+
+      // left: 250 + 200 > 312 -> flips to 250 - 200 = 50, divided by 1.25 = 40.
+      // top: spaceBelow=100 < 180 and box.top=120 <= 180 -> clamped to innerHeight - height - 8 = 32, divided by 1.25 = 25.6.
+      expect(parseFloat(menu.style.left)).toBeCloseTo(40, 2);
+      expect(parseFloat(menu.style.top)).toBeCloseTo(25.6, 2);
+    } finally {
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: originalH,
+      });
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: originalW,
+      });
+    }
+  });
+
+  it("handles empty suggestions state, skips disabled items on ArrowUp/ArrowDown, and closes on Tab with restore=true", async () => {
+    const onAdd = vi.fn();
+    const onIgnore = vi.fn();
+    const onClose = vi.fn();
+    const props = reactive<{
+      label: string;
+      entries: MenuEntry[];
+      at: { x: number; y: number } | null;
+      returnFocus: boolean;
+      onClose: (restore: boolean) => void;
+    }>({
+      label: "Poprawki pisowni",
+      entries: [
+        { label: "Szukam poprawek…", disabled: true, onclick: vi.fn() },
+        { separator: true },
+        { label: "Dodaj do słownika", icon: "plus", onclick: onAdd },
+        { label: "Ignoruj w tej sesji", icon: "close", onclick: onIgnore },
+      ],
+      at: { x: 80, y: 80 },
+      returnFocus: false,
+      onClose,
+    });
+    mounted = render(Menu, props);
+    await settle();
+
+    // Transition from loading to empty suggestions keeps focus on first enabled action.
+    props.entries = [
+      { label: "Brak podpowiedzi", disabled: true, onclick: vi.fn() },
+      { separator: true },
+      { label: "Dodaj do słownika", icon: "plus", onclick: onAdd },
+      { label: "Ignoruj w tej sesji", icon: "close", onclick: onIgnore },
+    ];
+    await settle();
+    const menu = menuEl()!;
+    expect(document.activeElement?.textContent?.trim()).toBe(
+      "Dodaj do słownika",
+    );
+
+    // ArrowDown moves to "Ignoruj w tej sesji", wrapping back to "Dodaj do słownika" and skipping disabled row.
+    key(menu, "ArrowDown");
+    expect(document.activeElement?.textContent?.trim()).toBe(
+      "Ignoruj w tej sesji",
+    );
+    key(menu, "ArrowDown");
+    expect(document.activeElement?.textContent?.trim()).toBe(
+      "Dodaj do słownika",
+    );
+    key(menu, "ArrowUp");
+    expect(document.activeElement?.textContent?.trim()).toBe(
+      "Ignoruj w tej sesji",
+    );
+
+    // Tab closes with restore = true.
+    const tab = key(menu, "Tab");
+    expect(tab.defaultPrevented).toBe(true);
+    await settle();
+    expect(onClose).toHaveBeenLastCalledWith(true);
+    expect(menuEl()).toBeNull();
+  });
 });

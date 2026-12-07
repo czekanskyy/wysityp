@@ -331,6 +331,32 @@ describe("recording a shortcut", () => {
     expect(props.onKeys).toHaveBeenLastCalledWith({
       "spell-fix": "Ctrl+Enter",
     });
+
+    // Escape cancels recording cleanly after a bare Enter refusal, and multi-modifier Enter chords record.
+    recorder("spell-fix").click();
+    await settle();
+    press("Enter", { key: "Enter" });
+    await settle();
+    expect(document.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      copy.keysNeedsModifier,
+    );
+    press("Escape", { key: "Escape" });
+    await settle();
+    expect(document.querySelector(".kbd.rec")).toBeNull();
+
+    for (const [mods, expected] of [
+      [{ ctrlKey: true, shiftKey: true }, "Ctrl+Shift+Enter"],
+      [{ altKey: true, shiftKey: true }, "Alt+Shift+Enter"],
+      [{ ctrlKey: true, altKey: true }, "Ctrl+Alt+Enter"],
+    ] as const) {
+      recorder("spell-fix").click();
+      await settle();
+      press("Enter", { key: "Enter", ...mods });
+      expect(props.onKeys).toHaveBeenLastCalledWith({
+        "spell-fix": expected,
+      });
+      await settle();
+    }
   });
 
   // covers: AC-24
