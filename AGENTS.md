@@ -59,6 +59,7 @@ These come from spec 0001 and the scaffold. Later features keep them.
 - A note keeps its own line endings (CRLF stays CRLF), and a note that has not changed is never written.
 - A draft is only a top level `.typ` file of the drafts folder. A note in a subfolder of it is an ordinary file.
 - Every Typst package download goes through the gate in `src-tauri/src/packages.rs`, which refuses while `packages_online` is off.
+- Personal spell checking words live in `dictionary.txt` beside `settings.json`, written atomically by Rust; the page never sends a disk path and bundled `pl_PL` and `en_US` dictionaries work offline.
 - No tracking. The app is offline first. The only network use in this stack is fetching a Typst package the first time a note imports it, and only while online.
 
 ## Commits
