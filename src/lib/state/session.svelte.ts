@@ -1155,7 +1155,7 @@ export class Session {
           conflict: !isFolder && this.tabHasConflict(node.path),
           count: isFolder ? countNotes(node.children) : undefined,
           renamable: true,
-          ...this.entryMenu(node.path, node.name),
+          ...this.entryMenu(node.path, node.name, isFolder ? "folder" : "note"),
         });
         if (isFolder && expanded) walk(node.children, level + 1);
       }
@@ -1334,6 +1334,11 @@ export class Session {
         onclick: () => void this.createSample(),
       },
       { separator: true },
+      {
+        label: m.menu_reveal_explorer(),
+        icon: "openFolder",
+        onclick: () => void this.revealInExplorer(""),
+      },
       {
         label: m.menu_close_folder(),
         icon: "close",
@@ -3742,23 +3747,78 @@ export class Session {
     );
   }
 
-  private entryMenu(path: string, name: string) {
+  private entryMenu(path: string, name: string, kind: "folder" | "note") {
+    void this.locale;
+    const entries: MenuEntry[] = [
+      {
+        label: m.menu_rename(),
+        icon: "rename" as const,
+        onclick: () => this.startRename(path),
+      },
+    ];
+    if (kind === "note") {
+      entries.push({
+        label: m.menu_duplicate(),
+        icon: "copy" as const,
+        onclick: () => void this.duplicateNote(path),
+      });
+    }
+    entries.push(
+      {
+        label: m.menu_reveal_explorer(),
+        icon: "openFolder" as const,
+        onclick: () => void this.revealInExplorer(path),
+      },
+      { separator: true },
+      {
+        label: this.labels.delete,
+        icon: "delete" as const,
+        danger: true,
+        onclick: () => this.askDelete(path),
+      },
+    );
     return {
       menuLabel: `${this.labels.rowMenu} ${name}`,
-      menu: [
-        {
-          label: m.menu_rename(),
-          icon: "rename" as const,
-          onclick: () => this.startRename(path),
-        },
-        {
-          label: this.labels.delete,
-          icon: "delete" as const,
-          danger: true,
-          onclick: () => this.askDelete(path),
-        },
-      ],
+      menu: entries,
     };
+  }
+
+  /** Duplicate a note beside the original with a safe numbered name (spec 0019). */
+  duplicateNote(path: string): Promise<void> {
+    return this.run(async () => {
+      const openIdx = this.findNote(path);
+      const openTab = openIdx >= 0 ? this.tabs[openIdx] : undefined;
+      if (openTab && !openTab.conflict && !openTab.saveFailed) {
+        if (openTab.id === this.activeId) {
+          await this.flushActive(false);
+        } else {
+          await this.flushAll();
+        }
+      }
+      try {
+        const created = await api.duplicateNote(path);
+        await this.refreshTree();
+        void this.refreshWorkspaceRefs();
+        this.focusRow(created.path);
+        this.notify(
+          "ok",
+          m.duplicate_created({ name: fileName(created.path) }),
+        );
+      } catch (error) {
+        this.notify("err", this.commandStatus(error, m.duplicate_failed()));
+      }
+    });
+  }
+
+  /** Highlight a note, subfolder, or workspace root in Windows Explorer (spec 0019). */
+  revealInExplorer(path: string): Promise<void> {
+    return this.run(async () => {
+      try {
+        await api.revealInExplorer(path);
+      } catch (error) {
+        this.notify("err", `${m.reveal_failed()}: ${messageOf(error)}`);
+      }
+    });
   }
 
   private shippedTitle(stem: string): string {

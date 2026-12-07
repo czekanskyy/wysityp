@@ -417,6 +417,43 @@ pub fn delete_entry(state: State<'_, AppState>, path: String) -> Result<(), Stri
     Ok(())
 }
 
+fn duplicate_note_in(state: &AppState, path: &str) -> Result<Note, String> {
+    let resolved = resolve_note(state, path)?;
+    let locale = locale_for_create(state).unwrap_or_else(|_| "pl".to_string());
+    let (canon, note) = access::duplicate_note_file(&resolved, &locale).map_err(String::from)?;
+    if !resolved.in_workspace {
+        access_gate(state)?
+            .allow_file(&canon)
+            .map_err(String::from)?;
+    }
+    remember_note(state, &note)?;
+    Ok(note)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn duplicate_note(state: State<'_, AppState>, path: String) -> Result<Note, String> {
+    duplicate_note_in(&state, &path)
+}
+
+fn resolve_reveal_target(state: &AppState, path: &str) -> Result<PathBuf, String> {
+    let gate = access_gate(state)?;
+    gate.resolve_entry(path).map_err(String::from)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn reveal_in_explorer(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), String> {
+    let target = resolve_reveal_target(&state, &path)?;
+    app.opener()
+        .reveal_item_in_dir(&target)
+        .map_err(|err| AppError::Message(err.to_string()).to_string())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn search_notes(
@@ -2179,5 +2216,45 @@ mod tests {
             super::open_recent_folder_in(&state, 99).unwrap_err(),
             "recent-folder-missing"
         );
+    }
+
+    // covers: spec 0019 AC-1 to AC-5, duplicate_note registers baseline and resolve_reveal_target enforces AccessGate
+    #[test]
+    fn duplicate_note_and_reveal_target_enforce_access_gate() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings_path = dir.path().join("settings.json");
+        let ws = dir.path().join("Notes");
+        let sub = ws.join("Fizyka");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("lab1.typ"), "= Lab 1\r\n").unwrap();
+        let outside = dir.path().join("outside.typ");
+        std::fs::write(&outside, "= Secret\n").unwrap();
+
+        let state = AppState::new();
+        *state.settings_file.lock().unwrap() = Some(settings_path);
+        super::activate_workspace(&state, &ws).unwrap();
+
+        let dup = super::duplicate_note_in(&state, "Fizyka/lab1.typ").unwrap();
+        assert_eq!(dup.path, "Fizyka/lab1-kopia.typ");
+        assert!(sub.join("lab1-kopia.typ").is_file());
+
+        // Refuses duplicating unallowed outside path or traversal.
+        assert!(super::duplicate_note_in(&state, &outside.to_string_lossy()).is_err());
+        assert!(super::duplicate_note_in(&state, "../outside.typ").is_err());
+
+        // Reveal target resolves root, subfolder, and note, while refusing outside paths.
+        assert_eq!(
+            super::resolve_reveal_target(&state, "").unwrap(),
+            crate::files::canonical_root(&ws).unwrap()
+        );
+        assert_eq!(
+            super::resolve_reveal_target(&state, "Fizyka").unwrap(),
+            crate::files::canonical_root(&sub).unwrap()
+        );
+        assert_eq!(
+            super::resolve_reveal_target(&state, "Fizyka/lab1-kopia.typ").unwrap(),
+            crate::files::canonical_root(&sub.join("lab1-kopia.typ")).unwrap()
+        );
+        assert!(super::resolve_reveal_target(&state, &outside.to_string_lossy()).is_err());
     }
 }

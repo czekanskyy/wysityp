@@ -41,6 +41,8 @@ const hoisted = vi.hoisted(() => ({
     createFolder: vi.fn(),
     renameEntry: vi.fn(),
     deleteEntry: vi.fn(),
+    duplicateNote: vi.fn(),
+    revealInExplorer: vi.fn(),
     listSymbols: vi.fn(),
     listTypstCompletions: vi.fn(),
     indexNoteRefs: vi.fn(),
@@ -5818,5 +5820,87 @@ describe("recent folders (spec 0018)", () => {
     expect(session.rootName).toBe("Semestr 2");
     expect(session.toasts.at(-1)?.type).toBe("warn");
     expect(session.toasts.at(-1)?.text).toContain("Semestr 3");
+  });
+});
+
+describe("duplicate and show in explorer (spec 0019)", () => {
+  // covers: spec 0019 AC-6, AC-7, AC-8
+  it("shows Duplicate only on notes and Show in Explorer on notes, folders, and root menu, and calls the Rust commands", async () => {
+    api.openWorkspace.mockResolvedValueOnce({
+      root_name: "Semestr 3",
+      notes: ["Analiza/wyklad.typ"],
+    });
+    api.listTree.mockResolvedValue([
+      {
+        kind: "folder",
+        name: "Analiza",
+        path: "Analiza",
+        children: [
+          {
+            kind: "note",
+            name: "wyklad.typ",
+            path: "Analiza/wyklad.typ",
+          },
+        ],
+      },
+    ]);
+
+    const session = await start(settings());
+    await session.openFolder();
+    session.toggleFolder("Analiza");
+    await settle();
+
+    const folderRow = session.sidebarItems.find((i) => i.id === "Analiza");
+    const noteRow = session.sidebarItems.find(
+      (i) => i.id === "Analiza/wyklad.typ",
+    );
+    const folderLabels = (folderRow?.menu ?? []).map((e) =>
+      "label" in e ? e.label : "sep",
+    );
+    const noteLabels = (noteRow?.menu ?? []).map((e) =>
+      "label" in e ? e.label : "sep",
+    );
+    expect(folderLabels).toEqual([
+      "Zmień nazwę",
+      "Pokaż w Eksploratorze",
+      "sep",
+      "Usuń",
+    ]);
+    expect(noteLabels).toEqual([
+      "Zmień nazwę",
+      "Duplikuj",
+      "Pokaż w Eksploratorze",
+      "sep",
+      "Usuń",
+    ]);
+
+    // Root folderMenu includes Show in Explorer above Close folder.
+    const rootLabels = session.folderMenu.map((e) =>
+      "label" in e ? e.label : "header" in e ? e.header : "sep",
+    );
+    expect(rootLabels).toContain("Pokaż w Eksploratorze");
+
+    // Duplicate creates copy, refreshes tree, shows ok toast.
+    api.duplicateNote.mockResolvedValueOnce({
+      path: "Analiza/wyklad-kopia.typ",
+      text: "= Wykład\n",
+      fingerprint: { size: 10, modified: 1 },
+    });
+    await session.duplicateNote("Analiza/wyklad.typ");
+    expect(api.duplicateNote).toHaveBeenCalledWith("Analiza/wyklad.typ");
+    expect(session.toasts.at(-1)?.type).toBe("ok");
+    expect(session.toasts.at(-1)?.text).toBe("Utworzono wyklad-kopia.typ");
+
+    // Show in Explorer calls revealInExplorer with relative path or "" for root.
+    api.revealInExplorer.mockResolvedValue(undefined);
+    await session.revealInExplorer("Analiza");
+    expect(api.revealInExplorer).toHaveBeenCalledWith("Analiza");
+    await session.revealInExplorer("");
+    expect(api.revealInExplorer).toHaveBeenCalledWith("");
+
+    // Reveal error surfaces as error toast.
+    api.revealInExplorer.mockRejectedValueOnce(new Error("boom"));
+    await session.revealInExplorer("Analiza/wyklad.typ");
+    expect(session.toasts.at(-1)?.type).toBe("err");
   });
 });

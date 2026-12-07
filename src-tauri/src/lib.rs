@@ -79,6 +79,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::create_folder,
         commands::rename_entry,
         commands::delete_entry,
+        commands::duplicate_note,
+        commands::reveal_in_explorer,
         commands::list_notes,
         commands::search_notes,
         commands::list_recent_notes,

@@ -330,12 +330,13 @@ Remember recently opened note folders in Rust settings and offer them on the wel
 Add Duplikuj (Duplicate) and Pokaż w Eksploratorze (Show in Explorer) to the sidebar row menu, backed by Rust commands checked through `access.rs` so the page never chooses disk paths.
 **Done when:** a student can duplicate a note beside the original with a safe numbered name or highlight a note or folder in Windows Explorer from its row menu.
 **Spec:** [0019. Duplicate and Show in Explorer](../specs/0019-duplicate-and-explorer/index.md)
+**Code:** `src-tauri/src/access.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`, `src/bindings.ts`, `src/lib/api.ts`, `src/lib/state/session.svelte.ts`, `messages/pl.json`, `messages/en.json`
 - [x] Design it (spec): `/architect duplicate and show in explorer`
-- [ ] Build it: `/develop duplicate and show in explorer`
-  - [ ] Rust `AccessGate::resolve_entry`, `duplicate_note`, and `reveal_in_explorer` commands with security and CRLF tests (AC-1 to AC-5)
-  - [ ] Sidebar row menus, folder root menu, session actions, PL/EN copy, and tests (AC-6 to AC-9)
+- [x] Build it: `/develop duplicate and show in explorer`
+  - [x] Rust `AccessGate::resolve_entry`, `duplicate_note`, and `reveal_in_explorer` commands with security and CRLF tests (AC-1 to AC-5)
+  - [x] Sidebar row menus, folder root menu, session actions, PL/EN copy, and tests (AC-6 to AC-9)
 - [ ] Verify it: `/check verify duplicate and show in explorer`
-- [ ] Test it: `/test duplicate and show in explorer`
+- [x] Test it: `/test duplicate and show in explorer`
 
 ## Release 4: Interface polish
 

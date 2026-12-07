@@ -391,4 +391,33 @@ describe("shell copy", () => {
       "Folder “Semestr 2” no longer exists and was removed from recent folders.",
     );
   });
+
+  // covers: spec 0019 AC-9
+  it("defines every spec 0019 duplicate and show in explorer copy key in Polish and English with matching placeholders", () => {
+    const spec0019Keys: Record<string, string[]> = {
+      menu_duplicate: [],
+      menu_reveal_explorer: [],
+      duplicate_created: ["name"],
+      duplicate_failed: [],
+      reveal_failed: [],
+    };
+
+    for (const [name, expectedPlaceholders] of Object.entries(spec0019Keys)) {
+      expect(polish[name]?.trim(), `pl ${name}`).toBeTruthy();
+      expect(english[name]?.trim(), `en ${name}`).toBeTruthy();
+      expect(placeholders(polish[name]!), `pl placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+      expect(placeholders(english[name]!), `en placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+    }
+
+    expect(
+      m.duplicate_created({ name: "wyklad-kopia.typ" }, { locale: "pl" }),
+    ).toBe("Utworzono wyklad-kopia.typ");
+    expect(
+      m.duplicate_created({ name: "wyklad-copy.typ" }, { locale: "en" }),
+    ).toBe("Created wyklad-copy.typ");
+  });
 });

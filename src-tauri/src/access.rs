@@ -140,6 +140,52 @@ impl AccessGate {
             in_workspace: true,
         })
     }
+
+    /// Resolve a note, workspace subfolder, or the opened workspace root (`""`)
+    /// for Reveal in Explorer (spec 0019, AC-4). Refuses symlinks, traversal,
+    /// non-`.typ` files, and anything outside the gate.
+    pub fn resolve_entry(&self, path: &str) -> AppResult<PathBuf> {
+        let trimmed = path.trim();
+        if trimmed.is_empty() {
+            let Some(root) = self.workspace.as_ref() else {
+                return Err(AppError::NoWorkspace);
+            };
+            let meta = std::fs::symlink_metadata(root).map_err(|err| AppError::io(root, err))?;
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(AppError::NotAllowed(root.to_string_lossy().to_string()));
+            }
+            return files::canonical_root(root);
+        }
+        if trimmed.starts_with("template:") {
+            return Err(AppError::NotAllowed(path.to_string()));
+        }
+        if Path::new(trimmed).is_absolute() {
+            let resolved = self.resolve(trimmed)?;
+            let meta = std::fs::symlink_metadata(&resolved.file)
+                .map_err(|err| AppError::io(&resolved.file, err))?;
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return Err(AppError::NotAllowed(resolved.key));
+            }
+            return files::canonical_root(&resolved.file);
+        }
+        let Some(root) = self.workspace.as_ref() else {
+            return Err(AppError::NoWorkspace);
+        };
+        let target = files::resolve_inside_root(root, trimmed)?;
+        let meta = std::fs::symlink_metadata(&target).map_err(|err| AppError::io(&target, err))?;
+        if meta.file_type().is_symlink() {
+            return Err(AppError::NotAllowed(path.to_string()));
+        }
+        if !meta.is_dir() && !is_typ_file(&target) {
+            return Err(AppError::NotAllowed(path.to_string()));
+        }
+        let canon_root = files::canonical_root(root)?;
+        let canon_target = files::canonical_root(&target)?;
+        if !canon_target.starts_with(&canon_root) {
+            return Err(AppError::OutsideRoot(path.to_string()));
+        }
+        Ok(canon_target)
+    }
 }
 
 impl AccessGate {
@@ -219,6 +265,76 @@ pub fn note_from_placed(placed: &PlacedNote) -> Note {
         text: placed.text.clone(),
         fingerprint: placed.fingerprint.clone(),
     }
+}
+
+/// Duplicate a resolved `.typ` note beside the original with a safe numbered
+/// sibling name (`{stem}-kopia.typ` / `{stem}-kopia-2.typ` for Polish,
+/// `{stem}-copy.typ` / `{stem}-copy-2.typ` for English), keeping exact UTF-8
+/// bytes and line endings intact (spec 0019, AC-1 to AC-3).
+pub fn duplicate_note_file(resolved: &ResolvedNote, locale: &str) -> AppResult<(PathBuf, Note)> {
+    let meta = std::fs::symlink_metadata(&resolved.file)
+        .map_err(|err| AppError::io(&resolved.file, err))?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(AppError::NotAllowed(resolved.key.clone()));
+    }
+    let parent = resolved
+        .file
+        .parent()
+        .ok_or_else(|| AppError::NotAllowed(resolved.key.clone()))?;
+    let stem = resolved
+        .file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| AppError::InvalidName(resolved.key.clone()))?;
+    let suffix = if locale.eq_ignore_ascii_case("en") {
+        "copy"
+    } else {
+        "kopia"
+    };
+    let siblings = files::entry_names(parent)?;
+    let new_name =
+        next_duplicate_name(&siblings, stem, suffix).ok_or(AppError::NoteNamesExhausted)?;
+    let dest = parent.join(&new_name);
+    if dest.exists() {
+        return Err(AppError::AlreadyExists(new_name));
+    }
+    let bytes = std::fs::read(&resolved.file).map_err(|err| AppError::io(&resolved.file, err))?;
+    let text = String::from_utf8(bytes.clone())
+        .map_err(|_| AppError::Message(format!("file is not UTF-8: {}", resolved.key)))?;
+    files::write_atomically(&dest, &bytes)?;
+    let canon = canonical_file(&dest)?;
+    let new_key = if resolved.in_workspace {
+        canon
+            .strip_prefix(&resolved.root)
+            .map_err(|_| AppError::OutsideRoot(canon.to_string_lossy().to_string()))?
+            .to_string_lossy()
+            .replace('\\', "/")
+    } else {
+        files::canonical_key(&canon)?
+    };
+    Ok((
+        canon,
+        Note {
+            path: new_key,
+            text,
+            fingerprint: files::fingerprint_of(&bytes),
+        },
+    ))
+}
+
+fn next_duplicate_name(siblings: &[String], stem: &str, suffix: &str) -> Option<String> {
+    for index in 0..100 {
+        let name = if index == 0 {
+            format!("{stem}-{suffix}.typ")
+        } else {
+            format!("{stem}-{suffix}-{}.typ", index + 1)
+        };
+        if !files::is_reserved_device_name(&name) && !files::name_is_taken(siblings, &name, false) {
+            return Some(name);
+        }
+    }
+    None
 }
 
 /// Create `untitled.typ`, then `untitled-2.typ`, through `untitled-100.typ`.
@@ -710,5 +826,84 @@ mod tests {
             "a path that was never picked stays: {never}"
         );
         assert!(secret.is_file());
+    }
+
+    // covers: spec 0019 AC-1, AC-2, AC-3, duplicate_note_file numbers safely and preserves exact CRLF bytes
+    #[test]
+    fn duplicate_note_file_uses_locale_numbered_names_and_keeps_crlf_bytes() {
+        let drafts = tempfile::tempdir().unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        let sub = ws.path().join("Analiza");
+        let original = write_typ(&sub, "wyklad.typ", "= Wykład 1\r\nTreść\r\n");
+
+        let mut gate = AccessGate::new(drafts.path().to_path_buf());
+        gate.set_workspace(Some(ws.path().to_path_buf()));
+        let resolved = gate.resolve("Analiza/wyklad.typ").unwrap();
+
+        let (copy1_path, copy1) = duplicate_note_file(&resolved, "pl").unwrap();
+        assert_eq!(copy1.path, "Analiza/wyklad-kopia.typ");
+        assert_eq!(
+            std::fs::read(&copy1_path).unwrap(),
+            b"= Wyk\xc5\x82ad 1\r\nTre\xc5\x9b\xc4\x87\r\n"
+        );
+
+        // Second duplicate increments to -kopia-2 without overwriting first.
+        let (_, copy2) = duplicate_note_file(&resolved, "pl").unwrap();
+        assert_eq!(copy2.path, "Analiza/wyklad-kopia-2.typ");
+
+        // English locale uses -copy suffix.
+        let (_, copy_en) = duplicate_note_file(&resolved, "en").unwrap();
+        assert_eq!(copy_en.path, "Analiza/wyklad-copy.typ");
+
+        // Original is untouched.
+        assert_eq!(
+            std::fs::read(&original).unwrap(),
+            b"= Wyk\xc5\x82ad 1\r\nTre\xc5\x9b\xc4\x87\r\n"
+        );
+    }
+
+    // covers: spec 0019 AC-4, resolve_entry validates workspace root, subfolders, notes, drafts, and rejects traversal/outside
+    #[test]
+    fn resolve_entry_allows_workspace_entries_and_refuses_outside_or_non_typ() {
+        let drafts = tempfile::tempdir().unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let note = write_typ(&ws.path().join("Analiza"), "wyklad.typ", "= W\n");
+        let txt = write_typ(ws.path(), "secret.txt", "plain");
+        let outside_note = write_typ(outside.path(), "other.typ", "= O\n");
+
+        let mut gate = AccessGate::new(drafts.path().to_path_buf());
+        assert!(matches!(gate.resolve_entry(""), Err(AppError::NoWorkspace)));
+
+        gate.set_workspace(Some(ws.path().to_path_buf()));
+        let root_resolved = gate.resolve_entry("").unwrap();
+        assert_eq!(root_resolved, files::canonical_root(ws.path()).unwrap());
+
+        let folder_resolved = gate.resolve_entry("Analiza").unwrap();
+        assert_eq!(
+            folder_resolved,
+            files::canonical_root(&ws.path().join("Analiza")).unwrap()
+        );
+
+        let note_resolved = gate.resolve_entry("Analiza/wyklad.typ").unwrap();
+        assert_eq!(note_resolved, files::canonical_root(&note).unwrap());
+
+        // Refuses traversal, non-.typ files, missing paths, and unallowed outside files/dirs.
+        assert!(gate.resolve_entry("../outside").is_err());
+        assert!(gate.resolve_entry("secret.txt").is_err());
+        assert!(txt.is_file());
+        assert!(gate.resolve_entry("missing.typ").is_err());
+        assert!(gate.resolve_entry(&outside_note.to_string_lossy()).is_err());
+        assert!(
+            gate.resolve_entry(&outside.path().to_string_lossy())
+                .is_err()
+        );
+
+        // Allowed loose file resolves cleanly.
+        gate.allow_file(&outside_note).unwrap();
+        assert_eq!(
+            gate.resolve_entry(&outside_note.to_string_lossy()).unwrap(),
+            files::canonical_root(&outside_note).unwrap()
+        );
     }
 }

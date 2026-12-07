@@ -55,6 +55,12 @@ export const api = {
   async deleteEntry(path: string) {
     return unwrap(await commands.deleteEntry(path));
   },
+  async duplicateNote(path: string) {
+    return unwrap(await commands.duplicateNote(path));
+  },
+  async revealInExplorer(path: string) {
+    unwrap(await commands.revealInExplorer(path));
+  },
   async listNotes() {
     return unwrap(await commands.listNotes());
   },

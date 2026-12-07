@@ -56,6 +56,12 @@ function fake(over: Record<string, unknown> = {}) {
       { text: " skróty" },
     ] as ({ text: string } | { keys: string[] })[],
     welcomeItems: [] as string[],
+    recentFolders: [] as {
+      index: number;
+      name: string;
+      path: string;
+      active: boolean;
+    }[],
     startTemplates: [
       {
         choice: { kind: "shipped", label: "Wykład", stem: "lecture" },
@@ -73,6 +79,7 @@ function fake(over: Record<string, unknown> = {}) {
     shortcutFor: (id: string) => (id === "new-note" ? ["Ctrl", "N"] : []),
     requestNewNote: vi.fn(),
     openFolder: vi.fn(),
+    openRecentFolder: vi.fn(),
     openLoose: vi.fn(),
     openNote: vi.fn(),
     startFromTemplate: vi.fn(),
@@ -223,5 +230,24 @@ describe("Welcome", () => {
     session.tabs = [];
     await settle();
     expect(mounted.host.querySelector(".welcome-back")).toBeNull();
+  });
+
+  // covers: spec 0018 AC-1, AC-3
+  it("lists recent folders before recent notes and opens by index", async () => {
+    const session = fake({
+      recentFolders: [
+        { index: 0, name: "Semestr 3", path: "C:\\Semestr 3", active: false },
+      ],
+      welcomeItems: ["C:\\Notes\\a.typ"],
+    });
+    mounted = render(Welcome, { session: asSession(session) });
+    const rows = [
+      ...mounted.host.querySelectorAll<HTMLButtonElement>(".recent-row"),
+    ];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.querySelector(".n")?.textContent).toBe("Semestr 3");
+    expect(rows[0]?.querySelector(".p")?.textContent).toBe("C:\\Semestr 3");
+    rows[0]?.click();
+    expect(session.openRecentFolder).toHaveBeenCalledWith(0, "Semestr 3");
   });
 });
