@@ -421,3 +421,53 @@ describe("the trigger-suggest action", () => {
     ).toBe(false);
   });
 });
+
+// covers: spec 0015 AC-11, AC-14
+describe("the spell-fix action", () => {
+  const altEnter = key({ altKey: true, code: "Enter", key: "Enter" });
+
+  it("is an editor action on Alt+Enter in the edit group", () => {
+    const spec = ACTION_SPECS.find((entry) => entry.id === "spell-fix");
+    expect(spec).toMatchObject({
+      labelKey: "spell_fix",
+      group: "edit",
+      icon: "check",
+      key: "Alt+Enter",
+      editor: true,
+    });
+    expect(DEFAULT_BINDINGS["spell-fix"]).toBe("Alt+Enter");
+    expect(windowActionId(altEnter)).toBeNull();
+    expect(editorKeyTable().get("Alt+Enter")).toBe("spell-fix");
+  });
+
+  it("shows in the palette and on the shortcut sheet and follows rebinding", () => {
+    const labels = new Proxy({} as Record<LabelKey, string>, {
+      get: (_, name) => String(name),
+    });
+    const groups = new Proxy({} as Record<ActionGroup, string>, {
+      get: (_, name) => String(name),
+    });
+    const item = paletteCommands(labels, groups).find(
+      (entry) => entry.id === "spell-fix",
+    );
+    expect(item).toMatchObject({
+      label: "spell_fix",
+      icon: "check",
+      group: "edit",
+      shortcut: ["Alt", "Enter"],
+    });
+    expect(
+      shortcutRows().find((entry) => entry.id === "spell-fix")?.shortcut,
+    ).toEqual(["Alt", "Enter"]);
+
+    const moved = bindingsFor({ "spell-fix": "Ctrl+Enter" });
+    expect(editorKeyTable(moved).has("Alt+Enter")).toBe(false);
+    expect(editorKeyTable(moved).get("Ctrl+Enter")).toBe("spell-fix");
+
+    const cleared = bindingsFor({ "spell-fix": "" });
+    expect(editorKeyTable(cleared).has("Alt+Enter")).toBe(false);
+    expect(
+      shortcutRows(cleared).some((entry) => entry.id === "spell-fix"),
+    ).toBe(false);
+  });
+});

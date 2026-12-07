@@ -2,6 +2,9 @@
   import { untrack } from "svelte";
   import Button from "../ui/Button.svelte";
   import Icon from "../ui/Icon.svelte";
+  import Menu from "../ui/Menu.svelte";
+  import type { MenuEntry } from "../ui/types";
+  import { preserveReplacementCase } from "../spell";
   import {
     FIT_PAD,
     PAGE_H,
@@ -28,6 +31,45 @@
   let { session }: { session: Session } = $props();
   const copy = $derived(session.tabsCopy);
   const pvCopy = $derived(session.pageViewCopy);
+  const spellCopy = $derived(session.spellMenuCopy);
+
+  const spellMenuEntries = $derived.by<MenuEntry[]>(() => {
+    const menu = session.spellMenu;
+    if (!menu) return [];
+    const items: MenuEntry[] = [];
+    if (menu.loading) {
+      items.push({
+        label: spellCopy.loading,
+        disabled: true,
+        onclick: () => {},
+      });
+    } else if (menu.suggestions.length > 0) {
+      for (const suggestion of menu.suggestions) {
+        items.push({
+          label: preserveReplacementCase(menu.word, suggestion),
+          onclick: () => session.applySpellSuggestion(suggestion),
+        });
+      }
+    } else {
+      items.push({
+        label: spellCopy.noSuggestions,
+        disabled: true,
+        onclick: () => {},
+      });
+    }
+    items.push({ separator: true });
+    items.push({
+      label: spellCopy.addToDictionary,
+      icon: "plus",
+      onclick: () => void session.addSpellWord(menu.word),
+    });
+    items.push({
+      label: spellCopy.ignoreInSession,
+      icon: "close",
+      onclick: () => session.ignoreSpellWord(menu.word),
+    });
+    return items;
+  });
 
   let fading = $state(false);
   let seenTab: number | null = null;
@@ -245,6 +287,9 @@
     const onScroll = () => {
       if (session.selectionToolbar !== null) {
         session.dismissSelectionToolbar();
+      }
+      if (session.spellMenu) {
+        session.closeSpellMenu(false);
       }
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
@@ -624,4 +669,16 @@
       <StatusBar {session} />
     {/if}
   </div>
+  {#if session.spellMenu}
+    {#key session.spellMenu.id}
+      <Menu
+        label={spellCopy.label}
+        entries={spellMenuEntries}
+        at={session.spellMenu.at}
+        menuClass="spell-menu"
+        returnFocus={false}
+        onClose={(restore) => session.closeSpellMenu(restore)}
+      />
+    {/key}
+  {/if}
 </div>

@@ -579,5 +579,12 @@
   "suggest_from_file": "Plik: {file}, wiersz {line}",
   "suggest_latex_from": "Alias LaTeX: \\\\{alias}",
   "settings_spellcheck": "Sprawdzanie pisowni",
-  "settings_spellcheck_hint": "Podkreśla literówki po polsku i po angielsku, pomijając wzory i kod Typst."
+  "settings_spellcheck_hint": "Podkreśla literówki po polsku i po angielsku, pomijając wzory i kod Typst.",
+  "spell_fix": "Popraw pisownię",
+  "spell_menu_label": "Poprawki pisowni",
+  "spell_loading": "Szukam poprawek…",
+  "spell_no_suggestions": "Brak podpowiedzi",
+  "spell_add_dict": "Dodaj do słownika",
+  "spell_ignore_session": "Ignoruj w tej sesji",
+  "spell_add_failed": "Nie udało się zapisać słowa w słowniku."
 }

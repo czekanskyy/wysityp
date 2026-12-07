@@ -45,7 +45,7 @@
     at?: { x: number; y: number } | null;
     /** An extra class on the menu box (the toolbar's ⋯ menu scrolls). */
     menuClass?: string;
-    onClose?: () => void;
+    onClose?: (restore: boolean) => void;
   } = $props();
 
   let open = $state(false);
@@ -54,6 +54,7 @@
   let leftPx = $state(0);
   let triggerEl = $state<HTMLButtonElement | null>(null);
   let menuEl = $state<HTMLDivElement | null>(null);
+  let hadLeadingDisabled = false;
 
   function isItem(entry: MenuEntry): entry is MenuItem {
     return entry.separator !== true && entry.header === undefined;
@@ -82,9 +83,15 @@
     return typeof zoom === "number" && zoom > 0 ? zoom : 1;
   }
 
-  // Point mode opens while the caller holds a point.
+  // Point mode opens while the caller holds a point, and resets cleanly on null.
   $effect(() => {
-    if (at) open = true;
+    if (at) {
+      open = true;
+    } else if (at === null) {
+      open = false;
+      placed = false;
+      hadLeadingDisabled = false;
+    }
   });
 
   /**
@@ -114,9 +121,14 @@
     let left = rtl ? box.right - menu.width : box.left;
     const pastEnd = rtl ? left < 8 : left + menu.width > window.innerWidth - 8;
     if (pastEnd) left = rtl ? box.left : Math.max(8, box.right - menu.width);
+    left = Math.max(8, Math.min(window.innerWidth - menu.width - 8, left));
     const spaceBelow = window.innerHeight - box.bottom;
     const placeAbove = spaceBelow < menu.height && box.top > menu.height;
-    const top = placeAbove ? Math.max(8, box.top - menu.height) : box.bottom;
+    const rawTop = placeAbove ? box.top - menu.height : box.bottom;
+    const top = Math.max(
+      8,
+      Math.min(window.innerHeight - menu.height - 8, rawTop),
+    );
     // UI size zooms the chrome, and a fixed box inside a zoomed parent has
     // its top and left zoomed too, so convert back from screen pixels.
     const zoom = cssZoom(menuEl);
@@ -129,8 +141,9 @@
     const wasOpen = open;
     open = false;
     placed = false;
+    hadLeadingDisabled = false;
     if (restore && returnFocus) triggerEl?.focus();
-    if (wasOpen) onClose?.();
+    if (wasOpen) onClose?.(restore);
   }
 
   function toggle() {
@@ -185,6 +198,9 @@
         "button.menu-item:not(:disabled)",
       );
       if (first && !menuEl.contains(document.activeElement)) first.focus();
+      else if (!first && !menuEl.contains(document.activeElement)) {
+        menuEl.focus();
+      }
     });
 
     const onPointer = (event: PointerEvent) => {
@@ -202,6 +218,42 @@
       unregister();
       document.removeEventListener("pointerdown", onPointer, true);
       window.removeEventListener("resize", onResize);
+    };
+  });
+
+  // Re-clamp placement when async entries arrive (e.g. spell suggestions) and
+  // move focus onto the first enabled suggestion when leaving a loading state.
+  $effect(() => {
+    void entries;
+    if (!open || !menuEl || (!triggerEl && !at)) return;
+    const firstEntry = entries[0];
+    const firstDisabled = Boolean(
+      firstEntry && isItem(firstEntry) && firstEntry.disabled,
+    );
+    const firstEnabled = Boolean(
+      firstEntry && isItem(firstEntry) && !firstEntry.disabled,
+    );
+    const leavingLoading = hadLeadingDisabled && firstEnabled;
+    hadLeadingDisabled = firstDisabled;
+    let alive = true;
+    tick().then(() => {
+      if (!alive || !menuEl?.isConnected || !open) return;
+      place();
+      if (leavingLoading) {
+        const first = menuEl.querySelector<HTMLButtonElement>(
+          "button.menu-item:not(:disabled)",
+        );
+        const active = document.activeElement;
+        const onMenuOrFallback =
+          !active ||
+          active === document.body ||
+          active === menuEl ||
+          (menuEl.contains(active) && active !== first);
+        if (first && onMenuOrFallback) first.focus();
+      }
+    });
+    return () => {
+      alive = false;
     };
   });
 </script>

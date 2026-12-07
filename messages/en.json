@@ -579,5 +579,12 @@
   "suggest_from_file": "File: {file}, line {line}",
   "suggest_latex_from": "LaTeX alias: \\\\{alias}",
   "settings_spellcheck": "Spell checking",
-  "settings_spellcheck_hint": "Underlines typos in Polish and English while skipping math and Typst code."
+  "settings_spellcheck_hint": "Underlines typos in Polish and English while skipping math and Typst code.",
+  "spell_fix": "Correct spelling",
+  "spell_menu_label": "Spelling corrections",
+  "spell_loading": "Finding suggestions…",
+  "spell_no_suggestions": "No suggestions",
+  "spell_add_dict": "Add to dictionary",
+  "spell_ignore_session": "Ignore in session",
+  "spell_add_failed": "Could not save the word to the dictionary."
 }

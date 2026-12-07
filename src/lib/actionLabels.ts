@@ -28,6 +28,7 @@ export function actionCopy(): ActionCopy {
     undo: m.undo(),
     redo: m.redo(),
     trigger_suggest: m.trigger_suggest(),
+    spell_fix: m.spell_fix(),
     next_tab: m.next_tab(),
     previous_tab: m.previous_tab(),
     toggle_sidebar: m.toggle_sidebar(),

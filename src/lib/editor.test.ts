@@ -245,6 +245,8 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       rendered?: boolean;
       prefs?: typeof EDITOR_PREF_DEFAULTS;
       onSelection?: (sel: EditorSelectionRect | null) => void;
+      onSpellMenu?: EditorShared["onSpellMenu"];
+      onSpellScroll?: EditorShared["onSpellScroll"];
       services?: EditorShared["services"];
       suggest?: EditorSuggestBridge;
     } = {},
@@ -257,6 +259,8 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       services: options.services,
       suggest: options.suggest,
       onSelection: options.onSelection,
+      onSpellMenu: options.onSpellMenu,
+      onSpellScroll: options.onSpellScroll,
     };
     handle = createEditor(host, doc, () => {}, {
       rendered: options.rendered ?? true,
@@ -1699,6 +1703,153 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       ed.setText("nowy typoo");
       expect(spellSnapshot(ed.getState()).issues).toHaveLength(0);
       expect(host.querySelectorAll(".cm-spell-err")).toHaveLength(0);
+    });
+  });
+
+  describe("spell corrections menu, Alt+Enter, single-undo replace, and scroll close (spec 0015 M3)", () => {
+    // covers: AC-10, AC-15
+    it("opens spell menu on .cm-spell-err contextmenu (with posAtDOM fallback) and leaves normal text untouched", () => {
+      const source = "Poprawny typoo koniec";
+      const onSpellMenu = vi.fn();
+      const onSelection = vi.fn();
+      const { handle: ed, host } = mountEditor(source, {
+        rendered: false,
+        onSpellMenu,
+        onSelection,
+      });
+
+      const from = source.indexOf("typoo");
+      ed.setSpellIssues([{ from, to: from + 5, word: "typoo" }], source);
+
+      const spellSpan = host.querySelector<HTMLElement>(".cm-spell-err")!;
+      expect(spellSpan).not.toBeNull();
+      const rightClickSpell = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 120,
+        clientY: 85,
+      });
+      spellSpan.dispatchEvent(rightClickSpell);
+      expect(rightClickSpell.defaultPrevented).toBe(true);
+      expect(onSelection).toHaveBeenLastCalledWith(null);
+      expect(onSpellMenu).toHaveBeenCalledTimes(1);
+      expect(onSpellMenu).toHaveBeenLastCalledWith({
+        issue: { from, to: from + 5, word: "typoo" },
+        at: { x: 120, y: 85 },
+      });
+
+      // Right clicking plain text outside .cm-spell-err leaves default menu alone.
+      onSpellMenu.mockClear();
+      const line = host.querySelector<HTMLElement>(".cm-line")!;
+      const rightClickPlain = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 10,
+        clientY: 10,
+      });
+      line.dispatchEvent(rightClickPlain);
+      expect(rightClickPlain.defaultPrevented).toBe(false);
+      expect(onSpellMenu).not.toHaveBeenCalled();
+
+      // Right clicking while spellcheck is off leaves default menu alone.
+      ed.setPrefs({ ...EDITOR_PREF_DEFAULTS, spellcheck: false });
+      const rightClickOff = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 120,
+        clientY: 85,
+      });
+      line.dispatchEvent(rightClickOff);
+      expect(rightClickOff.defaultPrevented).toBe(false);
+      expect(onSpellMenu).not.toHaveBeenCalled();
+    });
+
+    // covers: AC-11
+    it("opens spell fix on Alt+Enter at caret with bounding-rect fallback and ignores valid words", () => {
+      const source = "Poprawny typoo koniec";
+      const onSpellMenu = vi.fn();
+      const { handle: ed, host } = mountEditor(source, {
+        rendered: false,
+        onSpellMenu,
+      });
+
+      const from = source.indexOf("typoo");
+      ed.setSpellIssues([{ from, to: from + 5, word: "typoo" }], source);
+
+      // Caret on valid word -> does nothing.
+      ed.setSelection(2);
+      expect(ed.openSpellFixAtCaret()).toBe(false);
+      expect(onSpellMenu).not.toHaveBeenCalled();
+
+      // Caret touching misspelled word -> opens menu via Alt+Enter keymap.
+      ed.setSelection(from + 2);
+      const content = host.querySelector<HTMLElement>(".cm-content")!;
+      const altEnter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        code: "Enter",
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      content.dispatchEvent(altEnter);
+      expect(altEnter.defaultPrevented).toBe(true);
+      expect(onSpellMenu).toHaveBeenCalledTimes(1);
+      expect(onSpellMenu.mock.calls[0]?.[0]).toMatchObject({
+        issue: { from, to: from + 5, word: "typoo" },
+      });
+      // Coordinates came from coordsAtPos or view.dom.getBoundingClientRect() fallback.
+      expect(typeof onSpellMenu.mock.calls[0]?.[0]?.at.x).toBe("number");
+      expect(typeof onSpellMenu.mock.calls[0]?.[0]?.at.y).toBe("number");
+      // Document was not modified by Alt+Enter (no stray newline).
+      expect(ed.getText()).toBe(source);
+    });
+
+    // covers: AC-11, AC-9
+    it("replaces a misspelled word in one isolated undo step without arming active-word suppression", () => {
+      const source = "Poprawny typoo koniec";
+      const { handle: ed, host } = mountEditor(source, { rendered: false });
+      const view = EditorView.findFromDOM(host.querySelector(".cm-editor")!)!;
+      // Prior typing right before the correction must stay separate in undo history.
+      view.dispatch({
+        changes: { from: source.length, to: source.length, insert: "!" },
+        selection: { anchor: source.length + 1 },
+        userEvent: "input.type",
+      });
+      const from = source.indexOf("typoo");
+      ed.setSpellIssues([{ from, to: from + 5, word: "typoo" }], `${source}!`);
+
+      expect(ed.replaceSpellWord(from, from + 5, "typo")).toBe(true);
+      expect(ed.getText()).toBe("Poprawny typo koniec!");
+      expect(ed.getPlace().head).toBe(from + 4);
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBeNull();
+      expect(spellSnapshot(ed.getState()).issues).toHaveLength(0);
+
+      // Single undo reverts ONLY the spelling replacement, keeping the prior "!".
+      ed.undo();
+      expect(ed.getText()).toBe("Poprawny typoo koniec!");
+    });
+
+    // covers: AC-15
+    it("emits onSpellScroll when .cm-scroller scrolls and detaches on destroy", () => {
+      const onSpellScroll = vi.fn();
+      const host = document.createElement("div");
+      document.body.append(host);
+      const ed = createEditor(host, "Tekst", () => {}, {
+        rendered: false,
+        shared: {
+          notePath: "",
+          pageColor: "white",
+          onSpellScroll,
+        },
+      });
+      const scroller = host.querySelector<HTMLElement>(".cm-scroller")!;
+      scroller.dispatchEvent(new Event("scroll"));
+      expect(onSpellScroll).toHaveBeenCalledTimes(1);
+
+      ed.destroy();
+      scroller.dispatchEvent(new Event("scroll"));
+      expect(onSpellScroll).toHaveBeenCalledTimes(1);
+      host.remove();
     });
   });
 });

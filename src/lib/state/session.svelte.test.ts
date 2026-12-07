@@ -4381,3 +4381,182 @@ describe("live debounced spell checking and spellcheck toggle (spec 0015 M2)", (
     }
   });
 });
+
+describe("spell corrections menu, Alt+Enter, ignore, and add to dictionary (spec 0015 M3)", () => {
+  // covers: AC-7, AC-10, AC-11, AC-15
+  it("opens corrections menu with suggestions, applies titlecased single-undo replace, handles ignore/add/errors, and guards SelectionToolbar", async () => {
+    const encoder = new TextEncoder();
+    const issueFor = (text: string, word: string) => {
+      const idx = text.indexOf(word);
+      const start_byte = encoder.encode(text.slice(0, idx)).length;
+      return {
+        start_byte,
+        end_byte: start_byte + encoder.encode(word).length,
+        word,
+      };
+    };
+
+    const noteA = "Matematykaa i drugii\n";
+    api.restoreSession.mockResolvedValue({
+      files: [
+        {
+          path: "C:\\Data\\drafts\\a.typ",
+          text: noteA,
+          fingerprint: { size: noteA.length, modified: 1 },
+          draft: true,
+          template: false,
+        },
+      ],
+      active: "C:\\Data\\drafts\\a.typ",
+    });
+    api.renderNote.mockResolvedValue({
+      pages: [],
+      diagnostics: [],
+      revision: 1,
+    });
+    api.checkSpelling.mockImplementation(async (src: string) => {
+      const out = [];
+      for (const word of ["Matematykaa", "drugii"]) {
+        if (src.includes(word)) out.push(issueFor(src, word));
+      }
+      return out;
+    });
+    api.suggestSpelling.mockResolvedValue(["matematyka", "matematyki"]);
+
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+
+    const session = await start(settings({ autosave: false }));
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(2);
+
+      // Open menu on capitalized "Matematykaa" -> preserves titlecase in menu and replacement.
+      session.openSpellMenu({
+        issue: { from: 0, to: 11, word: "Matematykaa" },
+        at: { x: 100, y: 120 },
+      });
+      await settle();
+      expect(api.suggestSpelling).toHaveBeenCalledWith("Matematykaa", "pl");
+      const menu = document.querySelector<HTMLElement>(
+        '.menu.spell-menu[role="menu"]',
+      );
+      expect(menu).not.toBeNull();
+      const buttons = [
+        ...menu!.querySelectorAll<HTMLButtonElement>("button.menu-item"),
+      ];
+      expect(buttons.map((b) => b.textContent?.trim())).toEqual([
+        "Matematyka",
+        "Matematyki",
+        "Dodaj do słownika",
+        "Ignoruj w tej sesji",
+      ]);
+
+      // While spellMenu is open, async SelectionToolbar updates are suppressed.
+      session.setView("rendered");
+      // Re-open menu in page view and simulate selection callback firing from rAF.
+      session.openSpellMenu({
+        issue: { from: 0, to: 11, word: "Matematykaa" },
+        at: { x: 100, y: 120 },
+      });
+      await settle();
+      const shared = (
+        session as unknown as {
+          editorShared: { onSelection?: (sel: unknown) => void };
+        }
+      ).editorShared;
+      shared.onSelection?.({
+        anchor: 0,
+        head: 5,
+        from: 0,
+        to: 5,
+        rect: { top: 10, bottom: 20, left: 10, right: 50 },
+      });
+      expect(session.selectionToolbar).toBeNull();
+
+      // Clicking suggestion replaces word in one undo step with preserved case.
+      const firstSug = document.querySelector<HTMLButtonElement>(
+        ".menu.spell-menu button.menu-item",
+      )!;
+      firstSug.click();
+      await settle();
+      expect(session.spellMenu).toBeNull();
+      expect(session.editor?.getText()).toBe("Matematyka i drugii\n");
+
+      // One undo reverts cleanly.
+      session.editor?.undo();
+      expect(session.editor?.getText()).toBe(noteA);
+
+      // Ignore in session clears underline immediately and stays in ignoredWords.
+      session.openSpellMenu({
+        issue: { from: 14, to: 20, word: "drugii" },
+        at: { x: 140, y: 120 },
+      });
+      await settle();
+      const ignoreBtn = [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          ".menu.spell-menu button.menu-item",
+        ),
+      ].find((btn) => btn.textContent?.includes("Ignoruj w tej sesji"))!;
+      ignoreBtn.click();
+      await settle();
+      expect(session.ignoredWords.has("drugii")).toBe(true);
+      expect(session.spellMenu).toBeNull();
+
+      // Add to dictionary calls Rust command, removes underline, and surfaces error toast on failure.
+      api.addDictionaryWord.mockResolvedValueOnce(["Matematykaa"]);
+      session.openSpellMenu({
+        issue: { from: 0, to: 11, word: "Matematykaa" },
+        at: { x: 100, y: 120 },
+      });
+      await settle();
+      const addBtn = [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          ".menu.spell-menu button.menu-item",
+        ),
+      ].find((btn) => btn.textContent?.includes("Dodaj do słownika"))!;
+      addBtn.click();
+      await settle();
+      expect(api.addDictionaryWord).toHaveBeenCalledWith("Matematykaa");
+
+      api.addDictionaryWord.mockRejectedValueOnce(new Error("disk full"));
+      await session.addSpellWord("Matematykaa");
+      expect(session.toasts.at(-1)?.type).toBe("err");
+      expect(session.toasts.at(-1)?.text).toBe(
+        "Nie udało się zapisać słowa w słowniku.",
+      );
+
+      // Slow suggest_spelling shows loading row after 80ms, then "Brak podpowiedzi" when empty.
+      vi.useFakeTimers();
+      let resolveEmpty!: (value: string[]) => void;
+      api.suggestSpelling.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveEmpty = resolve;
+          }),
+      );
+      session.openSpellMenu({
+        issue: { from: 0, to: 11, word: "Matematykaa" },
+        at: { x: 100, y: 120 },
+      });
+      expect(session.spellMenu).toBeNull();
+      vi.advanceTimersByTime(80);
+      expect(session.spellMenu?.loading).toBe(true);
+      resolveEmpty([]);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(session.spellMenu?.loading).toBe(false);
+      expect(session.spellMenu?.suggestions).toEqual([]);
+
+      // Closing menu on scroll (.pg-scroll) and modal open.
+      const pgScroll = document.querySelector<HTMLElement>(".pg-scroll")!;
+      pgScroll.dispatchEvent(new Event("scroll"));
+      expect(session.spellMenu).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      stage.unmount();
+    }
+  });
+});

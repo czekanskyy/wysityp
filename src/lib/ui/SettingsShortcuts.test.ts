@@ -295,6 +295,44 @@ describe("recording a shortcut", () => {
     });
   });
 
+  // covers: spec 0015 AC-14
+  it("records Alt+Enter and Ctrl+Enter while refusing bare Enter and Shift+Enter", async () => {
+    const props = await show();
+    const rec = recorder("save");
+    rec.focus();
+    rec.click();
+    await settle();
+
+    const bare = press("Enter", { key: "Enter" });
+    expect(bare.defaultPrevented).toBe(true);
+    await settle();
+    expect(document.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      copy.keysNeedsModifier,
+    );
+    expect(props.onKeys).not.toHaveBeenCalled();
+
+    press("Enter", { key: "Enter", shiftKey: true });
+    await settle();
+    expect(document.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      copy.keysNeedsModifier,
+    );
+    expect(props.onKeys).not.toHaveBeenCalled();
+
+    press("Enter", { key: "Enter", altKey: true });
+    expect(props.onKeys).toHaveBeenCalledWith({
+      save: "Alt+Enter",
+      "spell-fix": "",
+    });
+    await settle();
+
+    recorder("spell-fix").click();
+    await settle();
+    press("Enter", { key: "Enter", ctrlKey: true });
+    expect(props.onKeys).toHaveBeenLastCalledWith({
+      "spell-fix": "Ctrl+Enter",
+    });
+  });
+
   // covers: AC-24
   it("ignores a bare modifier press and a key no shortcut may use", async () => {
     const props = await show();
@@ -303,7 +341,7 @@ describe("recording a shortcut", () => {
     press("ControlLeft", { key: "Control", ctrlKey: true });
     press("AltLeft", { key: "Alt", altKey: true });
     press("ArrowLeft", { key: "ArrowLeft", ctrlKey: true });
-    press("Enter", { key: "Enter", ctrlKey: true });
+    press("Home", { key: "Home", ctrlKey: true });
     expect(props.onKeys).not.toHaveBeenCalled();
     expect(document.querySelector(".kbd.rec")).not.toBeNull();
     // A real combination still goes through afterwards.

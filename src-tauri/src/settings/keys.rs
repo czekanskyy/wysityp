@@ -253,7 +253,7 @@ fn is_shortcut_key(key: &str) -> bool {
             || only.is_ascii_digit()
             || SHORTCUT_PUNCTUATION.contains(only);
     }
-    if key == "Tab" || key == "Space" {
+    if key == "Tab" || key == "Space" || key == "Enter" {
         return true;
     }
     key.strip_prefix('F')
@@ -361,6 +361,11 @@ mod tests {
             "Ctrl+Space",
             "Ctrl+Shift+Space",
             "Ctrl+Alt+Space",
+            "Alt+Enter",
+            "Ctrl+Enter",
+            "Ctrl+Shift+Enter",
+            "Alt+Shift+Enter",
+            "Ctrl+Alt+Enter",
             "Ctrl+Alt+Shift+K",
             "Alt+Shift+`",
         ] {
@@ -370,8 +375,10 @@ mod tests {
             "",
             "S",
             "Space",
+            "Enter",
             "Shift+S",
             "Shift+Space",
+            "Shift+Enter",
             "ctrl+s",
             "Ctrl+s",
             "Shift+Ctrl+S",
@@ -382,7 +389,6 @@ mod tests {
             "Ctrl+F13",
             "Ctrl+F0",
             "Ctrl+F01",
-            "Ctrl+Enter",
             "Ctrl++",
             "Meta+S",
             "Ctrl+Ś",
@@ -446,6 +452,10 @@ mod tests {
         assert!(is_valid_binding("save", "Ctrl+S"));
         assert!(is_valid_binding("trigger-suggest", "Ctrl+Space"));
         assert!(is_valid_binding("trigger-suggest", ""));
+        assert!(is_valid_binding("spell-fix", "Alt+Enter"));
+        assert!(is_valid_binding("spell-fix", ""));
+        assert!(!is_valid_binding("spell-fix", "Enter"));
+        assert!(!is_valid_binding("spell-fix", "Shift+Enter"));
         assert!(!is_valid_binding("trigger-suggest", "Alt+Space"));
         assert!(!is_valid_binding("trigger-suggest", "Space"));
         assert!(!is_valid_binding("save", "S"));

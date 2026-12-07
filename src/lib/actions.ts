@@ -28,6 +28,7 @@ export type LabelKey =
   | "undo"
   | "redo"
   | "trigger_suggest"
+  | "spell_fix"
   | "next_tab"
   | "previous_tab"
   | "toggle_sidebar"
@@ -210,6 +211,14 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     group: "edit",
     icon: "code",
     key: "Ctrl+Space",
+    editor: true,
+  },
+  {
+    id: "spell-fix",
+    labelKey: "spell_fix",
+    group: "edit",
+    icon: "check",
+    key: "Alt+Enter",
     editor: true,
   },
   {
@@ -486,7 +495,8 @@ export function windowActionId(
 }
 
 /** What the editor keymap runs for one action. */
-export type EditorCommand = FormatAction | "undo" | "redo" | "trigger-suggest";
+export type EditorCommand =
+  FormatAction | "undo" | "redo" | "trigger-suggest" | "spell-fix";
 
 /** Each editor owned combination and what it runs. */
 export function editorKeyTable(
@@ -500,7 +510,8 @@ export function editorKeyTable(
     else if (
       spec.id === "undo" ||
       spec.id === "redo" ||
-      spec.id === "trigger-suggest"
+      spec.id === "trigger-suggest" ||
+      spec.id === "spell-fix"
     )
       table.set(combo, spec.id);
   }

@@ -1,9 +1,24 @@
 // @vitest-environment jsdom
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { openLayerCount } from "../layers";
 import Menu from "./Menu.svelte";
-import { installBrowserGaps, key, render, settle } from "./testSupport.svelte";
+import type { MenuEntry } from "./types";
+import {
+  installBrowserGaps,
+  key,
+  reactive,
+  render,
+  settle,
+} from "./testSupport.svelte";
 import type { Mounted } from "./testSupport.svelte";
 
 let mounted: Mounted | null = null;
@@ -11,13 +26,6 @@ const shown: HTMLElement[] = [];
 
 beforeAll(() => {
   installBrowserGaps();
-  // jsdom has no Popover API. Record what the menu puts in the top layer.
-  Object.defineProperty(HTMLElement.prototype, "showPopover", {
-    configurable: true,
-    value(this: HTMLElement) {
-      shown.push(this);
-    },
-  });
 });
 
 afterEach(() => {
@@ -38,6 +46,19 @@ function menuEl(): HTMLElement | null {
 
 // covers: AC-13, AC-33
 describe("menus are drawn in the top layer", () => {
+  beforeEach(() => {
+    // jsdom has no Popover API. Record what the menu puts in the top layer.
+    Object.defineProperty(HTMLElement.prototype, "showPopover", {
+      configurable: true,
+      value(this: HTMLElement) {
+        shown.push(this);
+      },
+    });
+  });
+
+  afterEach(() => {
+    delete (HTMLElement.prototype as { showPopover?: unknown }).showPopover;
+  });
   it("shows a trigger menu as a manual popover, so no ancestor can clip it", async () => {
     // A masked, overflow hidden ancestor, as the sidebar body is.
     const clip = document.createElement("div");
@@ -88,5 +109,129 @@ describe("the trigger", () => {
     mounted = render(Menu, { label: "Karta", entries, at: null });
     expect(document.querySelector("button[aria-haspopup]")).toBeNull();
     expect(document.querySelector(".menu-wrap")).toBeNull();
+  });
+});
+
+// covers: spec 0015 AC-15
+describe("point mode lifecycle, async entries, and clamping", () => {
+  it("closes cleanly when at becomes null and passes restore flag to onClose", async () => {
+    const onClose = vi.fn();
+    const props = reactive<{
+      label: string;
+      entries: MenuEntry[];
+      at: { x: number; y: number } | null;
+      returnFocus: boolean;
+      onClose: (restore: boolean) => void;
+    }>({
+      label: "Poprawki pisowni",
+      entries: [...entries],
+      at: { x: 100, y: 100 },
+      returnFocus: false,
+      onClose,
+    });
+    mounted = render(Menu, props);
+    await settle();
+    expect(menuEl()).not.toBeNull();
+
+    props.at = null;
+    await settle();
+    expect(menuEl()).toBeNull();
+
+    // Re-open and close with Escape -> restore = true.
+    props.at = { x: 100, y: 100 };
+    await settle();
+    expect(menuEl()).not.toBeNull();
+    key(window, "Escape");
+    await settle();
+    expect(onClose).toHaveBeenLastCalledWith(true);
+
+    // Re-open and close via outside pointerdown -> restore = false.
+    props.at = null;
+    await settle();
+    props.at = { x: 100, y: 100 };
+    await settle();
+    document.body.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true }),
+    );
+    await settle();
+    expect(onClose).toHaveBeenLastCalledWith(false);
+  });
+
+  it("re-clamps position and moves focus onto the first suggestion when async entries leave loading", async () => {
+    const originalH = window.innerHeight;
+    const originalW = window.innerWidth;
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 300,
+    });
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 400,
+    });
+    try {
+      const props = reactive<{
+        label: string;
+        entries: MenuEntry[];
+        at: { x: number; y: number } | null;
+        returnFocus: boolean;
+      }>({
+        label: "Poprawki pisowni",
+        entries: [
+          { label: "Szukam poprawek…", disabled: true, onclick: vi.fn() },
+          { separator: true },
+          { label: "Dodaj do słownika", icon: "plus", onclick: vi.fn() },
+          { label: "Ignoruj w tej sesji", icon: "close", onclick: vi.fn() },
+        ],
+        at: { x: 350, y: 240 },
+        returnFocus: false,
+      });
+      mounted = render(Menu, props);
+      await settle();
+
+      const menu = menuEl()!;
+      expect(menu).not.toBeNull();
+      // Initially focused on the first enabled fallback action ("Dodaj do słownika").
+      expect(document.activeElement?.textContent?.trim()).toBe(
+        "Dodaj do słownika",
+      );
+
+      // Simulate taller menu once 6 suggestions arrive near the bottom-right corner.
+      menu.getBoundingClientRect = () =>
+        ({
+          top: 0,
+          left: 0,
+          right: 220,
+          bottom: 200,
+          width: 220,
+          height: 200,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect;
+
+      props.entries = [
+        { label: "matematyka", onclick: vi.fn() },
+        { label: "matematyki", onclick: vi.fn() },
+        { separator: true },
+        { label: "Dodaj do słownika", icon: "plus", onclick: vi.fn() },
+        { label: "Ignoruj w tej sesji", icon: "close", onclick: vi.fn() },
+      ];
+      await settle();
+
+      // Flipped left of at.x (350 - 220 = 130) inside [8, innerWidth - width - 8] and flipped above at.y (240 - 200 = 40).
+      expect(parseFloat(menu.style.left)).toBe(130);
+      expect(parseFloat(menu.style.top)).toBe(40);
+      // Focus moved cleanly to the first enabled suggestion.
+      expect(document.activeElement?.textContent?.trim()).toBe("matematyka");
+    } finally {
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: originalH,
+      });
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: originalW,
+      });
+    }
   });
 });

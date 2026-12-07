@@ -39,12 +39,13 @@ export function keyOfCode(code: string): string | null {
   if (/^F([1-9]|1[0-2])$/.test(code)) return code;
   if (code === "Tab") return "Tab";
   if (code === "Space") return "Space";
+  if (code === "Enter") return "Enter";
   return PUNCTUATION_CODES[code] ?? null;
 }
 
 function isShortcutKey(key: string): boolean {
   if (key.length === 1) return /^[A-Z0-9]$/.test(key) || PUNCTUATION.has(key);
-  if (key === "Tab" || key === "Space") return true;
+  if (key === "Tab" || key === "Space" || key === "Enter") return true;
   return /^F([1-9]|1[0-2])$/.test(key);
 }
 

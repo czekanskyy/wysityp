@@ -126,8 +126,10 @@ import type {
 } from "./spans";
 import type { NotePageColor } from "./ui/types";
 import {
+  findSpellIssueAtPos,
   isIssueSuppressed,
   normalizeSpellWord,
+  spellMenuCoordinates,
   type SpellRange,
 } from "./spell";
 
@@ -163,6 +165,8 @@ export interface EditorHandle {
   setSpellIssues(issues: SpellRange[], sentSource: string): void;
   clearSpellIssues(): void;
   removeSpellWord(word: string): void;
+  replaceSpellWord(from: number, to: number, replacement: string): boolean;
+  openSpellFixAtCaret(): boolean;
   wrapSelection(before: string, after: string): void;
   toggleLinePrefix(prefix: string): void;
   insertText(text: string): void;
@@ -222,6 +226,11 @@ export type EditorSuggestBridge = {
   onSymbolAccepted?: (name: string) => void;
 };
 
+export type SpellMenuRequest = {
+  issue: SpellRange;
+  at: { x: number; y: number };
+};
+
 /**
  * One mutable bag for every tab. The math cache and the picture cache
  * live on the single editor, and each tab's state reads this same object.
@@ -241,6 +250,10 @@ export type EditorShared = {
   onCaret?: (caret: EditorCaret) => void;
   /** Non-empty user selection in rendered mode, or null when collapsed/suppressed. */
   onSelection?: (selection: EditorSelectionRect | null) => void;
+  /** Right click on `.cm-spell-err` or `Alt+Enter` on a misspelled word (spec 0015). */
+  onSpellMenu?: (request: SpellMenuRequest) => void;
+  /** Editor scroll event so an open spell corrections menu closes cleanly (spec 0015). */
+  onSpellScroll?: () => void;
 };
 
 /** Viewport rect around the current selection, in screen pixels. */
@@ -808,6 +821,10 @@ function keysExtension(bindings: Bindings, live?: LiveEditor): Extension {
           if (command === "redo") return redoCommand(view) || true;
           if (command === "trigger-suggest")
             return startCompletion(view) || true;
+          if (command === "spell-fix") {
+            if (live) openSpellFixAtCaretInView(view, live);
+            return true;
+          }
           if (command) {
             if (live?.onFormat?.(command)) return true;
             return runFormat(command)(view);
@@ -1493,6 +1510,25 @@ function mapSpellIssues(
   return mapped;
 }
 
+function openSpellFixAtCaretInView(
+  view: EditorView,
+  live: LiveEditor,
+): boolean {
+  if (!view.state.facet(prefsFacet).spellcheck) return false;
+  if (view.state.selection.ranges.length !== 1) return false;
+  const head = view.state.selection.main.head;
+  const spell = view.state.field(spellField, false);
+  if (!spell || spell.issues.length === 0) return false;
+  const issue = findSpellIssueAtPos(spell.issues, head);
+  if (!issue) return false;
+  closeCompletion(view);
+  live.onSelection?.(null);
+  view.dispatch({ effects: EditorView.scrollIntoView(issue.from) });
+  const at = spellMenuCoordinates(view, issue.from, head);
+  live.onSpellMenu?.({ issue, at });
+  return true;
+}
+
 const spellField = StateField.define<SpellState>({
   create() {
     return {
@@ -1870,6 +1906,47 @@ function editorExtensions(
           view.dispatch({ effects: clearSpellSuppressEffect.of(undefined) });
         }
         return false;
+      },
+      contextmenu(event, view) {
+        if (!view.state.facet(prefsFacet).spellcheck) return false;
+        const target = event.target;
+        const el =
+          target instanceof Element
+            ? target
+            : target instanceof Node
+              ? target.parentElement
+              : null;
+        const spellSpan = el?.closest(".cm-spell-err");
+        if (!spellSpan || !view.contentDOM.contains(spellSpan)) return false;
+        const spell = view.state.field(spellField, false);
+        if (!spell || spell.issues.length === 0) return false;
+        let pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        if (pos === null) {
+          try {
+            pos = view.posAtDOM(spellSpan);
+          } catch {
+            pos = null;
+          }
+        }
+        let issue =
+          pos !== null ? findSpellIssueAtPos(spell.issues, pos) : null;
+        if (!issue) {
+          try {
+            const domPos = view.posAtDOM(spellSpan);
+            issue = findSpellIssueAtPos(spell.issues, domPos);
+          } catch {
+            issue = null;
+          }
+        }
+        if (!issue) return false;
+        event.preventDefault();
+        closeCompletion(view);
+        live.onSelection?.(null);
+        live.onSpellMenu?.({
+          issue,
+          at: { x: event.clientX, y: event.clientY },
+        });
+        return true;
       },
       mousedown(event, view) {
         if (
@@ -2308,8 +2385,13 @@ export function createEditor(
     clearSelectionNotice();
   }
 
+  function onScroll() {
+    live.onSpellScroll?.();
+  }
+
   view.dom.addEventListener("pointerdown", onPointerDown);
   view.contentDOM.addEventListener("blur", onContentBlur);
+  view.scrollDOM.addEventListener("scroll", onScroll, { passive: true });
 
   function clamp(position: number): number {
     return Math.max(0, Math.min(position, view.state.doc.length));
@@ -2392,6 +2474,7 @@ export function createEditor(
       selectionRaf = 0;
       view.dom.removeEventListener("pointerdown", onPointerDown);
       view.contentDOM.removeEventListener("blur", onContentBlur);
+      view.scrollDOM.removeEventListener("scroll", onScroll);
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerUp);
       for (const url of blobUrls.values()) URL.revokeObjectURL(url);
@@ -2468,6 +2551,23 @@ export function createEditor(
     removeSpellWord: (word) => {
       view.dispatch({ effects: removeSpellWordEffect.of(word) });
     },
+    replaceSpellWord: (from, to, replacement) => {
+      const docLength = view.state.doc.length;
+      if (from < 0 || from >= to || to > docLength) return false;
+      const endPos = from + replacement.length;
+      view.dispatch({
+        changes: { from, to, insert: replacement },
+        selection: { anchor: endPos },
+        scrollIntoView: true,
+        annotations: [
+          isolateHistory.of("full"),
+          Transaction.userEvent.of("input.spell"),
+        ],
+      });
+      view.focus();
+      return true;
+    },
+    openSpellFixAtCaret: () => openSpellFixAtCaretInView(view, live),
     wrapSelection: (before, after) => {
       view.dispatch(
         view.state.changeByRange((range) => {

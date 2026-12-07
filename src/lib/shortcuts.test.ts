@@ -62,10 +62,15 @@ describe("combo from a key press", () => {
     expect(
       comboFromEvent(press({ ctrlKey: true, code: "Space", key: " " })),
     ).toBe("Ctrl+Space");
+    expect(
+      comboFromEvent(press({ altKey: true, code: "Enter", key: "Enter" })),
+    ).toBe("Alt+Enter");
+    expect(
+      comboFromEvent(press({ ctrlKey: true, code: "Enter", key: "Enter" })),
+    ).toBe("Ctrl+Enter");
   });
 
   it("refuses keys a shortcut may not use and the Windows key", () => {
-    expect(comboFromEvent(press({ ctrlKey: true, code: "Enter" }))).toBe(null);
     expect(comboFromEvent(press({ ctrlKey: true, code: "ArrowUp" }))).toBe(
       null,
     );
@@ -75,30 +80,38 @@ describe("combo from a key press", () => {
     expect(keyOfCode("F13")).toBe(null);
     expect(keyOfCode("Backquote")).toBe("`");
     expect(keyOfCode("Space")).toBe("Space");
+    expect(keyOfCode("Enter")).toBe("Enter");
   });
 
   it("splits a combo for the key caps, keeping a plus key whole", () => {
     expect(comboParts("Ctrl+Shift+E")).toEqual(["Ctrl", "Shift", "E"]);
     expect(comboParts("Ctrl+,")).toEqual(["Ctrl", ","]);
     expect(comboParts("Ctrl+Space")).toEqual(["Ctrl", "Space"]);
+    expect(comboParts("Alt+Enter")).toEqual(["Alt", "Enter"]);
     expect(comboParts("")).toEqual([]);
   });
 });
 
-// covers: AC-24 (spec 0010)
+// covers: AC-24 (spec 0010), AC-14 (spec 0015)
 describe("combo rules", () => {
   it("needs Ctrl or Alt and the modifiers in order", () => {
     expect(checkCombo("Ctrl+Alt+B")).toBe("ok");
     expect(checkCombo("Ctrl+Space")).toBe("ok");
     expect(checkCombo("Ctrl+Shift+Space")).toBe("ok");
     expect(checkCombo("Ctrl+Alt+Space")).toBe("ok");
+    expect(checkCombo("Alt+Enter")).toBe("ok");
+    expect(checkCombo("Ctrl+Enter")).toBe("ok");
+    expect(checkCombo("Ctrl+Shift+Enter")).toBe("ok");
+    expect(checkCombo("Alt+Shift+Enter")).toBe("ok");
+    expect(checkCombo("Ctrl+Alt+Enter")).toBe("ok");
     expect(checkCombo("Shift+B")).toBe("needs-modifier");
     expect(checkCombo("B")).toBe("needs-modifier");
     expect(checkCombo("Space")).toBe("needs-modifier");
     expect(checkCombo("Shift+Space")).toBe("needs-modifier");
+    expect(checkCombo("Enter")).toBe("needs-modifier");
+    expect(checkCombo("Shift+Enter")).toBe("needs-modifier");
     expect(checkCombo("Alt+Ctrl+B")).toBe("invalid");
     expect(checkCombo("Ctrl+Ctrl+B")).toBe("invalid");
-    expect(checkCombo("Ctrl+Enter")).toBe("invalid");
     expect(checkCombo("Ctrl+b")).toBe("invalid");
   });
 

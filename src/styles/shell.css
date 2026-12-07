@@ -1724,6 +1724,11 @@ nav.sidebar .tree-row:focus-visible,
   overflow: auto;
 }
 
+.menu.spell-menu {
+  zoom: var(--ui-zoom);
+  max-height: calc((100vh - 24px) / var(--ui-zoom, 1));
+}
+
 /* Colour menu swatches (AC-27). */
 .cmenu button.cmenu-sw {
   display: grid;

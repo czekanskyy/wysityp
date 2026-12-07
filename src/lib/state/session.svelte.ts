@@ -60,6 +60,7 @@ import {
   type EditorOptions,
   type EditorSelectionRect,
   type EditorShared,
+  type SpellMenuRequest,
 } from "../editor";
 import { createAppEditorServices } from "../editorServices";
 import {
@@ -89,7 +90,12 @@ import {
 import { START_RECENT_LIMIT, welcomeRecents } from "../recents";
 import { keysLine, type KeysPart } from "../startPage";
 import { saveShown, wordForm, type SaveShown } from "../statusbar";
-import { filterSpellIssues, mapByteRangesToUtf16 } from "../spell";
+import {
+  filterSpellIssues,
+  mapByteRangesToUtf16,
+  normalizeSpellWord,
+  preserveReplacementCase,
+} from "../spell";
 import {
   clampManualZoom,
   clampProblemsHeight,
@@ -198,6 +204,17 @@ export type StartTemplate = {
 export type TabDiagnostics = {
   diagnostics: RenderDiagnostic[];
   sentSource: string;
+};
+
+/** Open spell corrections menu state (spec 0015, AC-10, AC-11, AC-15). */
+export type SpellMenuState = {
+  id: number;
+  from: number;
+  to: number;
+  word: string;
+  at: { x: number; y: number };
+  suggestions: string[];
+  loading: boolean;
 };
 
 type PageCache = {
@@ -342,8 +359,12 @@ export class Session {
   private workspaceRefsTurn = 0;
   /** Session-only lowercased words ignored by the spell checker (spec 0015). */
   ignoredWords = new SvelteSet<string>();
+  /** Open spell corrections menu state, or null when closed (spec 0015). */
+  spellMenu = $state.raw<SpellMenuState | null>(null);
   private spellTurn = 0;
   private spellTimer: ReturnType<typeof setTimeout> | null = null;
+  private spellMenuTurn = 0;
+  private spellMenuLoadingTimer: ReturnType<typeof setTimeout> | null = null;
   highlight = $state(0);
   tabs = $state<TabModel[]>([]);
   activeId = $state(0);
@@ -429,11 +450,17 @@ export class Session {
       this.caret = caret;
     },
     onSelection: (selection) => {
-      if (this.viewMode !== "rendered") {
+      if (this.viewMode !== "rendered" || this.spellMenu !== null) {
         if (this.selectionToolbar !== null) this.selectionToolbar = null;
         return;
       }
       this.selectionToolbar = selection;
+    },
+    onSpellMenu: (request) => {
+      this.openSpellMenu(request);
+    },
+    onSpellScroll: () => {
+      this.closeSpellMenu(false);
     },
   };
   private readonly scheduleRender: () => void;
@@ -733,6 +760,17 @@ export class Session {
     };
   }
 
+  get spellMenuCopy() {
+    void this.locale;
+    return {
+      label: m.spell_menu_label(),
+      loading: m.spell_loading(),
+      noSuggestions: m.spell_no_suggestions(),
+      addToDictionary: m.spell_add_dict(),
+      ignoreInSession: m.spell_ignore_session(),
+    };
+  }
+
   /** The brand mark: the first letter of the app name, whatever folder is open (AC-5). */
   get brandMark(): string {
     return Array.from(this.labels.appName)[0] ?? "";
@@ -979,6 +1017,7 @@ export class Session {
   showStart(): void {
     if (!this.active) return;
     this.editor?.closeSuggest();
+    this.closeSpellMenu(false);
     this.colorMenuOpen = false;
     this.startShown = true;
   }
@@ -1350,6 +1389,7 @@ export class Session {
       this.editorStates.delete(tabId);
     }
     this.selectionToolbar = null;
+    this.closeSpellMenu(false);
     if (this.pendingJump !== null) {
       const jump = this.pendingJump;
       this.pendingJump = null;
@@ -1367,6 +1407,7 @@ export class Session {
     void this.runSpellcheck();
     return () => {
       this.selectionToolbar = null;
+      this.closeSpellMenu(false);
       // Svelte runs this teardown with the old activeId and tab list. When a
       // switch or close already loaded another tab (or none) into the editor,
       // a snapshot here would write this document into the stale list and
@@ -1395,6 +1436,7 @@ export class Session {
       preview: false,
     });
     this.editorStates.set(tab.id, readEditorState(this.editor));
+    this.closeSpellMenu(false);
     if (!tab.conflict) this.scheduleAutosave();
     this.scheduleRender();
     this.scheduleNoteRefs();
@@ -1468,6 +1510,132 @@ export class Session {
     }
   }
 
+  private cancelSpellMenuLoading(): void {
+    if (this.spellMenuLoadingTimer !== null) {
+      clearTimeout(this.spellMenuLoadingTimer);
+      this.spellMenuLoadingTimer = null;
+    }
+  }
+
+  /**
+   * Open the spell corrections menu for a misspelled word (spec 0015, AC-10, AC-11, AC-15).
+   * Uses an 80 ms delay before showing a loading row so fast replies open directly with suggestions.
+   */
+  openSpellMenu(request: SpellMenuRequest): void {
+    if (!this.spellcheckEnabled || !this.editor || !this.active) return;
+    this.cancelSpellMenuLoading();
+    this.selectionToolbar = null;
+    this.spellMenu = null;
+    const turn = ++this.spellMenuTurn;
+    const tabId = this.activeId;
+    const { issue, at } = request;
+    const locale = this.locale;
+
+    this.spellMenuLoadingTimer = setTimeout(() => {
+      this.spellMenuLoadingTimer = null;
+      if (
+        turn !== this.spellMenuTurn ||
+        !this.spellcheckEnabled ||
+        this.activeId !== tabId
+      ) {
+        return;
+      }
+      this.spellMenu = {
+        id: turn,
+        from: issue.from,
+        to: issue.to,
+        word: issue.word,
+        at,
+        suggestions: [],
+        loading: true,
+      };
+    }, 80);
+
+    void api
+      .suggestSpelling(issue.word, locale)
+      .then((raw) => {
+        if (
+          turn !== this.spellMenuTurn ||
+          !this.spellcheckEnabled ||
+          this.activeId !== tabId
+        ) {
+          return;
+        }
+        this.cancelSpellMenuLoading();
+        const suggestions = Array.isArray(raw) ? raw : [];
+        this.spellMenu = {
+          id: turn,
+          from: issue.from,
+          to: issue.to,
+          word: issue.word,
+          at,
+          suggestions,
+          loading: false,
+        };
+      })
+      .catch(() => {
+        if (
+          turn !== this.spellMenuTurn ||
+          !this.spellcheckEnabled ||
+          this.activeId !== tabId
+        ) {
+          return;
+        }
+        this.cancelSpellMenuLoading();
+        this.spellMenu = {
+          id: turn,
+          from: issue.from,
+          to: issue.to,
+          word: issue.word,
+          at,
+          suggestions: [],
+          loading: false,
+        };
+      });
+  }
+
+  /** Close the spell corrections menu; restores editor focus only when requested. */
+  closeSpellMenu(restore = false): void {
+    this.cancelSpellMenuLoading();
+    const wasOpen = this.spellMenu !== null;
+    this.spellMenuTurn += 1;
+    if (!wasOpen) return;
+    this.spellMenu = null;
+    if (restore) this.editor?.focus();
+  }
+
+  /** Replace the misspelled word in one undo step and return focus to the editor. */
+  applySpellSuggestion(suggestion: string): void {
+    const menu = this.spellMenu;
+    if (!menu || !this.editor) return;
+    const replacement = preserveReplacementCase(menu.word, suggestion);
+    this.closeSpellMenu(false);
+    this.editor.replaceSpellWord(menu.from, menu.to, replacement);
+  }
+
+  /** Ignore a word for the current session only, hiding all occurrences immediately. */
+  ignoreSpellWord(word?: string): void {
+    const target = word ?? this.spellMenu?.word;
+    if (!target) return;
+    this.ignoredWords.add(normalizeSpellWord(target));
+    this.closeSpellMenu(true);
+    this.editor?.removeSpellWord(target);
+  }
+
+  /** Add a word to the persistent personal dictionary and refresh active underlines. */
+  async addSpellWord(word?: string): Promise<void> {
+    const target = word ?? this.spellMenu?.word;
+    if (!target) return;
+    this.closeSpellMenu(true);
+    try {
+      await api.addDictionaryWord(target);
+      this.editor?.removeSpellWord(target);
+      void this.runSpellcheck();
+    } catch {
+      this.notify("err", m.spell_add_failed());
+    }
+  }
+
   tabLabel(tab: TabModel): string {
     return tabTitle(tab.kind, tab.key, this.labels.untitled);
   }
@@ -1476,6 +1644,7 @@ export class Session {
     return this.run(async () => {
       if (this.newNoteOpen) return;
       this.editor?.closeSuggest();
+      this.closeSpellMenu(false);
       if (!this.rootName) {
         await this.createDraft();
         return;
@@ -1510,6 +1679,7 @@ export class Session {
   openSymbols(): void {
     if (this.symbolsOpen || !this.canOpenSymbols) return;
     this.editor?.closeSuggest();
+    this.closeSpellMenu(false);
     this.selectionToolbar = null;
     this.colorMenuOpen = false;
     this.symbolsOpen = true;
@@ -2098,6 +2268,7 @@ export class Session {
   setView(next: NoteView): void {
     if (next === this.viewMode) return;
     this.editor?.closeSuggest();
+    this.closeSpellMenu(false);
     this.selectionToolbar = null;
     this.viewMode = next;
     this.editor?.setRendered(next === "rendered");
@@ -2269,6 +2440,7 @@ export class Session {
   openSettings(): void {
     if (this.settingsOpen) return;
     this.editor?.closeSuggest();
+    this.closeSpellMenu(false);
     const active = document.activeElement;
     this.settingsTrigger =
       active instanceof HTMLElement && active !== document.body ? active : null;
@@ -2290,6 +2462,7 @@ export class Session {
 
   openPalette(mode: "commands" | "notes"): void {
     this.editor?.closeSuggest();
+    this.closeSpellMenu(false);
     this.shortcutsOpen = false;
     this.palette = this.palette === mode ? "closed" : mode;
     if (this.palette === "closed") this.returnFocus();
@@ -2303,6 +2476,7 @@ export class Session {
 
   openShortcuts(): void {
     this.editor?.closeSuggest();
+    this.closeSpellMenu(false);
     this.palette = "closed";
     if (this.shortcutsOpen) {
       this.shortcutsOpen = false;
@@ -2618,6 +2792,21 @@ export class Session {
           this.editor?.triggerSuggest();
         });
         return true;
+      case "spell-fix":
+        if (!this.canTriggerSuggest() || !this.spellcheckEnabled) return false;
+        this.palette = "closed";
+        requestAnimationFrame(() => {
+          if (
+            !this.canTriggerSuggest() ||
+            !this.spellcheckEnabled ||
+            this.palette !== "closed"
+          ) {
+            return;
+          }
+          this.editor?.focus();
+          this.editor?.openSpellFixAtCaret();
+        });
+        return true;
       default:
         return false;
     }
@@ -2723,6 +2912,7 @@ export class Session {
     this.editor?.setKeys(bindingsFor(saved.keys));
     if (!saved.spellcheck) {
       this.cancelSpellcheck();
+      this.closeSpellMenu(false);
       this.editor?.clearSpellIssues();
     } else if (!wasSpellcheck) {
       void this.runSpellcheck();
@@ -2854,6 +3044,7 @@ export class Session {
 
   askDelete(path: string): void {
     this.editor?.closeSuggest();
+    this.closeSpellMenu(false);
     this.pendingDelete = path;
     this.renamingPath = "";
     this.sidebarCollapsed = false;
@@ -3620,6 +3811,7 @@ export class Session {
     const next = this.tabById(id);
     if (!next) return;
     this.editor?.closeSuggest();
+    this.closeSpellMenu(false);
     this.cancelSpellcheck();
     await this.flushActive(false);
     if (!this.tabById(id) || this.activeId === id) return;
