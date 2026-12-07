@@ -33,7 +33,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 11 | Spell checking in Polish and English | Release 2 | done |
 | 8 | Tables, code, images and links | Release 2 | done |
 | 22 | Search screen | Release 3 | in-progress |
-| 26 | Recent folders | Release 3 | planned |
+| 26 | Recent folders | Release 3 | in-progress |
 | 27 | Duplicate and Show in Explorer | Release 3 | planned |
 | 29 | Float style, pins and autohide | Release 4 | planned |
 | 30 | Palette modes, note icons and tags | Release 4 | planned |
@@ -314,10 +314,16 @@ Restyle search to match the export. Search still finds text inside notes, with t
 - [ ] Verify it: `/check verify search screen`
 - [x] Test it: `/test search screen`
 
-### 26. Recent folders · needs a decision
+### 26. Recent folders · in-progress
 Remember recently opened note folders in Rust settings and offer them on the welcome page and at the top of the sidebar folder menu, opening a chosen folder by index so the page never sends a root path.
 **Done when:** a student can switch between recent folders from the welcome page or the folder menu without leaving the app's path invariant, and missing folders drop cleanly with a clear message.
-- [ ] Design it (spec): `/architect recent folders`
+**Spec:** [0018. Recent folders](../specs/0018-recent-folders/index.md)
+- [x] Design it (spec): `/architect recent folders`
+- [ ] Build it: `/develop recent folders`
+  - [ ] Rust `recent_folders` storage, `list_recent_folders`, and `open_recent_folder(index)` with missing-folder drop (AC-1 to AC-5)
+  - [ ] Session state, welcome page rows, sidebar folder menu entries, missing-folder toast, and PL/EN copy (AC-6 to AC-10)
+- [ ] Verify it: `/check verify recent folders`
+- [ ] Test it: `/test recent folders`
 
 ### 27. Duplicate and Show in Explorer · needs a decision
 Add Duplikuj (Duplicate) and Pokaż w Eksploratorze (Show in Explorer) to the sidebar row menu, backed by Rust commands checked through `access.rs` so the page never chooses disk paths.
