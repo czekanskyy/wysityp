@@ -32,9 +32,9 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 13 | Smart suggestions for Typst and math | Release 2 | done |
 | 11 | Spell checking in Polish and English | Release 2 | done |
 | 8 | Tables, code, images and links | Release 2 | done |
-| 22 | Search screen | Release 3 | in-progress |
-| 26 | Recent folders | Release 3 | in-progress |
-| 27 | Duplicate and Show in Explorer | Release 3 | in-progress |
+| 22 | Search screen | Release 3 | done |
+| 26 | Recent folders | Release 3 | done |
+| 27 | Duplicate and Show in Explorer | Release 3 | done |
 | 29 | Float style, pins and autohide | Release 4 | planned |
 | 30 | Palette modes, note icons and tags | Release 4 | planned |
 | 14 | Visual geometry and diagrams | Release 5 | planned |
@@ -301,7 +301,7 @@ Grow the page beyond prose and math with tables you can edit on the page, code b
 
 Find and reach notes faster: a search screen, recent folders, and two more row actions in the sidebar.
 
-### 22. Search screen · in-progress
+### 22. Search screen · done
 Restyle search to match the export. Search still finds text inside notes, with the path, line, and snippet it already returns. Replace, and a separate search of folder names or file names, wait.
 **Done when:** a student can search note text and open a hit from a screen that matches the export, in both languages and both themes, and replace is not offered.
 **Spec:** [0017. Search screen](../specs/0017-search-screen/index.md)
@@ -311,10 +311,10 @@ Restyle search to match the export. Search still finds text inside notes, with t
   - [x] Pure search model: grouping, snippet highlighting, line-offset lookup, and summary plurals (AC-4, AC-6 to AC-9)
   - [x] Session state, line jump, `focusSearch` prefill, and PL/EN copy (AC-2, AC-4, AC-8 to AC-10, AC-12)
   - [x] Restyled sidebar search UI, collapsible note groups, keyboard stepping, and CSS (AC-1, AC-3, AC-5 to AC-7, AC-11)
-- [ ] Verify it: `/check verify search screen`
+- [x] Verify it: `/check verify search screen`
 - [x] Test it: `/test search screen`
 
-### 26. Recent folders · in-progress
+### 26. Recent folders · done
 Remember recently opened note folders in Rust settings and offer them on the welcome page and at the top of the sidebar folder menu, opening a chosen folder by index so the page never sends a root path.
 **Done when:** a student can switch between recent folders from the welcome page or the folder menu without leaving the app's path invariant, and missing folders drop cleanly with a clear message.
 **Spec:** [0018. Recent folders](../specs/0018-recent-folders/index.md)
@@ -323,10 +323,10 @@ Remember recently opened note folders in Rust settings and offer them on the wel
 - [x] Build it: `/develop recent folders`
   - [x] Rust `recent_folders` storage, `list_recent_folders`, and `open_recent_folder(index)` with missing-folder drop (AC-1 to AC-5)
   - [x] Session state, welcome page rows, sidebar folder menu entries, missing-folder toast, and PL/EN copy (AC-6 to AC-10)
-- [ ] Verify it: `/check verify recent folders`
+- [x] Verify it: `/check verify recent folders`
 - [x] Test it: `/test recent folders`
 
-### 27. Duplicate and Show in Explorer · in-progress
+### 27. Duplicate and Show in Explorer · done
 Add Duplikuj (Duplicate) and Pokaż w Eksploratorze (Show in Explorer) to the sidebar row menu, backed by Rust commands checked through `access.rs` so the page never chooses disk paths.
 **Done when:** a student can duplicate a note beside the original with a safe numbered name or highlight a note or folder in Windows Explorer from its row menu.
 **Spec:** [0019. Duplicate and Show in Explorer](../specs/0019-duplicate-and-explorer/index.md)
@@ -335,7 +335,7 @@ Add Duplikuj (Duplicate) and Pokaż w Eksploratorze (Show in Explorer) to the si
 - [x] Build it: `/develop duplicate and show in explorer`
   - [x] Rust `AccessGate::resolve_entry`, `duplicate_note`, and `reveal_in_explorer` commands with security and CRLF tests (AC-1 to AC-5)
   - [x] Sidebar row menus, folder root menu, session actions, PL/EN copy, and tests (AC-6 to AC-9)
-- [ ] Verify it: `/check verify duplicate and show in explorer`
+- [x] Verify it: `/check verify duplicate and show in explorer`
 - [x] Test it: `/test duplicate and show in explorer`
 
 ## Release 4: Interface polish
