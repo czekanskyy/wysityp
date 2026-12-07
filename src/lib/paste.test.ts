@@ -23,6 +23,9 @@ describe("image paste", () => {
     expect(
       noteRelativeImagePath("lecture.typ", "lecture.assets/slide.png"),
     ).toBe("lecture.assets/slide.png");
+    expect(noteRelativeImagePath("week/lecture.typ", "/img/shared.png")).toBe(
+      "/img/shared.png",
+    );
   });
 
   it("inserts an image call and not a figure", () => {

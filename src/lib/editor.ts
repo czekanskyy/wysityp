@@ -106,6 +106,7 @@ import {
   ImageLoader,
 } from "./paste";
 import type { ImageBytes, ImageRecord } from "./paste";
+import { parseTypstWidthCss } from "./images";
 import { detectLinkContext, type LinkContext } from "./links";
 import {
   caretMoveReplacesRanges,
@@ -115,6 +116,7 @@ import {
   integrateSpans,
   linkAt,
   mathArrowTarget,
+  parseImageSpan,
   planDecorations,
   structureKey,
 } from "./spans";
@@ -185,6 +187,7 @@ export interface EditorHandle {
    */
   insertSymbol(symbol: SymbolText): void;
   insertImageFromDialog(): void;
+  insertImageMarkup(markup: string): void;
   insertLink(): void;
   getLinkContext(): LinkContext;
   applyLinkEdit(from: number, to: number, markup: string): void;
@@ -1038,6 +1041,9 @@ class PictureWidget extends WidgetType {
     readonly url: string,
     readonly width: number,
     readonly block: boolean,
+    readonly widthCss: string | null,
+    readonly caption: string | null,
+    readonly isFigure: boolean,
   ) {
     super();
   }
@@ -1047,24 +1053,47 @@ class PictureWidget extends WidgetType {
       other instanceof PictureWidget &&
       other.url === this.url &&
       other.openAt === this.openAt &&
-      other.width === this.width
+      other.width === this.width &&
+      other.block === this.block &&
+      other.widthCss === this.widthCss &&
+      other.caption === this.caption &&
+      other.isFigure === this.isFigure
     );
   }
 
-  toDOM(): HTMLElement {
-    const host = document.createElement(this.block ? "div" : "span");
-    host.className = "cm-image-frame";
+  toDOM(view: EditorView): HTMLElement {
+    const host = document.createElement(
+      this.isFigure ? "figure" : this.block ? "div" : "span",
+    );
+    host.className = this.isFigure
+      ? "cm-image-frame cm-figure-frame"
+      : "cm-image-frame";
     host.dataset.source = String(this.openAt);
+    host.addEventListener("mousedown", (event) => {
+      if (!(event instanceof MouseEvent) || event.button !== 0) return;
+      event.preventDefault();
+      const pos = Math.max(0, Math.min(this.openAt, view.state.doc.length));
+      view.dispatch({ selection: { anchor: pos } });
+      view.focus();
+    });
     const image = document.createElement("img");
     image.src = this.url;
-    image.alt = "";
+    image.alt = this.caption ?? "";
     image.draggable = false;
-    if (this.width > 0) {
+    if (this.widthCss) {
+      image.style.width = this.widthCss;
+    } else if (this.width > 0) {
       image.style.width = `calc(${Math.min(this.width, 720)}px * var(--pz, 1))`;
     }
     image.style.maxWidth = "100%";
     image.style.height = "auto";
     host.appendChild(image);
+    if (this.isFigure && this.caption) {
+      const cap = document.createElement("figcaption");
+      cap.className = "cm-image-caption";
+      cap.appendChild(document.createTextNode(this.caption));
+      host.appendChild(cap);
+    }
     return host;
   }
 
@@ -1091,8 +1120,10 @@ function formulaPaint(
 }
 
 function widgetForRange(
-  range: { text: string; className: string },
+  range: { from: number; to: number; text: string; className: string },
   openAt: number,
+  source: string,
+  spans: Span[],
   math: MathSnapshot,
   images: ReadonlyMap<string, ImageRecord>,
   notePath: string,
@@ -1124,7 +1155,23 @@ function widgetForRange(
     const record = images.get(`${notePath}\0${range.text}`);
     const block = range.className.includes("cm-image-block");
     if (record?.url && !record.error) {
-      return new PictureWidget(openAt, record.url, record.width, block);
+      const span = spans.find(
+        (item) =>
+          item.kind === "image" &&
+          item.from === range.from &&
+          item.to === range.to,
+      );
+      const meta = span ? parseImageSpan(source, span) : null;
+      const widthCss = meta?.width ? parseTypstWidthCss(meta.width) : null;
+      return new PictureWidget(
+        openAt,
+        record.url,
+        record.width,
+        block,
+        widthCss,
+        meta?.caption ?? null,
+        meta?.isFigure ?? false,
+      );
     }
     return new TextChip(
       range.text,
@@ -1210,14 +1257,23 @@ function decorate(
     if (range.from >= range.to) continue;
     if (range.kind === "replace") {
       if (range.text.length > 0) {
-        const openAt = isMathClass(range.className)
-          ? range.from + 1
-          : range.from;
+        const openAt =
+          isMathClass(range.className) || range.className.includes("cm-image")
+            ? range.from + 1
+            : range.from;
         inline.add(
           range.from,
           range.to,
           Decoration.replace({
-            widget: widgetForRange(range, openAt, math, images, notePath),
+            widget: widgetForRange(
+              range,
+              openAt,
+              source,
+              spans,
+              math,
+              images,
+              notePath,
+            ),
           }),
         );
       } else {
@@ -2812,6 +2868,21 @@ export function createEditor(
         void insertImageFile(view, file, range.from, range.to, live);
       };
       input.click();
+    },
+    insertImageMarkup: (markup) => {
+      const range = view.state.selection.main;
+      const doc = view.state.doc.toString();
+      const edit = imageInsertion(doc, range.from, range.to, markup);
+      view.dispatch({
+        changes: { from: range.from, to: range.to, insert: edit.text },
+        selection: { anchor: edit.cursor },
+        scrollIntoView: true,
+        annotations: [
+          isolateHistory.of("full"),
+          Transaction.userEvent.of("input.image"),
+        ],
+      });
+      view.focus();
     },
     insertLink: () => {
       const range = view.state.selection.main;

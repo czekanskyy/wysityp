@@ -39,6 +39,15 @@ pub struct TreeNode {
     pub children: Vec<TreeNode>,
 }
 
+/// One raster image available to insert into a note (spec 0016, AC-6, AC-7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct NoteImageEntry {
+    pub relative_path: String,
+    pub file_name: String,
+    pub byte_len: u32,
+    pub in_note_assets: bool,
+}
+
 pub const SAMPLE_PATH: &str = "wysityp-sample.typ";
 
 pub const SAMPLE_TEXT: &str = "= Przykładowa notatka\n\nŁódź, ąęśćńóżź i polskie znaki na stronie.\n\nMatematyka w wierszu: $x^2 + y^2 = z^2$ oraz suma $sum_(k=1)^n k = (n(n+1)) / 2$.\n\n#figure(\n  rect(width: 4cm, height: 2cm, fill: rgb(\"#dde8ff\"), stroke: 1pt + rgb(\"#3355aa\")),\n  caption: [Prosty rysunek w notatce],\n)\n\nCałka: $ integral_0^1 x^2 dif x = 1/3 $.\n";
@@ -397,6 +406,8 @@ pub fn create_folder(root: &Path, parent: &str, name: &str) -> AppResult<String>
 }
 
 const IMAGE_CAP: usize = 20 * 1024 * 1024;
+const IMAGE_LIST_MAX_DEPTH: usize = 6;
+const IMAGE_LIST_MAX_ENTRIES: usize = 200;
 
 /// Write picture bytes into `{note stem}.assets` beside an existing note.
 ///
@@ -462,9 +473,13 @@ fn image_mime(ext: &str) -> Option<&'static str> {
     }
 }
 
-/// The path Typst would use: `image_path` is relative to the note file.
+/// The path Typst would use: a leading `/` resolves from the project root,
+/// otherwise `image_path` is relative to the note file (spec 0016, D7).
 fn image_relative_to_root(note_path: &str, image_path: &str) -> String {
     let image = image_path.replace('\\', "/");
+    if let Some(root_rel) = image.strip_prefix('/') {
+        return root_rel.to_string();
+    }
     let note = display_relative(note_path);
     match note.rsplit_once('/') {
         Some((dir, _)) if !dir.is_empty() => format!("{dir}/{image}"),
@@ -487,7 +502,14 @@ pub fn read_note_image(
     }
     let relative = image_relative_to_root(&note_rel, image_path);
     let image_abs = resolve_inside_root(root, &relative)?;
-    if !image_abs.is_file() {
+    let meta = std::fs::metadata(&image_abs).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            AppError::ImageRefused("the picture is not there".to_string())
+        } else {
+            AppError::io(&image_abs, err)
+        }
+    })?;
+    if !meta.is_file() {
         return Err(AppError::ImageRefused(
             "the picture is not there".to_string(),
         ));
@@ -498,6 +520,11 @@ pub fn read_note_image(
         .unwrap_or("");
     let mime = image_mime(ext)
         .ok_or_else(|| AppError::ImageRefused("that image type is not allowed".to_string()))?;
+    if meta.len() > IMAGE_CAP as u64 {
+        return Err(AppError::ImageRefused(
+            "file is larger than 20 MB".to_string(),
+        ));
+    }
     let bytes = std::fs::read(&image_abs).map_err(|err| AppError::io(&image_abs, err))?;
     if bytes.len() > IMAGE_CAP {
         return Err(AppError::ImageRefused(
@@ -505,6 +532,382 @@ pub fn read_note_image(
         ));
     }
     Ok((bytes, mime))
+}
+
+fn note_dir_prefix(note_rel: &str) -> Option<&str> {
+    note_rel
+        .rsplit_once('/')
+        .map(|(dir, _)| dir)
+        .filter(|dir| !dir.is_empty())
+}
+
+fn workspace_image_path_for_note(note_rel: &str, rel_from_root: &str) -> String {
+    match note_dir_prefix(note_rel) {
+        Some(dir) => {
+            let prefix = format!("{dir}/");
+            if let Some(local) = rel_from_root.strip_prefix(&prefix) {
+                local.to_string()
+            } else {
+                format!("/{rel_from_root}")
+            }
+        }
+        None => rel_from_root.to_string(),
+    }
+}
+
+fn collect_note_assets_images(
+    assets_dir: &Path,
+    assets_prefix: &str,
+    depth: usize,
+    out: &mut Vec<NoteImageEntry>,
+) {
+    if depth > IMAGE_LIST_MAX_DEPTH || out.len() >= IMAGE_LIST_MAX_ENTRIES {
+        return;
+    }
+    let Ok(read_dir) = std::fs::read_dir(assets_dir) else {
+        return;
+    };
+    let mut children: Vec<_> = read_dir.flatten().collect();
+    children.sort_by_key(|entry| entry.file_name().to_string_lossy().to_lowercase());
+    for entry in children {
+        if out.len() >= IMAGE_LIST_MAX_ENTRIES {
+            break;
+        }
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if ft.is_dir() {
+            let next_prefix = format!("{assets_prefix}/{name}");
+            collect_note_assets_images(&path, &next_prefix, depth + 1, out);
+            continue;
+        }
+        if !ft.is_file() {
+            continue;
+        }
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if image_mime(ext).is_none() {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > IMAGE_CAP as u64 {
+            continue;
+        }
+        out.push(NoteImageEntry {
+            relative_path: format!("{assets_prefix}/{name}"),
+            file_name: name,
+            byte_len: meta.len() as u32,
+            in_note_assets: true,
+        });
+    }
+}
+
+fn collect_workspace_images(
+    true_root: &Path,
+    dir: &Path,
+    note_rel: &str,
+    depth: usize,
+    out: &mut Vec<NoteImageEntry>,
+) {
+    if depth > IMAGE_LIST_MAX_DEPTH || out.len() >= IMAGE_LIST_MAX_ENTRIES {
+        return;
+    }
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut children: Vec<_> = read_dir.flatten().collect();
+    children.sort_by_key(|entry| entry.file_name().to_string_lossy().to_lowercase());
+    for entry in children {
+        if out.len() >= IMAGE_LIST_MAX_ENTRIES {
+            break;
+        }
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if ft.is_dir() {
+            if is_assets_dir_name(&name) {
+                continue;
+            }
+            collect_workspace_images(true_root, &path, note_rel, depth + 1, out);
+            continue;
+        }
+        if !ft.is_file() {
+            continue;
+        }
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if image_mime(ext).is_none() {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > IMAGE_CAP as u64 {
+            continue;
+        }
+        let Ok(rel) = path.strip_prefix(true_root) else {
+            continue;
+        };
+        let rel_from_root = display_relative(&rel.to_string_lossy());
+        let relative_path = workspace_image_path_for_note(note_rel, &rel_from_root);
+        out.push(NoteImageEntry {
+            relative_path,
+            file_name: name,
+            byte_len: meta.len() as u32,
+            in_note_assets: false,
+        });
+    }
+}
+
+/// List raster images available for `note_path` (spec 0016, AC-6).
+///
+/// When `in_workspace == true`, scans `{stem}.assets/` first and then plain
+/// non-`.assets` folders inside `root` (skipping symlinks, hidden directories,
+/// and other notes' `*.assets/` folders, bounded to depth 6 and 200 entries).
+/// When `in_workspace == false` (loose notes and drafts), scans ONLY the
+/// active note's `{stem}.assets/` folder.
+pub fn list_note_images(
+    root: &Path,
+    note_path: &str,
+    in_workspace: bool,
+) -> AppResult<Vec<NoteImageEntry>> {
+    let note_rel = display_relative(note_path);
+    let note_abs = resolve_inside_root(root, &note_rel)?;
+    if !is_typ_file(&note_abs) {
+        return Err(AppError::ImageRefused("the note is not there".to_string()));
+    }
+    let true_root = canonical_root(root)?;
+    let stem = file_stem_string(&note_abs)?;
+    let parent = note_abs
+        .parent()
+        .ok_or_else(|| AppError::ImageRefused("the note is not there".to_string()))?;
+    let assets_label = format!("{stem}.assets");
+
+    let mut entries = Vec::new();
+    if let Some(assets_dir) = find_dir_child(parent, &assets_label)?
+        && let Ok(meta) = std::fs::symlink_metadata(&assets_dir)
+        && !meta.file_type().is_symlink()
+        && meta.is_dir()
+        && canonical_root(&assets_dir)
+            .map(|canon| canon.starts_with(&true_root))
+            .unwrap_or(false)
+    {
+        let assets_name = assets_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or(assets_label);
+        collect_note_assets_images(&assets_dir, &assets_name, 0, &mut entries);
+    }
+
+    if in_workspace && entries.len() < IMAGE_LIST_MAX_ENTRIES {
+        collect_workspace_images(&true_root, &true_root, &note_rel, 0, &mut entries);
+    }
+
+    entries.sort_by(|left, right| {
+        right
+            .in_note_assets
+            .cmp(&left.in_note_assets)
+            .then_with(|| {
+                left.relative_path
+                    .to_lowercase()
+                    .cmp(&right.relative_path.to_lowercase())
+            })
+            .then_with(|| left.relative_path.cmp(&right.relative_path))
+    });
+    Ok(entries)
+}
+
+fn sanitize_picked_image_name(picked: &Path) -> AppResult<String> {
+    let ext = picked
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if image_mime(&ext).is_none() {
+        return Err(AppError::ImageRefused(
+            "that image type is not allowed".to_string(),
+        ));
+    }
+    let raw_stem = picked
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let cleaned: String = raw_stem
+        .chars()
+        .filter(|ch| {
+            !ch.is_control()
+                && !matches!(
+                    ch,
+                    '/' | '\\' | '"' | '\'' | ':' | '*' | '?' | '<' | '>' | '|'
+                )
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim();
+    let final_stem = if trimmed.is_empty() || is_reserved_device_name(trimmed) {
+        "image"
+    } else {
+        trimmed
+    };
+    let candidate = format!("{final_stem}.{ext}");
+    validate_image_name(&candidate)?;
+    Ok(candidate)
+}
+
+/// Resolve an image picked from a native file dialog (spec 0016, AC-7).
+///
+/// Reuses the path without copying when it already sits inside `{stem}.assets/`
+/// (or, when `in_workspace == true`, inside a non-`.assets` folder of `root`).
+/// Otherwise copies the validated bytes into `{stem}.assets/` with a sanitized
+/// basename (mapping empty or reserved Windows device stems to `image.{ext}`).
+pub fn resolve_or_copy_picked_image(
+    root: &Path,
+    note_path: &str,
+    in_workspace: bool,
+    picked_abs: &Path,
+) -> AppResult<NoteImageEntry> {
+    let note_rel = display_relative(note_path);
+    let note_abs = resolve_inside_root(root, &note_rel)?;
+    if !is_typ_file(&note_abs) {
+        return Err(AppError::ImageRefused("the note is not there".to_string()));
+    }
+    let true_root = canonical_root(root)?;
+    let stem = file_stem_string(&note_abs)?;
+    let parent = note_abs
+        .parent()
+        .ok_or_else(|| AppError::ImageRefused("the note is not there".to_string()))?;
+    let assets_label = format!("{stem}.assets");
+
+    let picked_meta = std::fs::metadata(picked_abs).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            AppError::ImageRefused("the picture is not there".to_string())
+        } else {
+            AppError::io(picked_abs, err)
+        }
+    })?;
+    if !picked_meta.is_file() {
+        return Err(AppError::ImageRefused(
+            "picked path is not a regular file".to_string(),
+        ));
+    }
+    let ext = picked_abs
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("");
+    if image_mime(ext).is_none() {
+        return Err(AppError::ImageRefused(
+            "that image type is not allowed".to_string(),
+        ));
+    }
+    if picked_meta.len() > IMAGE_CAP as u64 {
+        return Err(AppError::ImageRefused(
+            "file is larger than 20 MB".to_string(),
+        ));
+    }
+    let picked_canon = canonical_root(picked_abs)?;
+    let byte_len = picked_meta.len() as u32;
+    let picked_file_name = picked_canon
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    // 1. Reuse if already inside the active note's `{stem}.assets/`.
+    if let Some(assets_dir) = find_dir_child(parent, &assets_label)?
+        && let Ok(assets_meta) = std::fs::symlink_metadata(&assets_dir)
+        && !assets_meta.file_type().is_symlink()
+        && assets_meta.is_dir()
+        && let Ok(assets_canon) = canonical_root(&assets_dir)
+        && assets_canon.starts_with(&true_root)
+        && let Ok(sub) = picked_canon.strip_prefix(&assets_canon)
+    {
+        let valid_parts = sub.components().all(|part| match part {
+            Component::Normal(s) => !s.to_string_lossy().starts_with('.'),
+            _ => false,
+        });
+        if valid_parts && !sub.as_os_str().is_empty() {
+            let assets_name = assets_dir
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or(assets_label);
+            let sub_rel = display_relative(&sub.to_string_lossy());
+            return Ok(NoteImageEntry {
+                relative_path: format!("{assets_name}/{sub_rel}"),
+                file_name: picked_file_name,
+                byte_len,
+                in_note_assets: true,
+            });
+        }
+    }
+
+    // 2. When inside an open workspace, reuse if in a plain non-`.assets` folder of `root`.
+    if in_workspace && let Ok(rel) = picked_canon.strip_prefix(&true_root) {
+        let components: Vec<String> = rel
+            .components()
+            .filter_map(|part| match part {
+                Component::Normal(s) => Some(s.to_string_lossy().to_string()),
+                _ => None,
+            })
+            .collect();
+        let all_normal = components.len() == rel.components().count() && !components.is_empty();
+        let no_hidden = components.iter().all(|part| !part.starts_with('.'));
+        let no_assets_ancestor = components
+            .iter()
+            .take(components.len().saturating_sub(1))
+            .all(|part| !is_assets_dir_name(part));
+        if all_normal && no_hidden && no_assets_ancestor {
+            let rel_from_root = components.join("/");
+            let relative_path = workspace_image_path_for_note(&note_rel, &rel_from_root);
+            return Ok(NoteImageEntry {
+                relative_path,
+                file_name: picked_file_name,
+                byte_len,
+                in_note_assets: false,
+            });
+        }
+    }
+
+    // 3. Copy into `{stem}.assets/` with a sanitized basename.
+    let bytes = std::fs::read(&picked_canon).map_err(|err| AppError::io(&picked_canon, err))?;
+    if bytes.len() > IMAGE_CAP {
+        return Err(AppError::ImageRefused(
+            "file is larger than 20 MB".to_string(),
+        ));
+    }
+    let sanitized = sanitize_picked_image_name(&picked_canon)?;
+    let saved_from_root = save_note_image(root, &note_rel, &sanitized, &bytes)?;
+    let relative_path = match note_dir_prefix(&note_rel) {
+        Some(dir) => saved_from_root
+            .strip_prefix(&format!("{dir}/"))
+            .unwrap_or(&saved_from_root)
+            .to_string(),
+        None => saved_from_root,
+    };
+    let file_name = relative_path
+        .rsplit('/')
+        .next()
+        .unwrap_or(&sanitized)
+        .to_string();
+    Ok(NoteImageEntry {
+        relative_path,
+        file_name,
+        byte_len: bytes.len() as u32,
+        in_note_assets: true,
+    })
 }
 
 fn pick_image_name(dir: &Path, file_name: &str) -> AppResult<String> {
@@ -2313,5 +2716,193 @@ mod tests {
             })
             .collect();
         assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
+    }
+
+    // covers: spec 0016 AC-6, AC-7, AC-19
+    #[test]
+    fn list_note_images_separates_workspace_and_loose_scopes() {
+        let dir = tempfile::tempdir().unwrap();
+        create_folder(dir.path(), "", "math").unwrap();
+        create_note(dir.path(), "math", "lec1.typ").unwrap();
+        create_note(dir.path(), "math", "lec2.typ").unwrap();
+        create_folder(dir.path(), "", "img").unwrap();
+        std::fs::create_dir(dir.path().join(".hidden")).unwrap();
+
+        // Active note assets, another note's assets, shared workspace image, sibling image, hidden, non-raster, oversized.
+        save_note_image(dir.path(), "math/lec1.typ", "plot.png", b"png1").unwrap();
+        save_note_image(dir.path(), "math/lec2.typ", "other.png", b"png2").unwrap();
+        std::fs::write(dir.path().join("img").join("graph.webp"), b"webp12").unwrap();
+        std::fs::write(dir.path().join("math").join("local.jpg"), b"jpg").unwrap();
+        std::fs::write(dir.path().join(".hidden").join("secret.png"), b"no").unwrap();
+        std::fs::write(dir.path().join("img").join("vector.svg"), b"<svg/>").unwrap();
+        std::fs::write(dir.path().join("img").join("notes.txt"), b"txt").unwrap();
+        let big = vec![0_u8; IMAGE_CAP + 1];
+        std::fs::write(dir.path().join("img").join("huge.png"), &big).unwrap();
+
+        // Workspace mode: active assets first, then local + workspace non-.assets (with leading `/` for root-level shared folders).
+        let ws = list_note_images(dir.path(), "math/lec1.typ", true).unwrap();
+        let ws_paths: Vec<(&str, bool)> = ws
+            .iter()
+            .map(|e| (e.relative_path.as_str(), e.in_note_assets))
+            .collect();
+        assert_eq!(
+            ws_paths,
+            vec![
+                ("lec1.assets/plot.png", true),
+                ("/img/graph.webp", false),
+                ("local.jpg", false),
+            ]
+        );
+        assert_eq!(ws[0].byte_len, 4);
+        assert_eq!(ws[1].byte_len, 6);
+
+        // Loose/draft mode (`in_workspace == false`): ONLY active `{stem}.assets/` is scanned.
+        let loose = list_note_images(dir.path(), "math/lec1.typ", false).unwrap();
+        assert_eq!(
+            loose,
+            vec![NoteImageEntry {
+                relative_path: "lec1.assets/plot.png".to_string(),
+                file_name: "plot.png".to_string(),
+                byte_len: 4,
+                in_note_assets: true,
+            }]
+        );
+    }
+
+    // covers: spec 0016 AC-6 (depth 6 and 200 entry cap)
+    #[test]
+    fn list_note_images_enforces_depth_and_count_caps() {
+        let dir = tempfile::tempdir().unwrap();
+        create_note(dir.path(), "", "note.typ").unwrap();
+        // Depth 7 should be skipped (root=0, d1=1 .. d6=6, d7=7).
+        let mut deep = dir.path().to_path_buf();
+        for level in 1..=7 {
+            deep = deep.join(format!("d{level}"));
+            std::fs::create_dir(&deep).unwrap();
+        }
+        std::fs::write(deep.join("too-deep.png"), b"x").unwrap();
+        std::fs::write(deep.parent().unwrap().join("at-depth-6.png"), b"x").unwrap();
+
+        let listed = list_note_images(dir.path(), "note.typ", true).unwrap();
+        assert!(
+            listed
+                .iter()
+                .any(|e| e.relative_path.ends_with("at-depth-6.png"))
+        );
+        assert!(
+            !listed
+                .iter()
+                .any(|e| e.relative_path.ends_with("too-deep.png"))
+        );
+
+        // 205 images should cap at 200.
+        let many = dir.path().join("many");
+        std::fs::create_dir(&many).unwrap();
+        for i in 0..205 {
+            std::fs::write(many.join(format!("img-{i:03}.png")), b"x").unwrap();
+        }
+        let capped = list_note_images(dir.path(), "note.typ", true).unwrap();
+        assert_eq!(capped.len(), IMAGE_LIST_MAX_ENTRIES);
+    }
+
+    // covers: spec 0016 AC-6, AC-7, AC-19 (leading `/` and size pre-check in read_note_image)
+    #[test]
+    fn read_note_image_supports_leading_slash_and_rejects_traversal_and_oversized() {
+        let dir = tempfile::tempdir().unwrap();
+        create_folder(dir.path(), "", "math").unwrap();
+        create_note(dir.path(), "math", "lec1.typ").unwrap();
+        create_folder(dir.path(), "", "img").unwrap();
+        std::fs::write(dir.path().join("img").join("a.png"), b"hello-png").unwrap();
+
+        let (bytes, mime) = read_note_image(dir.path(), "math/lec1.typ", "/img/a.png").unwrap();
+        assert_eq!(bytes, b"hello-png");
+        assert_eq!(mime, "image/png");
+
+        assert!(read_note_image(dir.path(), "math/lec1.typ", "/../secret.png").is_err());
+        assert!(read_note_image(dir.path(), "math/lec1.typ", "//evil/a.png").is_err());
+
+        let huge = vec![0_u8; IMAGE_CAP + 1];
+        std::fs::write(dir.path().join("img").join("huge.png"), &huge).unwrap();
+        let err = read_note_image(dir.path(), "math/lec1.typ", "/img/huge.png").unwrap_err();
+        assert!(err.to_string().starts_with("image-refused:"));
+    }
+
+    // covers: spec 0016 AC-7, AC-19 (reuse vs copy, loose restriction, reserved stems)
+    #[test]
+    fn resolve_or_copy_picked_image_reuses_allowed_paths_and_sanitizes_copies() {
+        let ws = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        create_folder(ws.path(), "", "math").unwrap();
+        create_note(ws.path(), "math", "lec1.typ").unwrap();
+        create_folder(ws.path(), "", "shared").unwrap();
+
+        let shared_img = ws.path().join("shared").join("diagram.png");
+        std::fs::write(&shared_img, b"shared-bytes").unwrap();
+
+        // Workspace mode reuses shared workspace image without copying.
+        let reused_ws =
+            resolve_or_copy_picked_image(ws.path(), "math/lec1.typ", true, &shared_img).unwrap();
+        assert_eq!(reused_ws.relative_path, "/shared/diagram.png");
+        assert!(!reused_ws.in_note_assets);
+        assert!(!ws.path().join("math").join("lec1.assets").exists());
+
+        // Loose mode (`in_workspace == false`) copies sibling/root images into `{stem}.assets/` instead of reusing.
+        let copied_loose =
+            resolve_or_copy_picked_image(ws.path(), "math/lec1.typ", false, &shared_img).unwrap();
+        assert_eq!(copied_loose.relative_path, "lec1.assets/diagram.png");
+        assert!(copied_loose.in_note_assets);
+
+        // Picking an image already inside `{stem}.assets/` reuses it without duplicating even when `in_workspace == false`.
+        let in_assets = ws
+            .path()
+            .join("math")
+            .join("lec1.assets")
+            .join("diagram.png");
+        let reused_assets =
+            resolve_or_copy_picked_image(ws.path(), "math/lec1.typ", false, &in_assets).unwrap();
+        assert_eq!(reused_assets.relative_path, "lec1.assets/diagram.png");
+        assert!(reused_assets.in_note_assets);
+
+        // External file copies into `{stem}.assets/`.
+        let ext_img = outside.path().join("shot.jpg");
+        std::fs::write(&ext_img, b"jpg-data").unwrap();
+        let copied_ext =
+            resolve_or_copy_picked_image(ws.path(), "math/lec1.typ", true, &ext_img).unwrap();
+        assert_eq!(copied_ext.relative_path, "lec1.assets/shot.jpg");
+        assert_eq!(copied_ext.byte_len, 8);
+        assert!(copied_ext.in_note_assets);
+
+        // Invalid extension and oversized files are refused.
+        let svg = outside.path().join("bad.svg");
+        std::fs::write(&svg, b"<svg/>").unwrap();
+        assert!(resolve_or_copy_picked_image(ws.path(), "math/lec1.typ", true, &svg).is_err());
+
+        let huge = outside.path().join("big.png");
+        std::fs::write(&huge, vec![0_u8; IMAGE_CAP + 1]).unwrap();
+        let err =
+            resolve_or_copy_picked_image(ws.path(), "math/lec1.typ", true, &huge).unwrap_err();
+        assert!(err.to_string().starts_with("image-refused:"));
+
+        // Sanitizer maps empty and reserved Windows device stems to `image.{ext}`.
+        assert_eq!(
+            sanitize_picked_image_name(Path::new("CON.png")).unwrap(),
+            "image.png"
+        );
+        assert_eq!(
+            sanitize_picked_image_name(Path::new("nul.JPG")).unwrap(),
+            "image.jpg"
+        );
+        assert_eq!(
+            sanitize_picked_image_name(Path::new("COM1.webp")).unwrap(),
+            "image.webp"
+        );
+        assert_eq!(
+            sanitize_picked_image_name(Path::new("....gif")).unwrap(),
+            "image.gif"
+        );
+        assert_eq!(
+            sanitize_picked_image_name(Path::new("wykres 1.PNG")).unwrap(),
+            "wykres 1.png"
+        );
     }
 }

@@ -103,6 +103,12 @@ export const api = {
   async readNoteImage(path: string, imagePath: string) {
     return unwrap(await commands.readNoteImage(path, imagePath));
   },
+  async listNoteImages(path: string) {
+    return unwrap(await commands.listNoteImages(path));
+  },
+  async pickNoteImage(path: string) {
+    return unwrap(await commands.pickNoteImage(path));
+  },
   async openLink(url: string) {
     return unwrap(await commands.openLink(url));
   },

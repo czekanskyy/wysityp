@@ -38,6 +38,13 @@ export const commands = {
 	exportPdf: (path: string, source: string) => typedError<string, string>(__TAURI_INVOKE("export_pdf", { path, source })),
 	renderMath: (path: string, preamble: string, formulas: MathFormula[]) => typedError<MathSvg[], string>(__TAURI_INVOKE("render_math", { path, preamble, formulas })),
 	readNoteImage: (path: string, imagePath: string) => typedError<NoteImageBytes, string>(__TAURI_INVOKE("read_note_image", { path, imagePath })),
+	/**  List raster images available to `path` (spec 0016, AC-6). */
+	listNoteImages: (path: string) => typedError<NoteImageEntry[], string>(__TAURI_INVOKE("list_note_images", { path })),
+	/**
+	 *  Open a native raster image picker and reuse or copy the chosen file into
+	 *  `{stem}.assets/` (spec 0016, AC-7). Cancelling returns `Ok(None)`.
+	 */
+	pickNoteImage: (path: string) => typedError<NoteImageEntry | null, string>(__TAURI_INVOKE("pick_note_image", { path })),
 	openLink: (url: string) => typedError<null, string>(__TAURI_INVOKE("open_link", { url })),
 	getSettings: () => typedError<Settings, string>(__TAURI_INVOKE("get_settings")),
 	setLocale: (locale: string) => typedError<Settings, string>(__TAURI_INVOKE("set_locale", { locale })),
@@ -231,6 +238,14 @@ export type NoteFingerprint = {
 export type NoteImageBytes = {
 	bytes: number[],
 	mime: string,
+};
+
+/**  One raster image available to insert into a note (spec 0016, AC-6, AC-7). */
+export type NoteImageEntry = {
+	relative_path: string,
+	file_name: string,
+	byte_len: number,
+	in_note_assets: boolean,
 };
 
 /**  Active buffer references and `#include`/`#import` workspace links. */

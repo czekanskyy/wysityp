@@ -11,6 +11,7 @@ import {
   linkAt,
   linkContentRange,
   mathArrowTarget,
+  parseImageSpan,
   planDecorations,
   rangesOverlapEachOther,
   spanShownAsSource,
@@ -744,6 +745,69 @@ describe("code, images, and links", () => {
           range.text === "",
       ),
     ).toBe(false);
+  });
+
+  // covers: spec 0016 AC-9
+  it("recognizes #figure(image(...), caption: [...]) as block image, skips lists/headings inside it, widens dirtyWindow, and leaves non-image figures untouched", () => {
+    const single =
+      '#figure(image("a.png", width: 70%), caption: [Wykres \\[1\\]])\n';
+    const singleSpan = spanOf(single, "image");
+    expect(singleSpan.block).toBe(true);
+    expect(singleSpan.marker).toBe("a.png");
+    expect(parseImageSpan(single, singleSpan)).toEqual({
+      path: "a.png",
+      width: "70%",
+      caption: "Wykres [1]",
+      isFigure: true,
+    });
+
+    const multi = [
+      "Wstęp.",
+      "",
+      "#figure(",
+      '  image("/img/plot.png", width: 8cm),',
+      "  caption: [",
+      "- nie lista",
+      "= nie nagłówek",
+      "  ],",
+      ")",
+      "",
+      "Koniec.",
+    ].join("\n");
+    const fullSpans = classifySpans(multi, 0, multi.length).spans;
+    const figSpan = fullSpans.find((s) => s.kind === "image");
+    expect(figSpan?.block).toBe(true);
+    expect(figSpan?.marker).toBe("/img/plot.png");
+    // scanListsAndHeadings must skip lines inside the block figure.
+    expect(fullSpans.some((s) => s.kind === "bullet")).toBe(false);
+    expect(fullSpans.some((s) => s.kind === "heading")).toBe(false);
+    expect(parseImageSpan(multi, figSpan!)).toMatchObject({
+      path: "/img/plot.png",
+      width: "8cm",
+      isFigure: true,
+    });
+
+    // Multi-line edit inside caption widens dirtyWindow across the full #figure.
+    const capPos = multi.indexOf("nie lista");
+    const partial = classifySpans(multi, capPos, capPos);
+    expect(partial.windowFrom).toBeLessThanOrEqual(multi.indexOf("#figure("));
+    expect(partial.windowTo).toBeGreaterThanOrEqual(multi.indexOf(")") + 1);
+    expect(partial.spans.some((s) => s.kind === "image")).toBe(true);
+
+    // Non-image #figure(rect(...)) remains untouched.
+    const rectFig =
+      "#figure(\n  rect(width: 4cm),\n  caption: [Prostokąt],\n)\n";
+    expect(kinds(rectFig)).not.toContain("image");
+
+    // Plain #image with width extracts width cleanly.
+    const plainImg = '#image("lec.assets/pic.png", width: 50%)\n';
+    const imgSpan = spanOf(plainImg, "image");
+    expect(parseImageSpan(plainImg, imgSpan)).toEqual({
+      path: "lec.assets/pic.png",
+      width: "50%",
+      caption: null,
+      isFigure: false,
+    });
   });
 });
 

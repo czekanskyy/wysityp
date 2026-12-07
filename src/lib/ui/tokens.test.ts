@@ -340,5 +340,15 @@ describe("editor contrast", () => {
     expect(linkDlgRule).toContain(
       "width: min(30rem, calc((100vw - 32px) / var(--ui-zoom, 1)))",
     );
+
+    const imgDlgRule =
+      /^dialog\.dlg\.ins-img \{([^}]*)\}/m.exec(shell)?.[1] ?? "";
+    expect(imgDlgRule).toContain(
+      "width: min(34rem, calc((100vw - 32px) / var(--ui-zoom, 1)))",
+    );
+
+    const figRule = /^\.cm-figure-frame \{([^}]*)\}/m.exec(editor)?.[1] ?? "";
+    expect(figRule).toContain("transition: none");
+    expect(figRule).toContain("animation: none");
   });
 });

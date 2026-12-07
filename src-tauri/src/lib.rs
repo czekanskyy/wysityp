@@ -95,6 +95,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::export_pdf,
         math_render::render_math,
         media::read_note_image,
+        media::list_note_images,
+        media::pick_note_image,
         media::open_link,
         commands::get_settings,
         commands::set_locale,

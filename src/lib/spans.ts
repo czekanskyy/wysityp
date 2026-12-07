@@ -96,6 +96,13 @@ export type StructureEdit = {
   selection: number;
 };
 
+export type ImageMeta = {
+  path: string;
+  width: string | null;
+  caption: string | null;
+  isFigure: boolean;
+};
+
 const TALL_CHANGE_LINES = 200;
 
 type Protected = TextRange;
@@ -243,7 +250,68 @@ export function dirtyWindow(
     }
     if (content !== null) to = paragraphEndOf(source, content);
   }
-  return { from, to };
+  return widenMultiLineBlocks(source, from, to);
+}
+
+/**
+ * Widen the dirty window backward and forward across any enclosing
+ * `#figure(image(...), ...)` call so multi-line edits never clip mid-block
+ * (spec 0016, AC-9).
+ */
+function widenMultiLineBlocks(
+  source: string,
+  from: number,
+  to: number,
+): TextRange {
+  let outFrom = from;
+  let outTo = to;
+  let searchBack = outFrom;
+  while (searchBack > 0) {
+    const hit = source.lastIndexOf("#figure", searchBack - 1);
+    if (hit === -1) break;
+    if (outFrom - hit > 16384) break;
+    const open = skipSpaces(source, hit + 7, source.length);
+    if (source[open] === "(") {
+      const close = matchDelim(source, open, source.length, "(", ")");
+      if (
+        close !== null &&
+        close >= outFrom &&
+        tryFigureImage(source, hit, close + 1) !== null
+      ) {
+        outFrom = Math.min(
+          outFrom,
+          paragraphStartOf(source, lineStart(source, hit)),
+        );
+        outTo = Math.max(
+          outTo,
+          paragraphEndOf(source, lineStart(source, close)),
+        );
+        break;
+      }
+    }
+    searchBack = hit;
+  }
+  let searchFwd = outFrom;
+  while (searchFwd < outTo) {
+    const hit = source.indexOf("#figure", searchFwd);
+    if (hit === -1 || hit >= outTo) break;
+    const open = skipSpaces(source, hit + 7, source.length);
+    if (source[open] === "(") {
+      const close = matchDelim(source, open, source.length, "(", ")");
+      if (
+        close !== null &&
+        close >= outTo &&
+        tryFigureImage(source, hit, close + 1) !== null
+      ) {
+        outTo = Math.max(
+          outTo,
+          paragraphEndOf(source, lineStart(source, close)),
+        );
+      }
+    }
+    searchFwd = hit + 7;
+  }
+  return { from: outFrom, to: outTo };
 }
 
 function coveredAt(ranges: Protected[], index: number): Protected | null {
@@ -948,11 +1016,13 @@ function scanListsAndHeadings(
   source: string,
   lines: LineInfo[],
   protectedRanges: Protected[],
+  blocks: Span[],
 ): Span[] {
   const spans: Span[] = [];
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
     if (!line) continue;
+    if (blocks.some((span) => lineOverlaps(line, span))) continue;
     if (coveredAt(protectedRanges, line.from)) continue;
     if (isBlankLine(source, line.from)) continue;
     const heading = headingMarker(line.text);
@@ -978,6 +1048,7 @@ function scanListsAndHeadings(
     while (end < lines.length) {
       const next = lines[end];
       if (!next) break;
+      if (blocks.some((span) => lineOverlaps(next, span))) break;
       if (isBlankLine(source, next.from)) break;
       if (headingMarker(next.text) && leadingSpaces(next.text) === 0) break;
       const nested = listMarker(next.text);
@@ -1233,6 +1304,216 @@ function matchDelim(
   return null;
 }
 
+type ArgSlice = { from: number; to: number };
+
+function splitTopLevelArgs(
+  source: string,
+  from: number,
+  to: number,
+): ArgSlice[] | null {
+  const args: ArgSlice[] = [];
+  let start = from;
+  let i = from;
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  while (i < to) {
+    const ch = source[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const text = readString(source, i, to);
+      if (!text) return null;
+      i = text.end;
+      continue;
+    }
+    if (ch === "`") {
+      let count = 0;
+      while (i + count < to && source[i + count] === "`") count += 1;
+      const close = findClosing(source, i + count, to, "`".repeat(count));
+      if (close === -1) return null;
+      i = close + count;
+      continue;
+    }
+    if (ch === "(") paren += 1;
+    else if (ch === ")") {
+      if (paren === 0) return null;
+      paren -= 1;
+    } else if (ch === "[") bracket += 1;
+    else if (ch === "]") {
+      if (bracket === 0) return null;
+      bracket -= 1;
+    } else if (ch === "{") brace += 1;
+    else if (ch === "}") {
+      if (brace === 0) return null;
+      brace -= 1;
+    } else if (ch === "," && paren === 0 && bracket === 0 && brace === 0) {
+      const trimmedFrom = skipSpaces(source, start, i);
+      let trimmedTo = i;
+      while (trimmedTo > trimmedFrom && isSpaceChar(source[trimmedTo - 1])) {
+        trimmedTo -= 1;
+      }
+      if (trimmedFrom < trimmedTo) {
+        args.push({ from: trimmedFrom, to: trimmedTo });
+      }
+      start = i + 1;
+    }
+    i += 1;
+  }
+  if (paren !== 0 || bracket !== 0 || brace !== 0) return null;
+  const trimmedFrom = skipSpaces(source, start, to);
+  let trimmedTo = to;
+  while (trimmedTo > trimmedFrom && isSpaceChar(source[trimmedTo - 1])) {
+    trimmedTo -= 1;
+  }
+  if (trimmedFrom < trimmedTo) {
+    args.push({ from: trimmedFrom, to: trimmedTo });
+  }
+  return args;
+}
+
+function parseNamedArg(
+  source: string,
+  slice: ArgSlice,
+): { name: string; valueFrom: number; valueTo: number } | null {
+  let i = slice.from;
+  if (!isTypstIdentStart(source[i])) return null;
+  i += 1;
+  while (i < slice.to && isTypstIdentContinue(source[i])) i += 1;
+  const name = source.slice(slice.from, i);
+  const after = skipSpaces(source, i, slice.to);
+  if (source[after] !== ":") return null;
+  const valueFrom = skipSpaces(source, after + 1, slice.to);
+  return { name, valueFrom, valueTo: slice.to };
+}
+
+function unescapeInlineBrackets(value: string): string {
+  let out = "";
+  let i = 0;
+  while (i < value.length) {
+    const ch = value[i] ?? "";
+    if (ch === "\\" && i + 1 < value.length) {
+      const next = value[i + 1] ?? "";
+      if (next === "[" || next === "]") {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (next === "\\") {
+        out += "\\\\";
+        i += 2;
+        continue;
+      }
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function parseImageCallArgs(
+  source: string,
+  openParen: number,
+  closeParen: number,
+): { path: string; width: string | null } | null {
+  const args = splitTopLevelArgs(source, openParen + 1, closeParen);
+  if (!args || args.length === 0) return null;
+  const first = args[0]!;
+  if (parseNamedArg(source, first)) return null;
+  const path = readString(source, first.from, first.to);
+  if (!path || path.value.length === 0 || path.end !== first.to) return null;
+  let width: string | null = null;
+  for (let idx = 1; idx < args.length; idx += 1) {
+    const named = parseNamedArg(source, args[idx]!);
+    if (named && named.name === "width") {
+      const value = source.slice(named.valueFrom, named.valueTo).trim();
+      if (value) width = value;
+    }
+  }
+  return { path: path.value, width };
+}
+
+function parseFigureImageCall(
+  source: string,
+  index: number,
+  limit: number,
+): { end: number; meta: ImageMeta } | null {
+  if (!hashName(source, index, "figure")) return null;
+  const open = skipSpaces(source, index + 7, limit);
+  if (source[open] !== "(") return null;
+  const close = matchDelim(source, open, limit, "(", ")");
+  if (close === null) return null;
+  const args = splitTopLevelArgs(source, open + 1, close);
+  if (!args || args.length === 0) return null;
+  let imageParsed: { path: string; width: string | null } | null = null;
+  let caption: string | null = null;
+  let positionalCount = 0;
+  for (const arg of args) {
+    const named = parseNamedArg(source, arg);
+    if (named) {
+      if (named.name === "caption") {
+        if (source[named.valueFrom] === "[") {
+          const capClose = matchDelim(
+            source,
+            named.valueFrom,
+            named.valueTo,
+            "[",
+            "]",
+          );
+          if (capClose !== null && capClose + 1 === named.valueTo) {
+            caption = unescapeInlineBrackets(
+              source.slice(named.valueFrom + 1, capClose),
+            );
+          }
+        } else {
+          const str = readString(source, named.valueFrom, named.valueTo);
+          if (str && str.end === named.valueTo) {
+            caption = str.value;
+          }
+        }
+      }
+      continue;
+    }
+    positionalCount += 1;
+    if (positionalCount > 1) return null;
+    let bodyStart = arg.from;
+    if (source[bodyStart] === "#") bodyStart += 1;
+    if (
+      !source.startsWith("image", bodyStart) ||
+      isIdentContinue(source[bodyStart + 5])
+    ) {
+      return null;
+    }
+    const imgOpen = skipSpaces(source, bodyStart + 5, arg.to);
+    if (source[imgOpen] !== "(") return null;
+    const imgClose = matchDelim(source, imgOpen, arg.to, "(", ")");
+    if (imgClose === null || imgClose + 1 !== arg.to) return null;
+    imageParsed = parseImageCallArgs(source, imgOpen, imgClose);
+    if (!imageParsed) return null;
+  }
+  if (!imageParsed) return null;
+  return {
+    end: close + 1,
+    meta: {
+      path: imageParsed.path,
+      width: imageParsed.width,
+      caption,
+      isFigure: true,
+    },
+  };
+}
+
+function isLineAligned(source: string, from: number, to: number): boolean {
+  const startLineFrom = lineStart(source, from);
+  const endLineTo = lineContentEnd(source, to);
+  return (
+    source.slice(startLineFrom, from).trim().length === 0 &&
+    source.slice(to, endLineTo).trim().length === 0
+  );
+}
+
 function tryImage(source: string, index: number, limit: number): Span | null {
   if (!hashName(source, index, "image")) return null;
   const cursor = skipSpaces(source, index + 6, limit);
@@ -1243,12 +1524,57 @@ function tryImage(source: string, index: number, limit: number): Span | null {
   const path = readString(source, first, close);
   if (!path || path.value.length === 0) return null;
   const callEnd = close + 1;
-  const lineFrom = lineStart(source, index);
-  const lineTo = lineContentEnd(source, index);
-  const block =
-    source.slice(lineFrom, index).trim().length === 0 &&
-    source.slice(callEnd, lineTo).trim().length === 0;
+  const block = isLineAligned(source, index, callEnd);
   return makeSpan(index, callEnd, "image", null, path.value, true, block);
+}
+
+function tryFigureImage(
+  source: string,
+  index: number,
+  limit: number,
+): Span | null {
+  const parsed = parseFigureImageCall(source, index, limit);
+  if (!parsed) return null;
+  const block = isLineAligned(source, index, parsed.end);
+  return makeSpan(
+    index,
+    parsed.end,
+    "image",
+    null,
+    parsed.meta.path,
+    true,
+    block,
+  );
+}
+
+/**
+ * Extracts `path`, optional `width:`, optional `caption:`, and `isFigure`
+ * from an `#image(...)` or `#figure(image(...), ...)` span (spec 0016, AC-9).
+ */
+export function parseImageSpan(source: string, span: Span): ImageMeta | null {
+  if (span.kind !== "image" || !span.closed) return null;
+  if (hashName(source, span.from, "figure")) {
+    const parsed = parseFigureImageCall(source, span.from, span.to);
+    if (!parsed || parsed.end !== span.to) return null;
+    return parsed.meta;
+  }
+  if (hashName(source, span.from, "image")) {
+    const open = skipSpaces(source, span.from + 6, span.to);
+    if (source[open] !== "(") return null;
+    const close = matchDelim(source, open, span.to, "(", ")");
+    if (close === null || close + 1 !== span.to) return null;
+    const parsed = parseImageCallArgs(source, open, close);
+    if (!parsed) {
+      return { path: span.marker, width: null, caption: null, isFigure: false };
+    }
+    return {
+      path: parsed.path,
+      width: parsed.width,
+      caption: null,
+      isFigure: false,
+    };
+  }
+  return null;
 }
 
 function tryLink(source: string, index: number, limit: number): Span | null {
@@ -1291,7 +1617,7 @@ function scanCalls(
       continue;
     }
     if (source[i] === "#") {
-      const image = tryImage(source, i, to);
+      const image = tryImage(source, i, to) ?? tryFigureImage(source, i, to);
       if (image) {
         images.push(image);
         i = image.to;
@@ -1315,12 +1641,15 @@ function scanWindow(source: string, from: number, to: number): Span[] {
   const quotes = scanQuotes(source, from, to, protectedRanges);
   const lines = linesOf(source, from, to);
   const calls = scanCalls(source, from, to, protectedRanges);
-  const blocks = [
+  const preBlocks = [
     ...quotes.map((hit) => hit.span),
     ...math.filter((span) => span.block),
     ...raw.filter((span) => span.block),
     ...calls.images.filter((span) => span.block),
-    ...scanListsAndHeadings(source, lines, protectedRanges),
+  ];
+  const blocks = [
+    ...preBlocks,
+    ...scanListsAndHeadings(source, lines, protectedRanges, preBlocks),
   ];
   const bodies = scanBodies(source, lines, blocks, protectedRanges);
   const hosts = [...blocks, ...bodies];

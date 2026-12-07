@@ -6,6 +6,7 @@
   import Icon from "./lib/ui/Icon.svelte";
   import Sidebar from "./lib/ui/Sidebar.svelte";
 
+  import ImageDialog from "./lib/shell/ImageDialog.svelte";
   import LinkDialog from "./lib/shell/LinkDialog.svelte";
   import NewNoteDialog from "./lib/shell/NewNoteDialog.svelte";
   import SymbolDialog from "./lib/shell/SymbolDialog.svelte";
@@ -216,6 +217,7 @@
   <NewNoteDialog {session} />
   <SymbolDialog {session} />
   <LinkDialog {session} />
+  <ImageDialog {session} />
   <ConfirmDialog
     open={session.pendingDelete !== ""}
     danger

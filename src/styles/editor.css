@@ -317,6 +317,28 @@
   margin-right: 0.4em;
 }
 
+.cm-image-frame {
+  transition: none;
+  animation: none;
+}
+
+.cm-figure-frame {
+  margin: calc(var(--space-2) * var(--pz, 1)) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(6px * var(--pz, 1));
+  transition: none;
+  animation: none;
+}
+
+.cm-image-caption {
+  color: var(--page-muted);
+  font-size: calc(var(--editor-render-size, 17px) * 14 / 17 * var(--pz, 1));
+  line-height: 1.4;
+  text-align: center;
+}
+
 .cm-image-frame img {
   display: block;
   max-width: 100%;

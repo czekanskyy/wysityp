@@ -12,9 +12,7 @@
   import type { Session } from "../state/session.svelte";
   import {
     COLOR_SWATCHES,
-    canInsertImage,
     runFormat,
-    runImage,
     type FormatAction,
     type SwatchColor,
   } from "../toolbarActions";
@@ -188,9 +186,7 @@
     purple: "violet",
   };
 
-  const imageReady = $derived(
-    session.editor ? canInsertImage(session.editor) : false,
-  );
+  const imageReady = $derived(Boolean(session.editor));
 
   const viewOptions = $derived<SegmentOptions>([
     { value: "source", label: copy.source, icon: "code", iconOnly: true },
@@ -250,11 +246,9 @@
     editor.focus();
   }
 
-  function insertImage() {
-    const editor = session.editor;
-    if (!editor || !canInsertImage(editor)) return;
-    runImage(editor);
-    editor.focus();
+  function openImages() {
+    if (!session.editor) return;
+    session.perform("insert-image");
   }
 
   function openSymbols() {
@@ -367,11 +361,11 @@
     if (tool === "image") {
       return [
         {
-          label,
+          label: `${label}…`,
           icon,
           shortcut: session.shortcutFor("insert-image"),
           disabled: !imageReady,
-          onclick: insertImage,
+          onclick: openImages,
         },
       ];
     }
@@ -578,10 +572,8 @@
       size="sm"
       disabled={!imageReady}
       shortcut={session.shortcutFor("insert-image")}
-      tip={imageReady
-        ? tip(label, session.shortcutFor("insert-image"))
-        : soonTip(label)}
-      onclick={insertImage}
+      tip={tip(label, session.shortcutFor("insert-image"))}
+      onclick={openImages}
     />
   {:else}
     <IconButton
@@ -657,7 +649,8 @@
               if (
                 !session.colorMenuOpen &&
                 !session.symbolsOpen &&
-                !session.linkDialogOpen
+                !session.linkDialogOpen &&
+                !session.imageDialogOpen
               ) {
                 focusEditor();
               }

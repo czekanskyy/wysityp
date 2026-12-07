@@ -699,20 +699,13 @@ describe("format buttons", () => {
     expect(button(m.symbol()).title).toBe(`${m.symbol()} (Ctrl+Shift+Y)`);
   });
 
-  it("disables image when the editor cannot insert one, and runs it when it can", async () => {
-    const none = setup({ toolbarMode: "full", editor: { focus: vi.fn() } });
-    await settle();
-    expect(button(m.insert_image()).disabled).toBe(true);
-    expect(button(m.insert_image()).title).toContain(m.coming_soon());
-    none.session.editor = null;
-    mounted?.unmount();
-    mounted = null;
-    const { editor } = setup({ toolbarMode: "full" });
+  it("runs insert-image through session.perform whenever an editor is open", async () => {
+    const { session } = setup({ toolbarMode: "full" });
     await settle();
     expect(button(m.insert_image()).disabled).toBe(false);
+    expect(button(m.insert_image()).title).toBe(m.insert_image());
     button(m.insert_image()).click();
-    expect(editor.insertImageFromDialog).toHaveBeenCalledTimes(1);
-    expect(editor.focus).toHaveBeenCalled();
+    expect(session.perform).toHaveBeenLastCalledWith("insert-image");
   });
 
   it("does not throw with no editor open", async () => {

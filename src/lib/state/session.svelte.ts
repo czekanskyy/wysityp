@@ -6,6 +6,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   DraftEntry,
   FileRefs,
+  NoteImageBytes,
+  NoteImageEntry,
   NoteRefs,
   PackageInfo,
   RenderDiagnostic,
@@ -157,10 +159,8 @@ import {
 } from "../tabs";
 import { formatNoteDate, formatTodayText, greetingPart } from "../greeting";
 import {
-  canInsertImage,
   colorEdit,
   runFormat,
-  runImage,
   type FormatAction,
   type FormatOptions,
   type SwatchColor,
@@ -335,6 +335,8 @@ export class Session {
   /** The link insert/edit dialog is open (spec 0016, AC-1). */
   linkDialogOpen = $state(false);
   linkContext = $state.raw<LinkContext | null>(null);
+  /** The image insert dialog is open (spec 0016, AC-5). */
+  imageDialogOpen = $state(false);
   /**
    * Recent symbol names, newest first (spec 0013, AC-13). Read from the
    * settings file at boot and replaced by each `record_recent_symbol` answer.
@@ -1671,6 +1673,7 @@ export class Session {
         this.newNoteOpen ||
         this.symbolsOpen ||
         this.linkDialogOpen ||
+        this.imageDialogOpen ||
         this.settingsOpen ||
         this.pendingDelete !== ""
       ) {
@@ -1706,9 +1709,20 @@ export class Session {
       !this.newNoteOpen &&
       !this.symbolsOpen &&
       !this.linkDialogOpen &&
+      !this.imageDialogOpen &&
       !this.settingsOpen &&
       !this.shortcutsOpen &&
       this.pendingDelete === ""
+    );
+  }
+
+  /** True when the active tab has a real disk note path (not a template tab). */
+  get canAttachImage(): boolean {
+    const active = this.active;
+    return (
+      active !== undefined &&
+      active.kind !== "template" &&
+      active.key.trim() !== ""
     );
   }
 
@@ -1723,6 +1737,7 @@ export class Session {
       !this.startVisible &&
       !this.newNoteOpen &&
       !this.linkDialogOpen &&
+      !this.imageDialogOpen &&
       !this.settingsOpen &&
       this.pendingDelete === ""
     );
@@ -1756,6 +1771,51 @@ export class Session {
       editor.applyLinkEdit(ctx.replaceFrom, ctx.replaceTo, markup);
     }
     this.closeLinkDialog();
+  }
+
+  openImageDialog(): void {
+    if (this.imageDialogOpen || !this.canOpenInsertDialog) return;
+    this.editor?.closeSuggest();
+    this.closeSpellMenu(false);
+    this.selectionToolbar = null;
+    this.colorMenuOpen = false;
+    this.imageDialogOpen = true;
+  }
+
+  closeImageDialog(): void {
+    if (!this.imageDialogOpen) return;
+    this.imageDialogOpen = false;
+    this.focusEditor();
+  }
+
+  insertImage(markup: string): void {
+    if (!this.imageDialogOpen) return;
+    const editor = this.editor;
+    if (editor && markup.trim() !== "") {
+      editor.insertImageMarkup(markup);
+    }
+    this.closeImageDialog();
+  }
+
+  listNoteImages(): Promise<NoteImageEntry[]> {
+    if (!this.canAttachImage || !this.active) {
+      return Promise.resolve([]);
+    }
+    return api.listNoteImages(this.active.key);
+  }
+
+  pickNoteImage(): Promise<NoteImageEntry | null> {
+    if (!this.canAttachImage || !this.active) {
+      return Promise.resolve(null);
+    }
+    return api.pickNoteImage(this.active.key);
+  }
+
+  readNoteImage(imagePath: string): Promise<NoteImageBytes> {
+    if (!this.canAttachImage || !this.active) {
+      return Promise.reject(new Error("image-refused: no active note"));
+    }
+    return api.readNoteImage(this.active.key, imagePath);
   }
 
   openSymbols(): void {
@@ -2525,6 +2585,7 @@ export class Session {
       this.newNoteOpen ||
       this.symbolsOpen ||
       this.linkDialogOpen ||
+      this.imageDialogOpen ||
       this.pendingDelete !== ""
     ) {
       return;
@@ -2870,11 +2931,14 @@ export class Session {
         this.openSymbols();
         return true;
       case "insert-image":
-        if (this.editor && canInsertImage(this.editor)) {
-          runImage(this.editor);
-          this.editor.focus();
+        if (this.imageDialogOpen) {
+          this.closeImageDialog();
+          return false;
         }
-        return false;
+        if (!this.canOpenInsertDialog) return false;
+        this.palette = "closed";
+        this.openImageDialog();
+        return true;
       case "undo":
         this.editor?.undo();
         this.editor?.focus();
@@ -2919,6 +2983,7 @@ export class Session {
       !this.settingsOpen &&
       !this.symbolsOpen &&
       !this.linkDialogOpen &&
+      !this.imageDialogOpen &&
       !this.shortcutsOpen &&
       !this.newNoteOpen &&
       this.pendingDelete === ""
@@ -3214,6 +3279,17 @@ export class Session {
       // The link dialog owns the keyboard (spec 0016, AC-17). Ctrl+J is still
       // swallowed so WebView2 never opens Downloads.
       if (action === "toggle-problems") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+    if (this.imageDialogOpen) {
+      if (action === "insert-image") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.closeImageDialog();
+      } else if (action === "toggle-problems") {
         event.preventDefault();
         event.stopPropagation();
       }

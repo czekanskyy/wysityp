@@ -2317,4 +2317,91 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       }
     });
   });
+
+  // covers: spec 0016 AC-8, AC-9, AC-19
+  describe("image width, figure rendering, and insertImageMarkup", () => {
+    it("renders #image width and #figure caption as text nodes, and reveals source on click", async () => {
+      const origImage = globalThis.Image;
+      const origCreate = URL.createObjectURL;
+      const origRevoke = URL.revokeObjectURL;
+      URL.createObjectURL = () => "blob:pic-1";
+      URL.revokeObjectURL = () => {};
+      class FakeImage {
+        naturalWidth = 400;
+        naturalHeight = 200;
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(_value: string) {
+          queueMicrotask(() => this.onload?.());
+        }
+      }
+      globalThis.Image = FakeImage as unknown as typeof Image;
+
+      const source = [
+        "Wstęp",
+        '#image("a.png", width: 8cm)',
+        '#figure(image("b.png", width: 70%), caption: [<b>Wykres</b>])',
+      ].join("\n");
+      const { handle, host } = mountEditor(source, {
+        rendered: true,
+        services: {
+          renderMath: async () => [],
+          saveImage: async () => ({ path: "lec.assets/x.png" }),
+          loadImage: async () => ({
+            bytes: new Uint8Array([1, 2, 3]),
+            mime: "image/png",
+          }),
+          openLink: async () => {},
+        },
+      });
+      try {
+        handle.setNotePath("lec.typ");
+        handle.setSelection(0);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const frames = [
+          ...host.querySelectorAll<HTMLElement>(".cm-image-frame"),
+        ];
+        expect(frames).toHaveLength(2);
+        const img1 = frames[0]!.querySelector("img")!;
+        expect(img1.style.width).toBe("calc(302.36px * var(--pz, 1))");
+
+        const fig = host.querySelector<HTMLElement>("figure.cm-figure-frame")!;
+        expect(fig).not.toBeNull();
+        expect(fig.querySelector("img")!.style.width).toBe("70%");
+        const cap = fig.querySelector<HTMLElement>(
+          "figcaption.cm-image-caption",
+        )!;
+        expect(cap.querySelector("b")).toBeNull();
+        expect(cap.textContent).toBe("<b>Wykres</b>");
+
+        // Clicking caption reveals the figure's raw Typst source.
+        cap.dispatchEvent(
+          new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+        );
+        expect(host.textContent).toContain('#figure(image("b.png"');
+      } finally {
+        handle.destroy();
+        host.remove();
+        globalThis.Image = origImage;
+        URL.createObjectURL = origCreate;
+        URL.revokeObjectURL = origRevoke;
+      }
+    });
+
+    it("inserts image markup on its own line in a single undo step", () => {
+      const { handle, host } = mountEditor("Tekst", { rendered: false });
+      try {
+        handle.setSelection(5);
+        handle.insertImageMarkup('#image("lec.assets/a.png", width: 70%)');
+        expect(handle.getText()).toBe(
+          'Tekst\n#image("lec.assets/a.png", width: 70%)',
+        );
+        handle.undo();
+        expect(handle.getText()).toBe("Tekst");
+      } finally {
+        handle.destroy();
+        host.remove();
+      }
+    });
+  });
 });

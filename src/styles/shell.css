@@ -503,6 +503,128 @@ dialog.dlg.ins-link {
   max-height: 150px;
 }
 
+/* Image insert dialog (spec 0016, AC-5, AC-8, AC-18). */
+dialog.dlg.ins-img {
+  width: min(34rem, calc((100vw - 32px) / var(--ui-zoom, 1)));
+}
+
+.img-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.img-needs-note {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.img-list {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  max-height: 180px;
+  overflow: auto;
+  background: var(--color-surface);
+}
+
+.img-empty {
+  margin: 0;
+  padding: 14px 12px;
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+button.img-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.img-row:last-child {
+  border-bottom: 0;
+}
+
+button.img-row:hover {
+  background: var(--color-surface-hover);
+}
+
+button.img-row.sel {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-text);
+}
+
+.img-path {
+  flex: 1;
+  min-width: 0;
+}
+
+.img-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+button.img-row.sel .img-badge {
+  background: var(--color-surface);
+  color: var(--color-accent-soft-text);
+}
+
+.img-size {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.img-prev {
+  height: 112px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-sunken);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.img-prev img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.img-prev-empty {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  padding: 0 12px;
+  text-align: center;
+}
+
+.img-opts {
+  display: grid;
+  gap: 10px;
+}
+
 /* The symbol picker (spec 0013, AC-2): search, tabs, a 7 column grid, and a
    184 px detail panel. Sizes come from the prototype's Symbols block. The
    math font is a shell token, not a tokens.css one: spec 0004 keeps font

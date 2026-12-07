@@ -50,6 +50,9 @@ const hoisted = vi.hoisted(() => ({
     removeDictionaryWord: vi.fn(),
     listRecentSymbols: vi.fn(),
     recordRecentSymbol: vi.fn(),
+    listNoteImages: vi.fn(),
+    pickNoteImage: vi.fn(),
+    readNoteImage: vi.fn(),
   },
   close: {
     handler: null as null | ((event: { preventDefault(): void }) => unknown),
@@ -5211,6 +5214,74 @@ describe("link dialog in session (spec 0016 M1)", () => {
       session.closeLinkDialog();
       expect(session.linkDialogOpen).toBe(false);
       expect(session.linkContext).toBeNull();
+    } finally {
+      stage.unmount();
+    }
+  });
+});
+
+// covers: spec 0016 AC-5, AC-8, AC-17
+describe("image dialog in session (spec 0016 M2)", () => {
+  it("opens from perform('insert-image'), inserts markup, enforces canAttachImage on templates, and blocks modal stacking", async () => {
+    api.openNote.mockResolvedValue({
+      path: "a.typ",
+      text: "Wstęp",
+      fingerprint: { size: 6, modified: 1 },
+      draft: false,
+      template: false,
+    });
+    api.renderNote.mockResolvedValue({
+      revision: 1,
+      pages: [],
+      diagnostics: [],
+    });
+    api.listNoteImages.mockResolvedValue([
+      {
+        relative_path: "a.assets/plot.png",
+        file_name: "plot.png",
+        byte_len: 1024,
+        in_note_assets: true,
+      },
+    ]);
+
+    const session = await start();
+    expect(session.perform("insert-image")).toBe(false);
+    expect(session.imageDialogOpen).toBe(false);
+
+    await session.openNote("a.typ");
+    await settle();
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      expect(session.canAttachImage).toBe(true);
+
+      session.palette = "commands";
+      expect(session.perform("insert-image")).toBe(true);
+      expect(session.palette).toBe("closed");
+      expect(session.imageDialogOpen).toBe(true);
+
+      // Modal exclusion and Ctrl+J swallowing while open.
+      expect(session.canOpenInsertDialog).toBe(false);
+      expect(session.canOpenSymbols).toBe(false);
+      session.openSettings();
+      expect(session.settingsOpen).toBe(false);
+      const ctrlJ = chord({ key: "j", code: "KeyJ", ctrlKey: true });
+      session.onWindowKey(ctrlJ);
+      expect(ctrlJ.defaultPrevented).toBe(true);
+      expect(session.problemsOpen).toBe(false);
+
+      // Forwarding Rust image list call uses active note key (no disk root).
+      const listed = await session.listNoteImages();
+      expect(api.listNoteImages).toHaveBeenCalledWith("a.typ");
+      expect(listed).toHaveLength(1);
+
+      // Inserting markup writes on its own line and closes dialog.
+      session.editor!.setSelection(5);
+      session.insertImage('#image("a.assets/plot.png", width: 70%)');
+      expect(session.imageDialogOpen).toBe(false);
+      expect(session.editor!.getText()).toBe(
+        'Wstęp\n#image("a.assets/plot.png", width: 70%)',
+      );
     } finally {
       stage.unmount();
     }

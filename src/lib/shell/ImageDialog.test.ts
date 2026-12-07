@@ -1,0 +1,271 @@
+// @vitest-environment jsdom
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import type { NoteImageBytes, NoteImageEntry } from "../../bindings";
+import { m } from "../../paraglide/messages.js";
+import { closeTopLayer, openLayerCount } from "../layers";
+import { applyLocale, initLocale } from "../locale";
+import type { Session } from "../state/session.svelte";
+import {
+  installBrowserGaps,
+  key,
+  reactive,
+  render,
+  settle,
+  type Mounted,
+} from "../ui/testSupport.svelte";
+import ImageDialog from "./ImageDialog.svelte";
+
+let mounted: Mounted | null = null;
+const createdUrls: string[] = [];
+const revokedUrls: string[] = [];
+
+beforeAll(() => {
+  installBrowserGaps();
+  initLocale("pl");
+});
+
+afterEach(() => {
+  mounted?.unmount();
+  mounted = null;
+  while (closeTopLayer()) {
+    // Clear layers.
+  }
+  createdUrls.length = 0;
+  revokedUrls.length = 0;
+  vi.restoreAllMocks();
+  applyLocale("pl");
+});
+
+const SAMPLE_ENTRIES: NoteImageEntry[] = [
+  {
+    relative_path: "lec1.assets/plot.png",
+    file_name: "plot.png",
+    byte_len: 184 * 1024,
+    in_note_assets: true,
+  },
+  {
+    relative_path: "/img/shared.webp",
+    file_name: "shared.webp",
+    byte_len: 2202010,
+    in_note_assets: false,
+  },
+];
+
+function stubBlobUrls() {
+  let seq = 0;
+  vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+    const url = `blob:img-${++seq}`;
+    createdUrls.push(url);
+    return url;
+  });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => {
+    revokedUrls.push(url);
+  });
+}
+
+function setup(over: Record<string, unknown> = {}) {
+  mounted?.unmount();
+  const session = reactive({
+    locale: "pl",
+    imageDialogOpen: false,
+    canAttachImage: true,
+    listNoteImages: vi.fn(async () => SAMPLE_ENTRIES),
+    pickNoteImage: vi.fn(async (): Promise<NoteImageEntry | null> => null),
+    readNoteImage: vi.fn(async (): Promise<NoteImageBytes> => ({
+      bytes: [137, 80, 78, 71],
+      mime: "image/png",
+    })),
+    insertImage: vi.fn((markup: string) => {
+      void markup;
+      session.imageDialogOpen = false;
+    }),
+    closeImageDialog: vi.fn(() => {
+      session.imageDialogOpen = false;
+    }),
+    ...over,
+  });
+  mounted = render(ImageDialog, { session: session as unknown as Session });
+  return session;
+}
+
+async function open(over: Record<string, unknown> = {}) {
+  const session = setup(over);
+  session.imageDialogOpen = true;
+  await settle();
+  await Promise.resolve();
+  await settle();
+  return session;
+}
+
+function dialog(): HTMLDialogElement {
+  return document.querySelector<HTMLDialogElement>("dialog.dlg.ins-img")!;
+}
+
+function button(label: string): HTMLButtonElement {
+  const found = [
+    ...dialog().querySelectorAll<HTMLButtonElement>("button"),
+  ].find(
+    (el) =>
+      el.textContent?.trim() === label ||
+      el.getAttribute("aria-label") === label,
+  );
+  if (!found) throw new Error(`no button ${label}`);
+  return found;
+}
+
+function codebox(): HTMLElement {
+  return dialog().querySelector<HTMLElement>("pre.codebox")!;
+}
+
+// covers: spec 0016 AC-5, AC-8, AC-19, AC-20
+describe("ImageDialog", () => {
+  it("shows image_needs_note and disables picker/insert on template tabs", async () => {
+    const session = await open({ canAttachImage: false });
+    expect(dialog().open).toBe(true);
+    expect(session.listNoteImages).not.toHaveBeenCalled();
+    expect(dialog().querySelector(".img-needs-note")?.textContent).toBe(
+      m.image_needs_note(),
+    );
+    expect(button(m.img_insert()).disabled).toBe(true);
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(0);
+  });
+
+  it("lists note images, loads lazy preview thumbnails, and revokes blob URLs on change and close", async () => {
+    stubBlobUrls();
+    const session = await open();
+    const rows = [
+      ...dialog().querySelectorAll<HTMLButtonElement>("button.img-row"),
+    ];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain("lec1.assets/plot.png");
+    expect(rows[0]?.textContent).toContain(m.img_badge_assets());
+    expect(rows[0]?.textContent).toContain("184 KB");
+    expect(rows[1]?.textContent).toContain("/img/shared.webp");
+    expect(rows[1]?.textContent).toContain("2.1 MB");
+    expect(createdUrls).toEqual(["blob:img-1"]);
+    expect(dialog().querySelector<HTMLImageElement>(".img-prev img")?.src).toBe(
+      "blob:img-1",
+    );
+    expect(codebox().textContent).toBe(
+      '#image("lec1.assets/plot.png", width: 70%)',
+    );
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(0);
+
+    // Selecting the second row revokes the first blob URL.
+    rows[1]!.click();
+    await settle();
+    await Promise.resolve();
+    await settle();
+    expect(revokedUrls).toContain("blob:img-1");
+    expect(createdUrls).toEqual(["blob:img-1", "blob:img-2"]);
+    expect(codebox().textContent).toBe(
+      '#image("/img/shared.webp", width: 70%)',
+    );
+
+    // Closing the dialog revokes the active preview blob URL.
+    session.closeImageDialog();
+    await settle();
+    expect(revokedUrls).toContain("blob:img-2");
+  });
+
+  it("wires disk picker, validates custom width, updates caption preview, and inserts markup", async () => {
+    stubBlobUrls();
+    const picked: NoteImageEntry = {
+      relative_path: "lec1.assets/picked.jpg",
+      file_name: "picked.jpg",
+      byte_len: 500,
+      in_note_assets: true,
+    };
+    const session = await open({
+      pickNoteImage: vi.fn(async () => picked),
+    });
+
+    button(m.img_pick_disk()).click();
+    await settle();
+    await Promise.resolve();
+    await settle();
+    expect(session.pickNoteImage).toHaveBeenCalledTimes(1);
+    expect(codebox().textContent).toBe(
+      '#image("lec1.assets/picked.jpg", width: 70%)',
+    );
+
+    // Switch width to custom and test invalid -> valid transition.
+    const select = dialog().querySelector<HTMLSelectElement>("select")!;
+    select.value = "__custom__";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
+
+    const customInput = dialog().querySelector<HTMLInputElement>(
+      `input[placeholder="${m.img_width_custom_placeholder()}"]`,
+    )!;
+    customInput.value = "-5cm";
+    customInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
+      m.img_err_width(),
+    );
+    button(m.img_insert()).click();
+    await settle();
+    expect(session.insertImage).not.toHaveBeenCalled();
+
+    customInput.value = "12cm";
+    customInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(0);
+
+    // Add caption -> switches to #figure(...) rendered as text node.
+    const capInput = dialog().querySelector<HTMLInputElement>(
+      `input[placeholder="${m.img_caption_placeholder()}"]`,
+    )!;
+    capInput.value = "<b>Wykres</b>";
+    capInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    expect(codebox().querySelector("b")).toBeNull();
+    expect(codebox().textContent).toBe(
+      '#figure(image("lec1.assets/picked.jpg", width: 12cm), caption: [<b>Wykres</b>])',
+    );
+
+    button(m.img_insert()).click();
+    await settle();
+    expect(session.insertImage).toHaveBeenCalledWith(
+      '#figure(image("lec1.assets/picked.jpg", width: 12cm), caption: [<b>Wykres</b>])',
+    );
+  });
+
+  it("renders listNoteImages and pickNoteImage failures in inline [role=alert] and updates copy on locale change", async () => {
+    const session = await open({
+      listNoteImages: vi.fn(async () => {
+        throw new Error("image-refused: disk failure");
+      }),
+      pickNoteImage: vi.fn(async () => {
+        throw new Error("image-refused: file is larger than 20 MB");
+      }),
+    });
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
+      m.image_refused(),
+    );
+
+    button(m.img_pick_disk()).click();
+    await settle();
+    await Promise.resolve();
+    await settle();
+    expect(dialog().querySelectorAll('[role="alert"]')).toHaveLength(1);
+
+    applyLocale("en");
+    session.locale = "en";
+    await settle();
+    expect(dialog().querySelector(".dlg-title h2")?.textContent).toBe(
+      "Insert image",
+    );
+    expect(button("Choose from disk…")).toBeTruthy();
+
+    expect(openLayerCount()).toBe(1);
+    const esc = key(dialog(), "Escape");
+    await settle();
+    expect(esc.defaultPrevented).toBe(true);
+    expect(session.closeImageDialog).toHaveBeenCalledTimes(1);
+  });
+});
