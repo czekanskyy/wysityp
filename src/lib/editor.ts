@@ -3296,6 +3296,7 @@ export function createEditor(
   }
 
   function onContentBlur(event: FocusEvent) {
+    if (!view.dom.isConnected) return;
     const next = event.relatedTarget;
     if (next instanceof Element && next.closest(".float-tb")) return;
     clearSelectionNotice();

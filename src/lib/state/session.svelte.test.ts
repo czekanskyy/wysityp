@@ -5578,4 +5578,55 @@ describe("table widget flush and locale refresh in session (spec 0016 M4)", () =
       stage.unmount();
     }
   });
+
+  it("enables the toolbar Image button reactively after attachEditor mounts and survives unmount blur cleanly", async () => {
+    api.openNote.mockResolvedValueOnce({
+      path: "img.typ",
+      text: "= Obrazek\n",
+      fingerprint: { size: 10, modified: 1 },
+      draft: false,
+      template: false,
+    });
+    api.renderNote.mockResolvedValue({
+      revision: 1,
+      pages: [],
+      diagnostics: [],
+    });
+    const session = await start(
+      settings({ view: "rendered", toolbar: "full" }),
+    );
+    await session.openNote("img.typ");
+    await settle();
+    expect(session.editor).toBeUndefined();
+
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      expect(session.editor).toBeDefined();
+      const imgBtn = document.querySelector<HTMLButtonElement>(
+        'button[aria-label="Obraz"]',
+      );
+      expect(imgBtn).not.toBeNull();
+      expect(imgBtn!.disabled).toBe(false);
+      imgBtn!.click();
+      await settle();
+      expect(session.imageDialogOpen).toBe(true);
+      session.closeImageDialog();
+      await settle();
+
+      // Focusing .cm-content with an active selectionToolbar and unmounting must not throw state_unsafe_mutation.
+      const cmContent = document.querySelector<HTMLElement>(".cm-content")!;
+      cmContent.focus();
+      session.selectionToolbar = {
+        anchor: 0,
+        head: 5,
+        from: 0,
+        to: 5,
+        rect: { top: 10, bottom: 30, left: 10, right: 80 },
+      };
+      await settle();
+    } finally {
+      expect(() => stage.unmount()).not.toThrow();
+    }
+  });
 });

@@ -463,6 +463,7 @@ export class Session {
         if (this.selectionToolbar !== null) this.selectionToolbar = null;
         return;
       }
+      if (this.selectionToolbar === selection) return;
       this.selectionToolbar = selection;
     },
     onSpellMenu: (request) => {
@@ -475,7 +476,7 @@ export class Session {
   private readonly scheduleRender: () => void;
   private readonly scheduleSearch: () => void;
   private readonly scheduleNoteRefs: () => void;
-  editor: EditorHandle | undefined;
+  editor = $state.raw<EditorHandle | undefined>(undefined);
   /**
    * The tab whose document the live editor holds, or 0. A plain field, not
    * $state: an effect teardown reads $state as it was before the flush, so
