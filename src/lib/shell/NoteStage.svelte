@@ -288,9 +288,7 @@
       if (session.selectionToolbar !== null) {
         session.dismissSelectionToolbar();
       }
-      if (session.spellMenu) {
-        session.closeSpellMenu(false);
-      }
+      session.closeSpellMenu?.(false);
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         updatePageNumber();

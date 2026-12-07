@@ -165,7 +165,12 @@ export interface EditorHandle {
   setSpellIssues(issues: SpellRange[], sentSource: string): void;
   clearSpellIssues(): void;
   removeSpellWord(word: string): void;
-  replaceSpellWord(from: number, to: number, replacement: string): boolean;
+  replaceSpellWord(
+    from: number,
+    to: number,
+    replacement: string,
+    expectedWord?: string,
+  ): boolean;
   openSpellFixAtCaret(): boolean;
   wrapSelection(before: string, after: string): void;
   toggleLinePrefix(prefix: string): void;
@@ -1510,10 +1515,70 @@ function mapSpellIssues(
   return mapped;
 }
 
+type PendingSpellFix = {
+  token: number;
+  raf: number;
+};
+
+const pendingSpellFixes = new WeakMap<EditorView, PendingSpellFix>();
+const SPELL_SUPPRESS_WORD_RE = /^[\p{L}\p{N}\p{M}'\u2019-]*$/u;
+
+function spellFixState(view: EditorView): PendingSpellFix {
+  let state = pendingSpellFixes.get(view);
+  if (!state) {
+    state = { token: 0, raf: 0 };
+    pendingSpellFixes.set(view, state);
+  }
+  return state;
+}
+
+function cancelPendingSpellFix(view: EditorView): void {
+  const state = pendingSpellFixes.get(view);
+  if (!state) return;
+  state.token += 1;
+  if (state.raf !== 0) {
+    cancelAnimationFrame(state.raf);
+    state.raf = 0;
+  }
+}
+
+function isPosVerticallyVisible(view: EditorView, pos: number): boolean {
+  const container = view.dom.closest(".pg-scroll") ?? view.scrollDOM;
+  const containerRect = container.getBoundingClientRect();
+  // Zero-height / unlaid-out containers (such as jsdom) are treated as visible
+  // so synchronous keyboard invocation stays immediate.
+  if (containerRect.height <= 0) return true;
+
+  const viewportHeight = typeof window === "undefined" ? 0 : window.innerHeight;
+  const visibleTop = Math.max(containerRect.top, 0);
+  const visibleBottom =
+    viewportHeight > 0
+      ? Math.min(containerRect.bottom, viewportHeight)
+      : containerRect.bottom;
+  if (visibleBottom <= visibleTop) return false;
+
+  const coords = view.coordsAtPos(pos);
+  if (!coords) return false;
+  return coords.top >= visibleTop && coords.bottom <= visibleBottom;
+}
+
+function stayWithinUntrackedWord(
+  doc: EditorState["doc"],
+  prevPos: number,
+  nextPos: number,
+): boolean {
+  if (Math.abs(nextPos - prevPos) > 128) return false;
+  const from = Math.min(prevPos, nextPos);
+  const to = Math.max(prevPos, nextPos);
+  if (doc.lineAt(from).number !== doc.lineAt(to).number) return false;
+  return SPELL_SUPPRESS_WORD_RE.test(doc.sliceString(from, to));
+}
+
 function openSpellFixAtCaretInView(
   view: EditorView,
   live: LiveEditor,
 ): boolean {
+  cancelPendingSpellFix(view);
   if (!view.state.facet(prefsFacet).spellcheck) return false;
   if (view.state.selection.ranges.length !== 1) return false;
   const head = view.state.selection.main.head;
@@ -1523,9 +1588,38 @@ function openSpellFixAtCaretInView(
   if (!issue) return false;
   closeCompletion(view);
   live.onSelection?.(null);
+
+  if (isPosVerticallyVisible(view, issue.from)) {
+    const at = spellMenuCoordinates(view, issue.from, head);
+    live.onSpellMenu?.({ issue, at });
+    return true;
+  }
+
+  const pending = spellFixState(view);
+  const token = ++pending.token;
   view.dispatch({ effects: EditorView.scrollIntoView(issue.from) });
-  const at = spellMenuCoordinates(view, issue.from, head);
-  live.onSpellMenu?.({ issue, at });
+  view.requestMeasure({
+    read: () => null,
+    write: () => {
+      if (pending.token !== token || !view.dom.isConnected) return;
+      pending.raf = requestAnimationFrame(() => {
+        pending.raf = 0;
+        if (pending.token !== token || !view.dom.isConnected) return;
+        if (!view.state.facet(prefsFacet).spellcheck) return;
+        if (view.state.selection.ranges.length !== 1) return;
+        const currentHead = view.state.selection.main.head;
+        const currentSpell = view.state.field(spellField, false);
+        if (!currentSpell || currentSpell.issues.length === 0) return;
+        const currentIssue = findSpellIssueAtPos(
+          currentSpell.issues,
+          currentHead,
+        );
+        if (!currentIssue) return;
+        const at = spellMenuCoordinates(view, currentIssue.from, currentHead);
+        live.onSpellMenu?.({ issue: currentIssue, at });
+      });
+    },
+  });
   return true;
 }
 
@@ -1601,7 +1695,12 @@ const spellField = StateField.define<SpellState>({
       const current = issues.find((issue) =>
         isIssueSuppressed(issue, activeSuppressPos),
       );
-      if (singleCollapsed && current && isIssueSuppressed(current, head)) {
+      if (
+        singleCollapsed &&
+        ((current !== undefined && isIssueSuppressed(current, head)) ||
+          (current === undefined &&
+            stayWithinUntrackedWord(tr.newDoc, activeSuppressPos, head)))
+      ) {
         activeSuppressPos = head;
       } else {
         activeSuppressPos = null;
@@ -1609,7 +1708,11 @@ const spellField = StateField.define<SpellState>({
       }
     }
 
-    if (!changed) return value;
+    if (!changed) {
+      return activeSuppressPos === value.activeSuppressPos
+        ? value
+        : { ...value, activeSuppressPos };
+    }
     return {
       issues,
       activeSuppressPos,
@@ -1901,6 +2004,7 @@ function editorExtensions(
     }),
     EditorView.domEventHandlers({
       blur(_event, view) {
+        cancelPendingSpellFix(view);
         const spell = view.state.field(spellField, false);
         if (spell && spell.activeSuppressPos !== null) {
           view.dispatch({ effects: clearSpellSuppressEffect.of(undefined) });
@@ -1939,6 +2043,7 @@ function editorExtensions(
           }
         }
         if (!issue) return false;
+        cancelPendingSpellFix(view);
         event.preventDefault();
         closeCompletion(view);
         live.onSelection?.(null);
@@ -2227,6 +2332,18 @@ export function createEditor(
       const docChanged = transactions.some(
         (transaction) => transaction.docChanged,
       );
+      if (
+        docChanged ||
+        transactions.some(
+          (transaction) =>
+            transaction.selection !== undefined ||
+            transaction.effects.some((effect) =>
+              effect.is(clearSpellIssuesEffect),
+            ),
+        )
+      ) {
+        cancelPendingSpellFix(editorView);
+      }
       if (notifying && docChanged) {
         onChange(editorView.state.doc.toString());
       }
@@ -2470,6 +2587,7 @@ export function createEditor(
     },
     requestMeasure: () => view.requestMeasure(),
     destroy: () => {
+      cancelPendingSpellFix(view);
       cancelAnimationFrame(selectionRaf);
       selectionRaf = 0;
       view.dom.removeEventListener("pointerdown", onPointerDown);
@@ -2487,6 +2605,7 @@ export function createEditor(
     },
     getState: () => view.state,
     setState: (state) => {
+      cancelPendingSpellFix(view);
       closeCompletion(view);
       const snap = batcher.snapshot();
       const next = state.field(pageField, false)
@@ -2551,9 +2670,15 @@ export function createEditor(
     removeSpellWord: (word) => {
       view.dispatch({ effects: removeSpellWordEffect.of(word) });
     },
-    replaceSpellWord: (from, to, replacement) => {
+    replaceSpellWord: (from, to, replacement, expectedWord) => {
       const docLength = view.state.doc.length;
       if (from < 0 || from >= to || to > docLength) return false;
+      if (
+        expectedWord !== undefined &&
+        view.state.sliceDoc(from, to) !== expectedWord
+      ) {
+        return false;
+      }
       const endPos = from + replacement.length;
       view.dispatch({
         changes: { from, to, insert: replacement },

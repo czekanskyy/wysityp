@@ -819,5 +819,13 @@ describe("NoteStage page-view break guides, click-at-end, and Ctrl+Wheel zoom", 
     await settle();
     expect(session.closeSpellMenu).toHaveBeenCalledWith(false);
     expect(document.querySelector(".menu.spell-menu")).toBeNull();
+
+    // Even when spellMenu is null (e.g. during the 80 ms pre-display loading window),
+    // scrolling .pg-scroll still invokes closeSpellMenu(false) to cancel pending opens.
+    session.closeSpellMenu.mockClear();
+    expect(session.spellMenu).toBeNull();
+    scroll.dispatchEvent(new Event("scroll"));
+    await settle();
+    expect(session.closeSpellMenu).toHaveBeenCalledWith(false);
   });
 });

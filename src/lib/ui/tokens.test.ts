@@ -310,5 +310,15 @@ describe("editor contrast", () => {
     expect(renderedSpellRule).toContain(
       "text-decoration-color: var(--page-spell)",
     );
+
+    const spellMenuRule =
+      /^\.menu\.spell-menu \{([^}]*)\}/m.exec(shell)?.[1] ?? "";
+    expect(spellMenuRule).toContain("zoom: var(--ui-zoom)");
+    expect(spellMenuRule).toContain(
+      "max-width: calc((100vw - var(--space-4)) / var(--ui-zoom, 1))",
+    );
+    expect(spellMenuRule).toContain(
+      "max-height: calc((100vh - 24px) / var(--ui-zoom, 1))",
+    );
   });
 });

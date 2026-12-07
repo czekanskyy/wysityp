@@ -1610,7 +1610,7 @@ export class Session {
     if (!menu || !this.editor) return;
     const replacement = preserveReplacementCase(menu.word, suggestion);
     this.closeSpellMenu(false);
-    this.editor.replaceSpellWord(menu.from, menu.to, replacement);
+    this.editor.replaceSpellWord(menu.from, menu.to, replacement, menu.word);
   }
 
   /** Ignore a word for the current session only, hiding all occurrences immediately. */

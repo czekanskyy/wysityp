@@ -2000,5 +2000,266 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       ed.undo();
       expect(spellSnapshot(ed.getState()).activeSuppressPos).toBeNull();
     });
+
+    // covers: spec 0015 AC-9 (review Minor 2)
+    it("keeps activeSuppressPos across caret moves inside a newly typed word before setSpellIssues arrives", () => {
+      const source = "typoo koniec";
+      const { handle: ed, host } = mountEditor("typo koniec", {
+        rendered: false,
+      });
+      const view = EditorView.findFromDOM(host.querySelector(".cm-editor")!)!;
+
+      // User finishes typing "typoo" while issues is still empty (within 350 ms debounce).
+      view.dispatch({
+        changes: { from: 4, to: 4, insert: "o" },
+        selection: { anchor: 5 },
+        userEvent: "input.type",
+      });
+      expect(ed.getText()).toBe(source);
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBe(5);
+
+      // Caret moves left inside "typoo" before setSpellIssues returns.
+      view.dispatch({ selection: { anchor: 4 } });
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBe(4);
+      view.dispatch({ selection: { anchor: 2 } });
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBe(2);
+
+      // Now the debounced check returns: "typoo" stays suppressed because caret never left it.
+      ed.setSpellIssues([{ from: 0, to: 5, word: "typoo" }], source);
+      expect(spellSnapshot(ed.getState()).issues).toHaveLength(1);
+      expect(spellSnapshot(ed.getState()).decorations).toBe(0);
+      expect(host.querySelectorAll(".cm-spell-err")).toHaveLength(0);
+
+      // Crossing whitespace out of "typoo" reveals the underline immediately.
+      view.dispatch({ selection: { anchor: 6 } });
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBeNull();
+      expect(spellSnapshot(ed.getState()).decorations).toBe(1);
+      expect(host.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+
+      // Crossing punctuation before setSpellIssues arrives clears suppression right away.
+      ed.setText("typoo. koniec");
+      view.dispatch({
+        changes: { from: 4, to: 5, insert: "o" },
+        selection: { anchor: 5 },
+        userEvent: "input.type",
+      });
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBe(5);
+      view.dispatch({ selection: { anchor: 6 } });
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBeNull();
+      ed.setSpellIssues([{ from: 0, to: 5, word: "typoo" }], "typoo. koniec");
+      expect(spellSnapshot(ed.getState()).decorations).toBe(1);
+    });
+
+    // covers: spec 0015 AC-11 (review Minor 1)
+    it("refuses replaceSpellWord when expectedWord no longer matches the document slice", () => {
+      const source = "Poprawny typoo koniec";
+      const { handle: ed } = mountEditor(source, { rendered: false });
+      const from = source.indexOf("typoo");
+      ed.setSelection(2);
+
+      expect(ed.replaceSpellWord(from, from + 5, "typo", "inny")).toBe(false);
+      expect(ed.getText()).toBe(source);
+      expect(ed.getPlace().head).toBe(2);
+
+      expect(ed.replaceSpellWord(from, from + 5, "typo", "typoo")).toBe(true);
+      expect(ed.getText()).toBe("Poprawny typo koniec");
+      expect(ed.getPlace().head).toBe(from + 4);
+    });
+
+    // covers: spec 0015 AC-11, AC-15 (review Major 2)
+    it("defers off-screen Alt+Enter across scrollIntoView + programmatic scroll, opens with post-scroll coords, and closes on subsequent manual scroll", async () => {
+      const source = "Poprawny typoo koniec";
+      let menuOpen = false;
+      const opened: {
+        issue: { from: number; to: number; word: string };
+        at: { x: number; y: number };
+      }[] = [];
+      const onSpellMenu = vi.fn((req) => {
+        menuOpen = true;
+        opened.push(req);
+      });
+      const onSpellScroll = vi.fn(() => {
+        menuOpen = false;
+      });
+      const { handle: ed, host } = mountEditor(source, {
+        rendered: false,
+        onSpellMenu,
+        onSpellScroll,
+      });
+      const view = EditorView.findFromDOM(host.querySelector(".cm-editor")!)!;
+      const from = source.indexOf("typoo");
+      ed.setSpellIssues([{ from, to: from + 5, word: "typoo" }], source);
+      ed.setSelection(from + 2);
+
+      const rectOf = (
+        top: number,
+        bottom: number,
+        left = 40,
+        right = 240,
+      ): DOMRect =>
+        ({
+          top,
+          bottom,
+          left,
+          right,
+          x: left,
+          y: top,
+          width: right - left,
+          height: bottom - top,
+          toJSON: () => ({}),
+        }) as DOMRect;
+
+      // Simulate a laid-out scroll container (y: 50..300) and a word initially scrolled below it (y: 900..920).
+      vi.spyOn(view.scrollDOM, "getBoundingClientRect").mockReturnValue(
+        rectOf(50, 300, 0, 500),
+      );
+      let scrolled = false;
+      vi.spyOn(view, "coordsAtPos").mockImplementation(() =>
+        scrolled ? rectOf(180, 200, 72, 112) : rectOf(900, 920, 72, 112),
+      );
+
+      // Capture requestMeasure so we can simulate CodeMirror committing scrollIntoView + firing programmatic scroll.
+      let measureWrite: (() => void) | undefined;
+      const origRequestMeasure = view.requestMeasure.bind(view);
+      vi.spyOn(view, "requestMeasure").mockImplementation((req) => {
+        if (req && typeof req.write === "function") {
+          measureWrite = () => req.write?.(req.read(view), view);
+          return;
+        }
+        origRequestMeasure(req);
+      });
+
+      const content = host.querySelector<HTMLElement>(".cm-content")!;
+      const altEnter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        code: "Enter",
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      content.dispatchEvent(altEnter);
+      expect(altEnter.defaultPrevented).toBe(true);
+
+      // Off-screen Alt+Enter must NOT emit pre-scroll coordinates synchronously.
+      expect(onSpellMenu).not.toHaveBeenCalled();
+      expect(measureWrite).toBeDefined();
+
+      // CodeMirror commits scrollIntoView, updating layout coords and triggering the programmatic scroll event.
+      scrolled = true;
+      measureWrite!();
+      view.scrollDOM.dispatchEvent(new Event("scroll"));
+      expect(onSpellScroll).toHaveBeenCalledTimes(1);
+      expect(onSpellMenu).not.toHaveBeenCalled();
+
+      // Next animation frame opens the menu with fresh post-scroll coordinates and keeps it open.
+      await flushRaf();
+      expect(onSpellMenu).toHaveBeenCalledTimes(1);
+      expect(opened[0]).toEqual({
+        issue: { from, to: from + 5, word: "typoo" },
+        at: { x: 72, y: 204 },
+      });
+      expect(menuOpen).toBe(true);
+
+      // A subsequent manual scroll closes the now-open menu.
+      view.scrollDOM.dispatchEvent(new Event("scroll"));
+      expect(onSpellScroll).toHaveBeenCalledTimes(2);
+      expect(menuOpen).toBe(false);
+    });
+
+    // covers: spec 0015 AC-11 (review Major 2)
+    it("opens visible Alt+Enter synchronously without scrollIntoView and cancels pending off-screen open on edit, caret move, blur, clear, or destroy", async () => {
+      const source = "Poprawny typoo koniec";
+      const from = source.indexOf("typoo");
+      const rectOf = (
+        top: number,
+        bottom: number,
+        left = 40,
+        right = 240,
+      ): DOMRect =>
+        ({
+          top,
+          bottom,
+          left,
+          right,
+          x: left,
+          y: top,
+          width: right - left,
+          height: bottom - top,
+          toJSON: () => ({}),
+        }) as DOMRect;
+
+      // 1. Visible word opens synchronously without dispatching scrollIntoView.
+      const visibleMenu = vi.fn();
+      const { handle: visEd, host: visHost } = mountEditor(source, {
+        rendered: false,
+        onSpellMenu: visibleMenu,
+      });
+      const visView = EditorView.findFromDOM(
+        visHost.querySelector(".cm-editor")!,
+      )!;
+      visEd.setSpellIssues([{ from, to: from + 5, word: "typoo" }], source);
+      visEd.setSelection(from + 2);
+      vi.spyOn(visView.scrollDOM, "getBoundingClientRect").mockReturnValue(
+        rectOf(50, 300, 0, 500),
+      );
+      vi.spyOn(visView, "coordsAtPos").mockReturnValue(
+        rectOf(120, 140, 64, 100),
+      );
+      const dispatchSpy = vi.spyOn(visView, "dispatch");
+      expect(visEd.openSpellFixAtCaret()).toBe(true);
+      expect(dispatchSpy).not.toHaveBeenCalled();
+      expect(visibleMenu).toHaveBeenCalledTimes(1);
+      expect(visibleMenu).toHaveBeenLastCalledWith({
+        issue: { from, to: from + 5, word: "typoo" },
+        at: { x: 64, y: 144 },
+      });
+      visEd.destroy();
+      visHost.remove();
+
+      // 2. Pending off-screen open is cancelled by doc edit, caret move, blur, clearSpellIssues, and destroy.
+      const cancelCases: Array<(ed: EditorHandle, view: EditorView) => void> = [
+        (ed) => ed.replaceRange(0, 0, "!", 1, 1),
+        (ed) => ed.setSelection(0),
+        (_ed, view) => view.contentDOM.dispatchEvent(new FocusEvent("blur")),
+        (ed) => ed.clearSpellIssues(),
+        (ed) => ed.destroy(),
+      ];
+
+      for (const cancel of cancelCases) {
+        const onSpellMenu = vi.fn();
+        const { handle: ed, host } = mountEditor(source, {
+          rendered: false,
+          onSpellMenu,
+        });
+        const view = EditorView.findFromDOM(host.querySelector(".cm-editor")!)!;
+        ed.setSpellIssues([{ from, to: from + 5, word: "typoo" }], source);
+        ed.setSelection(from + 2);
+        vi.spyOn(view.scrollDOM, "getBoundingClientRect").mockReturnValue(
+          rectOf(50, 300, 0, 500),
+        );
+        vi.spyOn(view, "coordsAtPos").mockReturnValue(
+          rectOf(900, 920, 64, 100),
+        );
+
+        let measureWrite: (() => void) | undefined;
+        const origRequestMeasure = view.requestMeasure.bind(view);
+        vi.spyOn(view, "requestMeasure").mockImplementation((req) => {
+          if (req && typeof req.write === "function") {
+            measureWrite = () => req.write?.(req.read(view), view);
+            return;
+          }
+          origRequestMeasure(req);
+        });
+
+        expect(ed.openSpellFixAtCaret()).toBe(true);
+        expect(measureWrite).toBeDefined();
+        cancel(ed, view);
+        measureWrite!();
+        await flushRaf();
+        expect(onSpellMenu).not.toHaveBeenCalled();
+        ed.destroy();
+        host.remove();
+      }
+    });
   });
 });

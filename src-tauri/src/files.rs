@@ -1041,10 +1041,16 @@ pub fn write_note(root: &Path, relative: &str, text: &str) -> AppResult<()> {
 /// failed write leaves the previous file whole instead of torn.
 pub fn write_atomically(path: &Path, bytes: &[u8]) -> AppResult<()> {
     use std::io::Write;
-    // The temp name carries the process id, so it never lands on a file
-    // the student made, and two app instances never share one temp.
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    // The temp name carries the process id and a monotonic counter, so it
+    // never lands on a file the student made, two app instances never share
+    // one temp, and concurrent in-process callers never collide either.
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let mut temp_name = path.as_os_str().to_owned();
-    temp_name.push(format!(".wysityp-{}.tmp", std::process::id()));
+    temp_name.push(format!(".wysityp-{}-{seq}.tmp", std::process::id()));
     let temp = PathBuf::from(temp_name);
     let written = (|| -> AppResult<()> {
         let mut file = std::fs::File::create(&temp).map_err(|err| AppError::io(&temp, err))?;
@@ -2254,5 +2260,58 @@ mod tests {
         assert!(baselines.changed_at(&key, &file).unwrap());
         assert!(baselines.save_at(&key, &file, "mine\n", false).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "other\n");
+    }
+
+    #[test]
+    fn concurrent_write_atomically_uses_unique_temp_files_without_collisions() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("shared.txt");
+        let thread_count = 8;
+        let barrier = Arc::new(Barrier::new(thread_count));
+
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for worker in 0..thread_count {
+                let dir_path = dir.path().to_path_buf();
+                let shared_path = shared.clone();
+                let gate = barrier.clone();
+                handles.push(scope.spawn(move || {
+                    gate.wait();
+                    for round in 0..10 {
+                        let own = dir_path.join(format!("worker-{worker}.txt"));
+                        let payload = format!("worker-{worker}-round-{round}\n");
+                        write_atomically(&own, payload.as_bytes()).unwrap();
+                        write_atomically(&shared_path, payload.as_bytes()).unwrap();
+                    }
+                }));
+            }
+            for handle in handles {
+                handle.join().unwrap();
+            }
+        });
+
+        for worker in 0..thread_count {
+            let own = dir.path().join(format!("worker-{worker}.txt"));
+            assert_eq!(
+                std::fs::read_to_string(&own).unwrap(),
+                format!("worker-{worker}-round-9\n")
+            );
+        }
+        let shared_text = std::fs::read_to_string(&shared).unwrap();
+        assert!(
+            shared_text.starts_with("worker-") && shared_text.ends_with('\n'),
+            "unexpected shared file content: {shared_text:?}"
+        );
+
+        let leftovers: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name().to_string_lossy().into_owned();
+                name.ends_with(".tmp").then_some(name)
+            })
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
     }
 }

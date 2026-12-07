@@ -76,14 +76,54 @@ fn user_dictionary_snapshot(state: &AppState) -> Result<UserDictionary, String> 
         .map(|guard| guard.clone())
 }
 
-fn replace_user_dictionary(state: &AppState, next: UserDictionary) -> Result<Vec<String>, String> {
+fn replace_user_dictionary_slot(
+    slot: &std::sync::Mutex<UserDictionary>,
+    next: UserDictionary,
+) -> Result<Vec<String>, String> {
     let words = next.words().to_vec();
-    let mut slot = state
-        .user_dictionary
+    let mut guard = slot
         .lock()
         .map_err(|_| "user dictionary lock was poisoned".to_string())?;
-    *slot = next;
+    *guard = next;
     Ok(words)
+}
+
+#[cfg(test)]
+fn replace_user_dictionary(state: &AppState, next: UserDictionary) -> Result<Vec<String>, String> {
+    replace_user_dictionary_slot(&state.user_dictionary, next)
+}
+
+async fn run_dictionary_op<F>(state: &AppState, op: F) -> Result<Vec<String>, String>
+where
+    F: FnOnce(&Path) -> AppResult<UserDictionary> + Send + 'static,
+{
+    let path = settings_file(state)?;
+    let io_lock = state.dictionary_io_lock.clone();
+    let user_dictionary = state.user_dictionary.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // Lock order is strictly `dictionary_io_lock` -> `user_dictionary`.
+        // `check_spelling` and `suggest_spelling` only take `user_dictionary`
+        // briefly to clone a snapshot and never wait on disk I/O.
+        let _io_guard = io_lock
+            .lock()
+            .map_err(|_| "dictionary io lock was poisoned".to_string())?;
+        let next = op(&path).map_err(String::from)?;
+        replace_user_dictionary_slot(&user_dictionary, next)
+    })
+    .await
+    .map_err(|err| AppError::Message(err.to_string()).to_string())?
+}
+
+async fn list_dictionary_in(state: &AppState) -> Result<Vec<String>, String> {
+    run_dictionary_op(state, dictionary::list).await
+}
+
+async fn add_dictionary_word_in(state: &AppState, word: String) -> Result<Vec<String>, String> {
+    run_dictionary_op(state, move |path| dictionary::add_word(path, &word)).await
+}
+
+async fn remove_dictionary_word_in(state: &AppState, word: String) -> Result<Vec<String>, String> {
+    run_dictionary_op(state, move |path| dictionary::remove_word(path, &word)).await
 }
 
 /// Recording a recent note is best effort. A broken or locked settings
@@ -1230,12 +1270,7 @@ pub async fn suggest_spelling(
 #[tauri::command]
 #[specta::specta]
 pub async fn list_dictionary(state: State<'_, AppState>) -> Result<Vec<String>, String> {
-    let path = settings_file(&state)?;
-    let dict =
-        tauri::async_runtime::spawn_blocking(move || dictionary::list(&path).map_err(String::from))
-            .await
-            .map_err(|err| AppError::Message(err.to_string()).to_string())??;
-    replace_user_dictionary(&state, dict)
+    list_dictionary_in(&state).await
 }
 
 /// Validate and add a word to `<config_dir>/dictionary.txt` (spec 0015, AC-6).
@@ -1245,13 +1280,7 @@ pub async fn add_dictionary_word(
     state: State<'_, AppState>,
     word: String,
 ) -> Result<Vec<String>, String> {
-    let path = settings_file(&state)?;
-    let dict = tauri::async_runtime::spawn_blocking(move || {
-        dictionary::add_word(&path, &word).map_err(String::from)
-    })
-    .await
-    .map_err(|err| AppError::Message(err.to_string()).to_string())??;
-    replace_user_dictionary(&state, dict)
+    add_dictionary_word_in(&state, word).await
 }
 
 /// Remove a word (case-insensitively) from `<config_dir>/dictionary.txt`
@@ -1262,13 +1291,7 @@ pub async fn remove_dictionary_word(
     state: State<'_, AppState>,
     word: String,
 ) -> Result<Vec<String>, String> {
-    let path = settings_file(&state)?;
-    let dict = tauri::async_runtime::spawn_blocking(move || {
-        dictionary::remove_word(&path, &word).map_err(String::from)
-    })
-    .await
-    .map_err(|err| AppError::Message(err.to_string()).to_string())??;
-    replace_user_dictionary(&state, dict)
+    remove_dictionary_word_in(&state, word).await
 }
 
 /// The settings file for the viewer. `exists` is false before the first
@@ -1941,5 +1964,81 @@ mod tests {
             sugs.iter().any(|s| s == "Kwantyfikatorx"),
             "expected Kwantyfikatorx in {sugs:?}"
         );
+    }
+
+    // covers: spec 0015 AC-6, concurrent personal dictionary commands serialize disk I/O and cache
+    #[test]
+    fn concurrent_dictionary_commands_preserve_exact_disk_and_state_parity() {
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let settings_path = dir.path().join("settings.json");
+        let state = Arc::new(AppState::new());
+        *state.settings_file.lock().unwrap() = Some(settings_path.clone());
+
+        tauri::async_runtime::block_on(async {
+            for seed in ["KeepA", "KeepB", "DropA", "DropB", "DropC", "DropD"] {
+                super::add_dictionary_word_in(&state, seed.to_string())
+                    .await
+                    .unwrap();
+            }
+
+            let mut handles = Vec::new();
+            for added in [
+                "AddedA", "AddedB", "AddedC", "AddedD", "AddedE", "AddedF", "AddedG", "AddedH",
+            ] {
+                let st = state.clone();
+                let word = added.to_string();
+                handles.push(tauri::async_runtime::spawn(async move {
+                    super::add_dictionary_word_in(&st, word).await
+                }));
+            }
+            for removed in ["DropA", "DropB", "DropC", "DropD"] {
+                let st = state.clone();
+                let word = removed.to_string();
+                handles.push(tauri::async_runtime::spawn(async move {
+                    super::remove_dictionary_word_in(&st, word).await
+                }));
+            }
+            for _ in 0..8 {
+                let st = state.clone();
+                handles.push(tauri::async_runtime::spawn(async move {
+                    super::list_dictionary_in(&st).await
+                }));
+            }
+            // Concurrent read snapshots (as used by check_spelling/suggest_spelling) never block or fail.
+            for _ in 0..8 {
+                let st = state.clone();
+                handles.push(tauri::async_runtime::spawn(async move {
+                    super::user_dictionary_snapshot(&st).map(|d| d.words().to_vec())
+                }));
+            }
+
+            for handle in handles {
+                handle.await.unwrap().unwrap();
+            }
+        });
+
+        let expected: Vec<String> = [
+            "AddedA", "AddedB", "AddedC", "AddedD", "AddedE", "AddedF", "AddedG", "AddedH",
+            "KeepA", "KeepB",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+
+        let disk = crate::dictionary::list(&settings_path).unwrap();
+        let cached = super::user_dictionary_snapshot(&state).unwrap();
+        assert_eq!(disk.words(), expected.as_slice());
+        assert_eq!(cached.words(), expected.as_slice());
+
+        let leftovers: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name().to_string_lossy().into_owned();
+                name.ends_with(".tmp").then_some(name)
+            })
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
     }
 }

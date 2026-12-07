@@ -1726,6 +1726,7 @@ nav.sidebar .tree-row:focus-visible,
 
 .menu.spell-menu {
   zoom: var(--ui-zoom);
+  max-width: calc((100vw - var(--space-4)) / var(--ui-zoom, 1));
   max-height: calc((100vh - 24px) / var(--ui-zoom, 1));
 }
 

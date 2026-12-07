@@ -40,7 +40,9 @@ pub struct AppState {
     /// flag before every request, so a change holds at once.
     pub packages_online: Arc<AtomicBool>,
     /// Cached view of `<config_dir>/dictionary.txt`, updated on dictionary edits.
-    pub user_dictionary: Mutex<dictionary::UserDictionary>,
+    pub user_dictionary: Arc<Mutex<dictionary::UserDictionary>>,
+    /// Serializes `<config_dir>/dictionary.txt` disk I/O and cache updates.
+    pub dictionary_io_lock: Arc<Mutex<()>>,
 }
 
 impl AppState {
@@ -57,7 +59,8 @@ impl AppState {
             access: Mutex::new(access::AccessGate::new(PathBuf::new())),
             close_guard: close_guard::CloseGuard::default(),
             packages_online,
-            user_dictionary: Mutex::new(dictionary::UserDictionary::default()),
+            user_dictionary: Arc::new(Mutex::new(dictionary::UserDictionary::default())),
+            dictionary_io_lock: Arc::new(Mutex::new(())),
         }
     }
 }
