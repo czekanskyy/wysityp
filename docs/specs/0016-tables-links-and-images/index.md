@@ -1,7 +1,7 @@
 # 0016. Tables, links, and images
 
 **Date**: 2026-12-07
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 

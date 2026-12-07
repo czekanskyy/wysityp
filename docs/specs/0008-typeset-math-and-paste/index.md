@@ -1,7 +1,7 @@
 # 0008. Typeset math and paste
 
 **Date**: 2026-11-10
-**Status**: Proposed
+**Status**: Accepted
 
 ## Summary
 

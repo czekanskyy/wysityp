@@ -31,7 +31,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 7 | Math editing | Release 2 | done |
 | 13 | Smart suggestions for Typst and math | Release 2 | done |
 | 11 | Spell checking in Polish and English | Release 2 | done |
-| 8 | Tables, code, images and links | Release 2 | in-progress |
+| 8 | Tables, code, images and links | Release 2 | done |
 | 22 | Search screen | Release 3 | planned |
 | 26 | Recent folders | Release 3 | planned |
 | 27 | Duplicate and Show in Explorer | Release 3 | planned |
@@ -280,11 +280,11 @@ Check spelling as students type, in Polish and in English, underline mistakes on
 - [x] Verify it: `/check verify spell checking in Polish and English`
 - [x] Test it: `/test spell checking in Polish and English`
 
-### 8. Tables, code, images and links · in-progress
+### 8. Tables, code, images and links · done
 Grow the page beyond prose and math with tables you can edit on the page, code blocks with clear structure, images you paste or drop into a note, and links that open where they promise.
 **Done when:** a student can paste a slide screenshot into a note and find the image file beside the note on disk, build a small table without touching source, and include a readable code block in the same note.
 **Spec:** [0008. Typeset math and paste](../specs/0008-typeset-math-and-paste/index.md) · [0016. Tables, links, and images](../specs/0016-tables-links-and-images/index.md)
-**Code:** `src/lib/paste.ts`, `src/lib/spans.ts`, `src/lib/editor.ts`, `src/lib/insert.ts`, `src-tauri/src/media.rs`, `src-tauri/src/files.rs`
+**Code:** `src/lib/paste.ts`, `src/lib/spans.ts`, `src/lib/editor.ts`, `src/lib/insert.ts`, `src/lib/links.ts`, `src/lib/images.ts`, `src/lib/tables.ts`, `src/lib/toolbarActions.ts`, `src/lib/shell/LinkDialog.svelte`, `src/lib/shell/ImageDialog.svelte`, `src/lib/shell/TableDialog.svelte`, `src/lib/shell/EditorToolbar.svelte`, `src/lib/state/session.svelte.ts`, `src/lib/api.ts`, `src/App.svelte`, `src/styles/editor.css`, `src/styles/shell.css`, `src/app.css`, `src-tauri/src/media.rs`, `src-tauri/src/files.rs`, `src-tauri/src/lib.rs`, `messages/pl.json`, `messages/en.json`
 - [x] Build it: `/develop tables, code, images and links`
   - [x] Paste and drop a picture beside the note, and show it on the page
   - [x] Code blocks and inline code on the rendered page
@@ -294,7 +294,7 @@ Grow the page beyond prose and math with tables you can edit on the page, code b
   - [x] Image dialog, Rust image listing and picking, and `#figure` rendering (spec 0016 milestone 2: AC-5 to AC-9, part of AC-17 to AC-20)
   - [x] Table insert dialog replacing the 6 by 6 popover (spec 0016 milestone 3: AC-10 to AC-12, part of AC-13 and AC-17 to AC-20)
   - [x] Interactive on page `#table(...)` grid editor and cross view polish (spec 0016 milestone 4: AC-13 to AC-20)
-- [ ] Verify it: `/check verify tables, code, images and links`
+- [x] Verify it: `/check verify tables, code, images and links`
 - [x] Test it: `/test tables, code, images and links`
 
 ## Release 3: Files and search

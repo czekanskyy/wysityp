@@ -60,6 +60,7 @@ These come from spec 0001 and the scaffold. Later features keep them.
 - A draft is only a top level `.typ` file of the drafts folder. A note in a subfolder of it is an ordinary file.
 - Every Typst package download goes through the gate in `src-tauri/src/packages.rs`, which refuses while `packages_online` is off.
 - Personal spell checking words live in `dictionary.txt` beside `settings.json`, written atomically by Rust; the page never sends a disk path and bundled `pl_PL` and `en_US` dictionaries work offline.
+- Note image listing and picking (`list_note_images`, `pick_note_image`, `read_note_image`) go through Rust `AccessGate` and `resolve_inside_root`; leading `/` image paths resolve inside the opened workspace root, while loose notes and drafts stay scoped to their own `{stem}.assets/` folder.
 - No tracking. The app is offline first. The only network use in this stack is fetching a Typst package the first time a note imports it, and only while online.
 
 ## Commits
