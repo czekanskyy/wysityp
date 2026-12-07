@@ -72,19 +72,22 @@ function lineEndOf(source: string, index: number): number {
 }
 
 function isUrlSlashes(source: string, slashIndex: number): boolean {
+  let schemeStart = -1;
   if (
     slashIndex >= 5 &&
     source.slice(slashIndex - 5, slashIndex).toLowerCase() === "http:"
   ) {
-    return true;
-  }
-  if (
+    schemeStart = slashIndex - 5;
+  } else if (
     slashIndex >= 6 &&
     source.slice(slashIndex - 6, slashIndex).toLowerCase() === "https:"
   ) {
-    return true;
+    schemeStart = slashIndex - 6;
   }
-  return false;
+  if (schemeStart < 0) return false;
+  return (
+    schemeStart === 0 || !/[\p{L}\p{N}_]/u.test(source[schemeStart - 1] ?? "")
+  );
 }
 
 function readBacktickSpan(

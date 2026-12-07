@@ -378,5 +378,10 @@ describe("editor contrast", () => {
     expect(shell).toContain(".tbl-body");
     expect(shell).toContain(".tgrid");
     expect(shell).toContain(".tc");
+
+    const imgHoverRule =
+      /^button\.img-row:hover \{([^}]*)\}/m.exec(shell)?.[1] ?? "";
+    expect(imgHoverRule).toContain("background: var(--color-hover)");
+    expect(shell).not.toContain("--color-surface-hover");
   });
 });

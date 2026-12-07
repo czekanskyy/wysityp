@@ -563,7 +563,7 @@ button.img-row:last-child {
 }
 
 button.img-row:hover {
-  background: var(--color-surface-hover);
+  background: var(--color-hover);
 }
 
 button.img-row.sel {

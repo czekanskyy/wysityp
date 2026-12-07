@@ -37,6 +37,7 @@
 
   let wasOpen = false;
   let listTurn = 0;
+  let pickTurn = 0;
   let previewTurn = 0;
 
   const uid = Math.random().toString(36).slice(2, 8);
@@ -143,6 +144,28 @@
     return `${copy.imageRefused} ${raw}`.trim();
   }
 
+  function mergeEntries(
+    base: readonly NoteImageEntry[],
+    incoming: readonly NoteImageEntry[],
+  ): NoteImageEntry[] {
+    return [
+      ...base.filter(
+        (existing) =>
+          !incoming.some(
+            (item) => item.relative_path === existing.relative_path,
+          ),
+      ),
+      ...incoming,
+    ].sort((left, right) => {
+      if (left.in_note_assets !== right.in_note_assets) {
+        return left.in_note_assets ? -1 : 1;
+      }
+      return left.relative_path
+        .toLowerCase()
+        .localeCompare(right.relative_path.toLowerCase());
+    });
+  }
+
   async function loadList() {
     const turn = ++listTurn;
     loading = true;
@@ -151,13 +174,14 @@
     try {
       const list = await session.listNoteImages();
       if (turn !== listTurn || !session.imageDialogOpen) return;
-      entries = list;
-      if (list.length > 0 && selectedPath === "") {
-        selectEntry(list[0]!.relative_path);
+      const merged = mergeEntries(entries ?? [], list);
+      entries = merged;
+      if (merged.length > 0 && selectedPath === "") {
+        selectEntry(merged[0]!.relative_path);
       }
     } catch (error) {
       if (turn !== listTurn || !session.imageDialogOpen) return;
-      entries = [];
+      entries ??= [];
       loadError = errorText(error);
     } finally {
       if (turn === listTurn) loading = false;
@@ -166,6 +190,7 @@
 
   function reset() {
     listTurn += 1;
+    pickTurn += 1;
     clearPreview();
     entries = null;
     loading = false;
@@ -188,6 +213,7 @@
     } else if (!open && wasOpen) {
       untrack(() => {
         listTurn += 1;
+        pickTurn += 1;
         clearPreview();
       });
     }
@@ -196,37 +222,25 @@
 
   $effect(() => () => {
     listTurn += 1;
+    pickTurn += 1;
     clearPreview();
   });
 
   async function pickFromDisk() {
     if (!session.canAttachImage || picking) return;
+    const turn = ++pickTurn;
     picking = true;
     loadError = "";
     try {
       const picked = await session.pickNoteImage();
-      if (!picked || !session.imageDialogOpen) return;
-      const existing = entries ?? [];
-      const merged = [
-        picked,
-        ...existing.filter(
-          (item) => item.relative_path !== picked.relative_path,
-        ),
-      ].sort((left, right) => {
-        if (left.in_note_assets !== right.in_note_assets) {
-          return left.in_note_assets ? -1 : 1;
-        }
-        return left.relative_path
-          .toLowerCase()
-          .localeCompare(right.relative_path.toLowerCase());
-      });
-      entries = merged;
+      if (turn !== pickTurn || !session.imageDialogOpen || !picked) return;
+      entries = mergeEntries(entries ?? [], [picked]);
       selectEntry(picked.relative_path);
     } catch (error) {
-      if (!session.imageDialogOpen) return;
+      if (turn !== pickTurn || !session.imageDialogOpen) return;
       loadError = errorText(error);
     } finally {
-      picking = false;
+      if (turn === pickTurn) picking = false;
     }
   }
 

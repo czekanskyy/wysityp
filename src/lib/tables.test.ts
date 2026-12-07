@@ -331,6 +331,25 @@ describe("tables parser, serializer, builder, and mutators", () => {
     // Balanced markup inside content cells is preserved untouched.
     const preserved = updateTableCell(base, 0, 0, "#text(fill: red)[hi]");
     expect(serializeTable(preserved)).toContain("[#text(fill: red)[hi]]");
+
+    // Non-identifier boundary check for http:// / https:// skips vs escaped comment slashes.
+    for (const prefixedUrl of [
+      "xhttp://example.com",
+      "foo_https://example.com",
+    ]) {
+      const updated = updateTableCell(base, 0, 0, prefixedUrl);
+      const serialized = serializeTable(updated);
+      expect(serialized).toContain("\\//");
+      expect(parseSimpleTable(serialized)?.rows[0]![0]!.text).toBe(
+        prefixedUrl.replace("//", "\\//"),
+      );
+    }
+    for (const boundedUrl of ["(https://example.com)", "see http://a.b"]) {
+      const updated = updateTableCell(base, 0, 0, boundedUrl);
+      const serialized = serializeTable(updated);
+      expect(serialized).not.toContain("\\//");
+      expect(parseSimpleTable(serialized)?.rows[0]![0]!.text).toBe(boundedUrl);
+    }
   });
 
   it("supports row/col add/remove with clamping, header toggle with zero lost text, and border changes", () => {

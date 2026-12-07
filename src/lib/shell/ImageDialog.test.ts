@@ -354,4 +354,94 @@ describe("ImageDialog", () => {
       '#image("/img/shared.webp", width: 50%)',
     );
   });
+
+  it("drops stale pickNoteImage replies across close/reopen and merges out-of-order listNoteImages with picked entry", async () => {
+    stubBlobUrls();
+
+    let resolveList!: (entries: NoteImageEntry[]) => void;
+    let resolvePick!: (entry: NoteImageEntry | null) => void;
+    const pickedEntry: NoteImageEntry = {
+      relative_path: "lec1.assets/fresh.png",
+      file_name: "fresh.png",
+      byte_len: 4096,
+      in_note_assets: true,
+    };
+
+    await open({
+      listNoteImages: vi.fn(
+        () =>
+          new Promise<NoteImageEntry[]>((resolve) => {
+            resolveList = resolve;
+          }),
+      ),
+      pickNoteImage: vi.fn(
+        () =>
+          new Promise<NoteImageEntry | null>((resolve) => {
+            resolvePick = resolve;
+          }),
+      ),
+    });
+
+    // 1. Trigger pickFromDisk while initial listNoteImages is still pending.
+    button(m.img_pick_disk()).click();
+    await settle();
+    resolvePick(pickedEntry);
+    await Promise.resolve();
+    await settle();
+
+    // Resolving initial listNoteImages afterward merges both entries and preserves the picked selection.
+    resolveList(SAMPLE_ENTRIES);
+    await Promise.resolve();
+    await settle();
+
+    const mergedPaths = [
+      ...dialog().querySelectorAll<HTMLElement>("button.img-row .img-path"),
+    ].map((el) => el.textContent);
+    expect(mergedPaths).toEqual([
+      "lec1.assets/fresh.png",
+      "lec1.assets/plot.png",
+      "/img/shared.webp",
+    ]);
+    const selectedRow = dialog().querySelector<HTMLButtonElement>(
+      'button.img-row[aria-selected="true"] .img-path',
+    );
+    expect(selectedRow?.textContent).toBe("lec1.assets/fresh.png");
+
+    // 2. A stale pickNoteImage resolving after close & reopen must not overwrite the new session state.
+    let resolveStalePick!: (entry: NoteImageEntry | null) => void;
+    const reopenSession = await open({
+      pickNoteImage: vi.fn(
+        () =>
+          new Promise<NoteImageEntry | null>((resolve) => {
+            resolveStalePick = resolve;
+          }),
+      ),
+    });
+    button(m.img_pick_disk()).click();
+    await settle();
+
+    reopenSession.imageDialogOpen = false;
+    await settle();
+    reopenSession.imageDialogOpen = true;
+    await settle();
+
+    resolveStalePick({
+      relative_path: "lec1.assets/stale.png",
+      file_name: "stale.png",
+      byte_len: 1024,
+      in_note_assets: true,
+    });
+    await Promise.resolve();
+    await settle();
+
+    const pathsAfterReopen = [
+      ...dialog().querySelectorAll<HTMLElement>("button.img-row .img-path"),
+    ].map((el) => el.textContent);
+    expect(pathsAfterReopen).not.toContain("lec1.assets/stale.png");
+    const activeAfterReopen = dialog().querySelector<HTMLButtonElement>(
+      'button.img-row[aria-selected="true"] .img-path',
+    );
+    expect(activeAfterReopen?.textContent).toBe("lec1.assets/plot.png");
+    expect(button(m.img_insert()).disabled).toBe(false);
+  });
 });
