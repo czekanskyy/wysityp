@@ -137,11 +137,15 @@
       newShortcut={session.shortcutFor("new-note")}
       onNew={() => void session.requestNewNote()}
       searchLabel={session.labels.searchLabel}
+      searchClearLabel={session.sidebarCopy.searchClear}
       searchDisabled={!session.rootName}
       searchValue={session.searchQuery}
       onSearch={(value) => session.onSearchInput(value)}
+      onSearchClear={() => session.clearSearch(true)}
+      onSearchStep={(delta, keepFocus) =>
+        void session.stepSearchHit(delta, keepFocus)}
       search={session.sidebarSearch}
-      onHit={(path) => void session.openNote(path)}
+      onHit={(hit, pin) => void session.openSearchHit(hit, { pin })}
       roots={session.sidebarRoots}
       items={session.sidebarItems}
       noFolder={session.rootName

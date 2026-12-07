@@ -125,6 +125,14 @@ import {
   SIDEBAR_START,
 } from "../sidebarModel";
 import {
+  findLineMatchOffset,
+  groupSearchHits,
+  nextHitIndex,
+  searchSummaryKind,
+  type SearchFileGroup,
+  type SearchHitItem,
+} from "../search";
+import {
   byteOffsetToUtf16,
   debounce,
   preloadImage,
@@ -301,6 +309,8 @@ export class Session {
   searchHits = $state<SearchHit[]>([]);
   searchTouched = $state(false);
   searchPending = $state(false);
+  searchActiveIndex = $state(-1);
+  searchCollapsed = $state<string[]>([]);
   recentNotes = $state<string[]>([]);
   recentPending = $state(false);
   recentError = $state("");
@@ -1313,28 +1323,66 @@ export class Session {
     ];
   }
 
-  /** Note text hits shown in place of the tree while the box holds text (AC-12). */
+  private get searchGroups(): SearchFileGroup[] {
+    return groupSearchHits(this.searchHits, this.searchQuery);
+  }
+
+  private formatSearchSummary(total: number, files: number): string {
+    const params = { count: total, files };
+    switch (searchSummaryKind(total, files)) {
+      case "cap_one":
+        return m.search_summary_cap_one(params);
+      case "cap_many":
+        return m.search_summary_cap_many(params);
+      case "one_one":
+        return m.search_summary_one_one(params);
+      case "few_one":
+        return m.search_summary_few_one(params);
+      case "many_one":
+        return m.search_summary_many_one(params);
+      case "few_many":
+        return m.search_summary_few_many(params);
+      case "many_many":
+        return m.search_summary_many_many(params);
+    }
+  }
+
+  /** Note text hits grouped by file in place of the tree while the box holds text (spec 0017). */
   get sidebarSearch(): SidebarSearch | null {
     if (!this.rootName || this.searchQuery.trim() === "") return null;
     if (!this.searchPending && !this.searchTouched) return null;
     void this.locale;
-    let status = "";
-    if (this.searchPending) status = this.labels.searchSearching;
-    else if (this.searchHits.length === 0) status = this.labels.searchEmpty;
+    const groups = this.searchGroups;
+    const total = this.searchHits.length;
+    const allCollapsed =
+      groups.length > 0 &&
+      groups.every((group) => this.searchCollapsed.includes(group.path));
+    const status = this.searchPending
+      ? this.labels.searchSearching
+      : total === 0
+        ? this.labels.searchEmpty
+        : this.formatSearchSummary(total, groups.length);
     return {
       pending: this.searchPending,
+      groups,
+      total,
+      activeIndex: this.searchActiveIndex,
+      collapsed: this.searchCollapsed,
+      allCollapsed,
       status,
-      hits: this.searchHits.map((hit) => ({
-        id: `${hit.path}:${hit.line}`,
-        path: hit.path,
-        name: fileName(hit.path),
-        line: hit.line,
-        snippet: hit.snippet,
-      })),
+      prevLabel: m.search_prev(),
+      nextLabel: m.search_next(),
+      toggleAllLabel: allCollapsed
+        ? m.search_expand_all()
+        : m.search_collapse_all(),
+      onPrev: () => void this.stepSearchHit(-1, false),
+      onNext: () => void this.stepSearchHit(1, false),
+      onToggleGroup: (path) => this.toggleSearchGroup(path),
+      onToggleAll: () => this.toggleAllSearchGroups(),
     };
   }
 
-  /** Sidebar strings that only the sidebar reads (spec 0011, Copy table). */
+  /** Sidebar strings that only the sidebar reads (spec 0011, spec 0017 Copy tables). */
   get sidebarCopy() {
     void this.locale;
     return {
@@ -1346,6 +1394,7 @@ export class Session {
       resize: m.sb_resize(),
       resizeLabel: m.sb_resize_label(),
       start: m.sb_start(),
+      searchClear: m.search_clear(),
     };
   }
 
@@ -2222,8 +2271,7 @@ export class Session {
   private focusRow(id: string): void {
     this.sidebarCollapsed = false;
     this.searchQuery = "";
-    this.searchHits = [];
-    this.searchTouched = false;
+    this.clearSearchResults();
     // The row exists after the next render.
     void tick().then(() => {
       const row = document.querySelector<HTMLElement>(
@@ -2556,6 +2604,7 @@ export class Session {
     tabId: number,
     anchor: number,
     head: number,
+    focusEditor = true,
   ): Promise<void> {
     this.pendingJump = { anchor, head };
     if (this.viewMode === "rendered") {
@@ -2571,7 +2620,7 @@ export class Session {
     this.pendingJump = null;
     this.editor.requestMeasure();
     this.editor.setSelection(anchor, head);
-    this.editor.focus();
+    if (focusEditor) this.editor.focus();
   }
 
   requestReload(): void {
@@ -2733,12 +2782,32 @@ export class Session {
 
   focusSearch(): void {
     if (!this.rootName) {
-      this.notify("info", this.labels.noFolder);
+      this.notify("info", m.search_no_folder());
       return;
     }
     if (this.sidebarCollapsed) this.sidebarCollapsed = false;
+    const st = this.editor?.getState();
+    const main = st?.selection.main;
+    const sel =
+      main && !main.empty ? st.sliceDoc(main.from, main.to).trim() : "";
+    if (
+      sel &&
+      !sel.includes("\n") &&
+      !sel.includes("\r") &&
+      sel.length <= 120 &&
+      sel !== this.searchQuery
+    ) {
+      this.searchQuery = sel;
+      this.searchActiveIndex = -1;
+      this.searchCollapsed = [];
+      this.runSearch();
+    }
     queueMicrotask(() => {
-      document.querySelector<HTMLInputElement>("input.sidebar-search")?.focus();
+      const input = document.querySelector<HTMLInputElement>(
+        "input.sidebar-search",
+      );
+      input?.focus();
+      input?.select();
     });
   }
 
@@ -3157,15 +3226,98 @@ export class Session {
     });
   }
 
+  private clearSearchResults(): void {
+    this.searchHits = [];
+    this.searchTouched = false;
+    this.searchPending = false;
+    this.searchActiveIndex = -1;
+    this.searchCollapsed = [];
+  }
+
+  clearSearch(refocus = false): void {
+    this.searchQuery = "";
+    this.clearSearchResults();
+    if (refocus) {
+      queueMicrotask(() => {
+        document
+          .querySelector<HTMLInputElement>("input.sidebar-search")
+          ?.focus();
+      });
+    }
+  }
+
   onSearchInput(value: string): void {
     if (!this.rootName) return;
     this.searchQuery = value;
+    this.searchActiveIndex = -1;
+    this.searchCollapsed = [];
     if (!value.trim()) {
-      this.searchHits = [];
-      this.searchTouched = false;
-      this.searchPending = false;
+      this.clearSearchResults();
+      return;
     }
     this.scheduleSearch();
+  }
+
+  toggleSearchGroup(path: string): void {
+    this.searchCollapsed = this.searchCollapsed.includes(path)
+      ? this.searchCollapsed.filter((item) => item !== path)
+      : [...this.searchCollapsed, path];
+  }
+
+  toggleAllSearchGroups(): void {
+    const groups = this.searchGroups;
+    if (groups.length === 0) return;
+    const allCollapsed = groups.every((group) =>
+      this.searchCollapsed.includes(group.path),
+    );
+    this.searchCollapsed = allCollapsed
+      ? []
+      : groups.map((group) => group.path);
+  }
+
+  openSearchHit(
+    hit: SearchHitItem,
+    options?: { pin?: boolean; keepSearchFocus?: boolean },
+  ): Promise<void> {
+    return this.run(async () => {
+      this.searchActiveIndex = hit.index;
+      if (this.searchCollapsed.includes(hit.path)) {
+        this.searchCollapsed = this.searchCollapsed.filter(
+          (item) => item !== hit.path,
+        );
+      }
+      const pin = options?.pin ?? false;
+      const keepSearchFocus = options?.keepSearchFocus ?? false;
+      await this.openNoteNow(hit.path, this.previewTabsOn && !pin);
+      const found = this.tabs[this.findNote(hit.path)];
+      if (pin && found) this.pinTab(found.id);
+      const tab = this.active;
+      if (tab && tab.key === hit.path) {
+        const { anchor, head } = findLineMatchOffset(
+          tab.text,
+          hit.line,
+          this.searchQuery,
+        );
+        await this.jumpToTabOffset(tab.id, anchor, head, !keepSearchFocus);
+      }
+      if (keepSearchFocus) {
+        queueMicrotask(() => {
+          document
+            .querySelector<HTMLInputElement>("input.sidebar-search")
+            ?.focus();
+        });
+      }
+    });
+  }
+
+  stepSearchHit(delta: 1 | -1, keepSearchFocus = false): Promise<void> {
+    const groups = this.searchGroups;
+    const flat = groups.flatMap((group) => group.hits);
+    const next = nextHitIndex(this.searchActiveIndex, flat.length, delta);
+    if (next < 0) return Promise.resolve();
+    const target = flat[next];
+    if (!target) return Promise.resolve();
+    return this.openSearchHit(target, { keepSearchFocus });
   }
 
   toggleFolder(path: string): void {
@@ -4438,9 +4590,7 @@ export class Session {
       this.forgetFolderClosedTabs();
       this.folderRecents = [];
       this.searchQuery = "";
-      this.searchHits = [];
-      this.searchTouched = false;
-      this.searchPending = false;
+      this.clearSearchResults();
       this.selectedFolder = "";
       this.openFolders = [];
       this.renamingPath = "";
@@ -4591,8 +4741,7 @@ export class Session {
     try {
       const created = await api.createFolder(parent, name);
       this.searchQuery = "";
-      this.searchHits = [];
-      this.searchTouched = false;
+      this.clearSearchResults();
       this.notesExpanded = true;
       this.sidebarCollapsed = false;
       if (parent && !this.openFolders.includes(parent)) {
@@ -4675,9 +4824,7 @@ export class Session {
     this.openFolders = [];
     this.selectedFolder = "";
     this.searchQuery = "";
-    this.searchHits = [];
-    this.searchTouched = false;
-    this.searchPending = false;
+    this.clearSearchResults();
     this.renamingPath = "";
     this.renameError = "";
     this.pendingDelete = "";
@@ -5011,8 +5158,7 @@ export class Session {
   private async refreshTree(): Promise<void> {
     if (!this.rootName) return;
     this.tree = await api.listTree();
-    this.searchHits = [];
-    this.searchTouched = false;
+    this.clearSearchResults();
     await this.refreshRecents();
   }
 

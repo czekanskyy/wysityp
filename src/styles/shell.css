@@ -1528,7 +1528,7 @@ nav.sidebar .tree-row:focus-visible,
   padding: 4px 8px;
 }
 
-/* Search hits in place of the tree (AC-12). */
+/* Search hits in place of the tree (spec 0017). */
 .sb .sp-body {
   display: flex;
   flex-direction: column;
@@ -1548,12 +1548,108 @@ nav.sidebar .tree-row:focus-visible,
 .sb .sp-sum .grow {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sb .sp-res {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.sb .sp-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1px;
+}
+
+.sb .sp-hits {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+}
+
+.sb button.fileh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sb button.fileh:hover {
+  background: var(--color-hover);
+}
+
+.sb button.fileh:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.sb button.fileh .tw {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--color-text-faint);
+  transition: transform 0.12s ease;
+}
+
+.sb button.fileh .tw.closed {
+  transform: rotate(-90deg);
+}
+
+.sb button.fileh .kind {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.sb button.fileh .name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb button.fileh .p {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-faint);
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb button.fileh .cnt {
+  flex: none;
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .sb button.res {
@@ -1576,6 +1672,10 @@ nav.sidebar .tree-row:focus-visible,
   background: var(--color-hover);
 }
 
+.sb button.res.cur {
+  background: var(--color-accent-soft);
+}
+
 .sb .res .ln {
   flex: none;
   min-width: 22px;
@@ -1593,13 +1693,21 @@ nav.sidebar .tree-row:focus-visible,
   white-space: nowrap;
 }
 
-.sb .res .p {
-  flex: none;
-  max-width: 40%;
-  overflow: hidden;
-  color: var(--color-text-faint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.sb .res mark.hit {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-highlight) 85%, transparent);
+  color: var(--color-text);
+}
+
+.sb .res mark.hit.cur {
+  outline: 1.5px solid var(--color-warning);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb button.fileh .tw {
+    transition: none;
+  }
 }
 
 /* Foot: settings, then the theme cycle button. */

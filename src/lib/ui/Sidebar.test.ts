@@ -105,8 +105,11 @@ function show(
     newLabel: "New note",
     onNew: vi.fn(),
     searchLabel: "Search notes",
+    searchClearLabel: "Clear search (Esc)",
     searchValue: "",
     onSearch: vi.fn(),
+    onSearchClear: vi.fn(),
+    onSearchStep: vi.fn(),
     search: null as SidebarSearch | null,
     onHit: vi.fn(),
     roots: [folderRoot()],
@@ -229,30 +232,123 @@ describe("Sidebar", () => {
     await settle();
   });
 
-  it("shows search hits in place of the tree, and the tree again when cleared", async () => {
+  // covers: spec 0017 AC-1, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9
+  it("shows grouped search hits with highlights, controls, and keyboard navigation, and brings back the tree when cleared", async () => {
+    const onPrev = vi.fn();
+    const onNext = vi.fn();
+    const onToggleGroup = vi.fn();
+    const onToggleAll = vi.fn();
+    const firstHit = {
+      index: 0,
+      id: "lectures/a.typ:3:0",
+      path: "lectures/a.typ",
+      line: 3,
+      snippet: "Twierdzenie o całce",
+      segments: [
+        { text: "Twierdzenie o ", hit: false },
+        { text: "cał", hit: true },
+        { text: "ce", hit: false },
+      ],
+    };
     const props = show({
       search: {
         pending: false,
-        status: "",
-        hits: [
+        status: "1 wynik w 1 notatce",
+        total: 1,
+        activeIndex: 0,
+        collapsed: [],
+        allCollapsed: false,
+        prevLabel: "Previous match (Shift+Enter)",
+        nextLabel: "Next match (Enter)",
+        toggleAllLabel: "Collapse all results",
+        onPrev,
+        onNext,
+        onToggleGroup,
+        onToggleAll,
+        groups: [
           {
-            id: "a.typ:3",
-            path: "a.typ",
+            path: "lectures/a.typ",
             name: "a.typ",
-            line: 3,
-            snippet: "Twierdzenie",
+            dir: "lectures",
+            hits: [firstHit],
           },
         ],
       },
     });
-    expect(document.querySelector("[role='tree']")).toBeNull();
-    const hit = document.querySelector<HTMLButtonElement>("button.res");
-    expect(hit?.querySelector(".ln")?.textContent).toBe("3");
-    hit?.click();
-    expect(props.onHit).toHaveBeenCalledWith("a.typ");
-    props.search = null;
+    props.searchValue = "cał";
     await settle();
-    expect(document.querySelector("[role='tree']")).not.toBeNull();
+
+    // Folder tree is replaced by search results tree, with zero replace inputs.
+    expect(document.querySelector(".sb-body .tree")).toBeNull();
+    expect(document.querySelector("input#spR")).toBeNull();
+    expect(document.querySelector(".sp-sum .grow")?.textContent).toBe(
+      "1 wynik w 1 notatce",
+    );
+
+    // File group header renders name, parent dir, and count pill.
+    const fileh = document.querySelector<HTMLButtonElement>("button.fileh");
+    expect(fileh?.querySelector(".name")?.textContent).toBe("a.typ");
+    expect(fileh?.querySelector(".p")?.textContent).toBe("lectures");
+    expect(fileh?.querySelector(".cnt")?.textContent).toBe("1");
+    fileh?.click();
+    expect(onToggleGroup).toHaveBeenCalledWith("lectures/a.typ");
+
+    // Summary controls call Prev, Next, and Collapse all.
+    document
+      .querySelector<HTMLButtonElement>(
+        ".sp-sum button[aria-label='Previous match (Shift+Enter)']",
+      )
+      ?.click();
+    document
+      .querySelector<HTMLButtonElement>(
+        ".sp-sum button[aria-label='Next match (Enter)']",
+      )
+      ?.click();
+    document
+      .querySelector<HTMLButtonElement>(
+        ".sp-sum button[aria-label='Collapse all results']",
+      )
+      ?.click();
+    expect(onPrev).toHaveBeenCalledTimes(1);
+    expect(onNext).toHaveBeenCalledTimes(1);
+    expect(onToggleAll).toHaveBeenCalledTimes(1);
+
+    // Hit row renders line number, active state, and highlighted mark without HTML injection.
+    const hit = document.querySelector<HTMLButtonElement>("button.res");
+    expect(hit?.classList.contains("cur")).toBe(true);
+    expect(hit?.querySelector(".ln")?.textContent).toBe("3");
+    expect(hit?.querySelector("mark.hit.cur")?.textContent).toBe("cał");
+    hit?.click();
+    expect(props.onHit).toHaveBeenCalledWith(firstHit, false);
+
+    // Keyboard Enter / Shift+Enter step matches; Esc clears search.
+    const input = document.querySelector<HTMLInputElement>(
+      "input.sidebar-search",
+    )!;
+    key(input, "Enter");
+    expect(props.onSearchStep).toHaveBeenCalledWith(1, true);
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(props.onSearchStep).toHaveBeenCalledWith(-1, true);
+    key(input, "Escape");
+    expect(props.onSearchClear).toHaveBeenCalledTimes(1);
+
+    // Clear button in search box also clears search.
+    document.querySelector<HTMLButtonElement>("button.sb-clear")?.click();
+    expect(props.onSearchClear).toHaveBeenCalledTimes(2);
+
+    // Clearing brings the folder tree back.
+    props.search = null;
+    props.searchValue = "";
+    await settle();
+    expect(document.querySelector(".sb-body .tree")).not.toBeNull();
+    expect(document.querySelector("button.sb-clear")).toBeNull();
   });
 
   it("shows the no folder body with an open folder button", () => {

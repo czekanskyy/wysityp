@@ -53,6 +53,7 @@ const hoisted = vi.hoisted(() => ({
     listNoteImages: vi.fn(),
     pickNoteImage: vi.fn(),
     readNoteImage: vi.fn(),
+    searchNotes: vi.fn(),
   },
   close: {
     handler: null as null | ((event: { preventDefault(): void }) => unknown),
@@ -5627,6 +5628,104 @@ describe("table widget flush and locale refresh in session (spec 0016 M4)", () =
       await settle();
     } finally {
       expect(() => stage.unmount()).not.toThrow();
+    }
+  });
+});
+
+describe("sidebar search screen (spec 0017)", () => {
+  // covers: spec 0017 AC-2, AC-4, AC-5, AC-8, AC-9, AC-10
+  it("groups search hits, jumps to the matching line span, switches rendered to split, and steps across collapsed groups", async () => {
+    api.openWorkspace.mockResolvedValueOnce({
+      root_name: "Semestr 3",
+    });
+    api.listTree.mockResolvedValueOnce([
+      { kind: "note", name: "wyklad.typ", path: "analiza/wyklad.typ" },
+      { kind: "note", name: "lista.typ", path: "lista.typ" },
+    ]);
+    api.searchNotes.mockResolvedValue([
+      {
+        path: "analiza/wyklad.typ",
+        line: 2,
+        snippet: "= Całka Riemanna",
+      },
+      {
+        path: "lista.typ",
+        line: 3,
+        snippet: "Oblicz całkę oznaczoną",
+      },
+    ]);
+    api.openNote.mockImplementation(async (path: string) => ({
+      path,
+      text:
+        path === "analiza/wyklad.typ"
+          ? "Wstęp\n= Całka Riemanna\nKoniec\n"
+          : "Zadanie 1\nTreść\nOblicz całkę oznaczoną\n",
+      fingerprint: { size: 30, modified: 1 },
+    }));
+    api.renderNote.mockResolvedValue({
+      revision: 1,
+      pages: [],
+      diagnostics: [],
+    });
+
+    const session = await start(settings({ view: "rendered" }));
+    // No folder open -> focusSearch shows info toast.
+    session.focusSearch();
+    expect(session.toasts.at(-1)?.type).toBe("info");
+
+    await session.openFolder();
+    session.onSearchInput("całk");
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    await settle();
+
+    const search = session.sidebarSearch;
+    expect(search).not.toBeNull();
+    expect(search!.total).toBe(2);
+    expect(search!.groups).toHaveLength(2);
+    expect(search!.groups[0]).toMatchObject({
+      path: "analiza/wyklad.typ",
+      name: "wyklad.typ",
+      dir: "analiza",
+    });
+    expect(search!.status).toBe("2 wyniki w 2 notatkach");
+
+    // Collapse all groups, then step forward -> auto-expands target group, opens note, switches rendered -> split.
+    session.toggleAllSearchGroups();
+    expect(session.sidebarSearch!.allCollapsed).toBe(true);
+
+    await session.stepSearchHit(1, false);
+    await settle();
+    expect(session.searchActiveIndex).toBe(0);
+    expect(session.searchCollapsed).not.toContain("analiza/wyklad.typ");
+    expect(session.active?.key).toBe("analiza/wyklad.typ");
+    expect(session.viewMode).toBe("split");
+
+    // Mount NoteStage and verify stepping to hit 1 selects "całk" on line 3 of lista.typ.
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      await session.stepSearchHit(1, false);
+      await settle();
+      expect(session.searchActiveIndex).toBe(1);
+      expect(session.active?.key).toBe("lista.typ");
+      const st = session.editor!.getState();
+      expect(st.sliceDoc(st.selection.main.from, st.selection.main.to)).toBe(
+        "całk",
+      );
+
+      // Stepping past the last hit wraps cleanly to index 0.
+      await session.stepSearchHit(1, false);
+      await settle();
+      expect(session.searchActiveIndex).toBe(0);
+      expect(session.active?.key).toBe("analiza/wyklad.typ");
+
+      // Clearing search resets query, hits, activeIndex, and collapsed set.
+      session.clearSearch();
+      expect(session.searchQuery).toBe("");
+      expect(session.sidebarSearch).toBeNull();
+      expect(session.searchActiveIndex).toBe(-1);
+    } finally {
+      stage.unmount();
     }
   });
 });

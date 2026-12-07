@@ -15,6 +15,7 @@
   import Menu from "./Menu.svelte";
   import type { IconId } from "./icons";
   import type {
+    SidebarHit,
     SidebarItem,
     SidebarRename,
     SidebarRoot,
@@ -33,12 +34,15 @@
     newShortcut?: readonly string[];
     onNew: () => void;
     searchLabel: string;
+    searchClearLabel?: string;
     searchDisabled?: boolean;
     searchValue?: string;
     onSearch: (query: string) => void;
+    onSearchClear?: () => void;
+    onSearchStep?: (delta: 1 | -1, keepFocus: boolean) => void;
     /** Not null while the search box holds text: hits replace the tree. */
     search?: SidebarSearch | null;
-    onHit?: (path: string) => void;
+    onHit?: (hit: SidebarHit, pin?: boolean) => void;
     roots: readonly SidebarRoot[];
     items: readonly SidebarItem[];
     /** The body with no folder open: a sentence and an open folder button. */
@@ -76,9 +80,12 @@
     newShortcut,
     onNew,
     searchLabel,
+    searchClearLabel = "",
     searchDisabled = false,
     searchValue,
     onSearch,
+    onSearchClear,
+    onSearchStep,
     search = null,
     onHit,
     roots,
@@ -116,6 +123,37 @@
       void tick().then(() => focusRow(id));
     });
   });
+
+  $effect(() => {
+    const activeIndex = search?.activeIndex ?? -1;
+    if (activeIndex < 0 || !navEl) return;
+    void tick().then(() => {
+      const el = navEl?.querySelector<HTMLElement>(
+        `.res[data-hit-index="${activeIndex}"]`,
+      );
+      if (el && typeof el.scrollIntoView === "function") {
+        el.scrollIntoView({ block: "nearest" });
+      }
+    });
+  });
+
+  function onSearchKey(event: KeyboardEvent) {
+    if (event.isComposing) return;
+    if (event.key === "Escape") {
+      if (searchValue) {
+        event.preventDefault();
+        event.stopPropagation();
+        onSearchClear?.();
+      } else {
+        (event.currentTarget as HTMLInputElement).blur();
+      }
+      return;
+    }
+    if (event.key === "Enter" && search && search.total > 0) {
+      event.preventDefault();
+      onSearchStep?.(event.shiftKey ? -1 : 1, true);
+    }
+  }
 
   function focusRow(id: string) {
     const item = items.find((entry) => entry.id === id);
@@ -458,18 +496,31 @@
         <input
           id={searchId}
           class="sidebar-search"
-          type="search"
+          type="text"
+          role="searchbox"
           placeholder={searchLabel}
           title={searchLabel}
           autocomplete="off"
           spellcheck="false"
           disabled={searchDisabled}
           value={searchValue}
+          onkeydown={onSearchKey}
           oninput={(event) => {
             if (searchDisabled) return;
             onSearch(event.currentTarget.value);
           }}
         />
+        {#if !searchDisabled && searchValue}
+          <button
+            type="button"
+            class="ibtn xs sb-clear"
+            aria-label={searchClearLabel || searchLabel}
+            title={searchClearLabel || searchLabel}
+            onclick={() => onSearchClear?.()}
+          >
+            <Icon id="close" size="sm" />
+          </button>
+        {/if}
       </div>
     </div>
   </div>
@@ -482,20 +533,95 @@
       <section class="sp-body" aria-busy={search.pending ? "true" : undefined}>
         <div class="sp-sum" aria-live="polite">
           {#if search.status}<span class="grow">{search.status}</span>{/if}
+          {#if search.total > 0 && !search.pending}
+            <button
+              type="button"
+              class="ibtn xs"
+              aria-label={search.prevLabel}
+              title={search.prevLabel}
+              onclick={() => search.onPrev()}
+            >
+              <Icon id="chevronUp" size="sm" />
+            </button>
+            <button
+              type="button"
+              class="ibtn xs"
+              aria-label={search.nextLabel}
+              title={search.nextLabel}
+              onclick={() => search.onNext()}
+            >
+              <Icon id="chevronDown" size="sm" />
+            </button>
+            <button
+              type="button"
+              class="ibtn xs"
+              aria-label={search.toggleAllLabel}
+              title={search.toggleAllLabel}
+              onclick={() => search.onToggleAll()}
+            >
+              <Icon id="bulletList" size="sm" />
+            </button>
+          {/if}
         </div>
-        {#if search.hits.length > 0}
-          <div class="sp-res">
-            {#each search.hits as hit (hit.id)}
-              <button
-                type="button"
-                class="res"
-                title={hit.path}
-                onclick={() => onHit?.(hit.path)}
+        {#if search.groups.length > 0}
+          <div class="sp-res" role="tree">
+            {#each search.groups as group (group.path)}
+              {@const open = !search.collapsed.includes(group.path)}
+              <div
+                class="sp-file"
+                role="treeitem"
+                aria-expanded={open}
+                aria-selected="false"
               >
-                <span class="ln">{hit.line}</span>
-                <span class="tx">{hit.snippet}</span>
-                <span class="p">{hit.name}</span>
-              </button>
+                <button
+                  type="button"
+                  class="fileh"
+                  aria-expanded={open}
+                  title={group.path}
+                  onclick={() => search.onToggleGroup(group.path)}
+                >
+                  <span class={["tw", { closed: !open }]} aria-hidden="true">
+                    <Icon id="chevronDown" size="sm" />
+                  </span>
+                  <span class="kind" aria-hidden="true">
+                    <Icon id="note" size="sm" />
+                  </span>
+                  <span class="name">{group.name}</span>
+                  {#if group.dir}
+                    <span class="p">{group.dir}</span>
+                  {/if}
+                  <span class="cnt">{group.hits.length}</span>
+                </button>
+                {#if open}
+                  <div class="sp-hits" role="group">
+                    {#each group.hits as hit (hit.id)}
+                      {@const active = hit.index === search.activeIndex}
+                      <button
+                        type="button"
+                        class={["res", { cur: active }]}
+                        data-hit-index={hit.index}
+                        aria-current={active ? "true" : undefined}
+                        title="{hit.path}:{hit.line}"
+                        onclick={() => onHit?.(hit, false)}
+                        ondblclick={() => onHit?.(hit, true)}
+                      >
+                        <span class="ln">{hit.line}</span>
+                        <span class="tx">
+                          {#each hit.segments as seg, segIndex (segIndex)}
+                            {#if seg.hit}
+                              <mark class={["hit", { cur: active }]}
+                                >{seg.text}</mark
+                              >
+                            {:else}
+                              {seg.text}
+                            {/if}
+                          {/each}
+                        </span>
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
             {/each}
           </div>
         {/if}

@@ -324,4 +324,43 @@ describe("shell copy", () => {
       "Row 2, column 3",
     );
   });
+
+  // covers: spec 0017 AC-12
+  it("defines every spec 0017 search screen copy key in Polish and English with matching placeholders", () => {
+    const spec0017Keys: Record<string, string[]> = {
+      search_empty: [],
+      search_searching: [],
+      search_clear: [],
+      search_prev: [],
+      search_next: [],
+      search_collapse_all: [],
+      search_expand_all: [],
+      search_no_folder: [],
+      search_summary_one_one: ["count", "files"],
+      search_summary_few_one: ["count", "files"],
+      search_summary_many_one: ["count", "files"],
+      search_summary_few_many: ["count", "files"],
+      search_summary_many_many: ["count", "files"],
+      search_summary_cap_one: ["count", "files"],
+      search_summary_cap_many: ["count", "files"],
+    };
+
+    for (const [name, expectedPlaceholders] of Object.entries(spec0017Keys)) {
+      expect(polish[name]?.trim(), `pl ${name}`).toBeTruthy();
+      expect(english[name]?.trim(), `en ${name}`).toBeTruthy();
+      expect(placeholders(polish[name]!), `pl placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+      expect(placeholders(english[name]!), `en placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+    }
+
+    expect(
+      m.search_summary_few_many({ count: 3, files: 2 }, { locale: "pl" }),
+    ).toBe("3 wyniki w 2 notatkach");
+    expect(
+      m.search_summary_few_many({ count: 3, files: 2 }, { locale: "en" }),
+    ).toBe("3 matches in 2 notes");
+  });
 });

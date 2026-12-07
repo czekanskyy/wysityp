@@ -1,3 +1,4 @@
+import type { SearchFileGroup, SearchHitItem } from "../search";
 import type { IconId } from "./icons";
 
 export type MenuItem = {
@@ -109,20 +110,25 @@ export type SidebarRename = {
   onCancel: () => void;
 };
 
-/** One note text hit, shown in the sidebar body while the search box holds text. */
-export type SidebarHit = {
-  id: string;
-  path: string;
-  name: string;
-  line: number;
-  snippet: string;
-};
+/** Grouped note text hits shown in the sidebar body while the search box holds text (spec 0017). */
+export type SidebarHit = SearchHitItem;
 
 export type SidebarSearch = {
   pending: boolean;
-  hits: readonly SidebarHit[];
-  /** The searching or empty sentence, or "" when there are hits. */
+  groups: readonly SearchFileGroup[];
+  total: number;
+  activeIndex: number;
+  collapsed: readonly string[];
+  allCollapsed: boolean;
+  /** Localized count summary, searching state, or empty message. */
   status: string;
+  prevLabel: string;
+  nextLabel: string;
+  toggleAllLabel: string;
+  onPrev: () => void;
+  onNext: () => void;
+  onToggleGroup: (path: string) => void;
+  onToggleAll: () => void;
 };
 
 export type ToolbarItem = {
