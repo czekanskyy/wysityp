@@ -1201,4 +1201,35 @@ entrypoint = \"lib.typ\"
             result.diagnostics
         );
     }
+
+    // covers: spec 0016 AC-12, AC-13, generated tables compile cleanly in Typst
+    #[test]
+    fn generated_tables_compile_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let samples = [
+            "#table(\n  columns: 1,\n  table.header([*Kol. 1*]),\n)\n",
+            "#table(\n  columns: 1,\n  stroke: none,\n  [*W. 1*],\n)\n",
+            "#table(\n  columns: 3,\n  stroke: (x: none),\n  table.header([*Kol. 1*], [*Kol. 2*], [*Kol. 3*]),\n  [*W. 1*], [a\\[b], [a\\\\],\n  [*W. 2*], [a\\//b], [\"quoted\"],\n)\n",
+            "#table(\n  columns: (1fr,),\n  align: center,\n  [single],\n)\n",
+        ];
+        for (idx, source) in samples.iter().enumerate() {
+            let result = engine
+                .render(dir.path(), "tables.typ", source, (idx + 1) as u32)
+                .unwrap();
+            assert!(
+                !result.pages.is_empty(),
+                "sample {idx} produced no pages: {:?}",
+                result.diagnostics
+            );
+            assert!(
+                result
+                    .diagnostics
+                    .iter()
+                    .all(|diag| diag.severity != "error"),
+                "sample {idx} had errors: {:?}",
+                result.diagnostics
+            );
+        }
+    }
 }

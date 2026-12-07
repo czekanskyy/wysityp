@@ -531,7 +531,7 @@ describe("overflow in the component", () => {
     expect(heads).not.toContain(`# ${m.tb_more()}`);
     // A hidden section lists every tool it holds, including its full only ones.
     expect(labels).toContain(m.fmt_footnote());
-    expect(labels).toContain(m.insert_table());
+    expect(labels).toContain(`${m.insert_table()}…`);
     expect(labels.filter((label) => label === m.fmt_footnote())).toHaveLength(
       1,
     );
@@ -934,37 +934,30 @@ describe("colour menu", () => {
   });
 });
 
-describe("table picker (AC-28)", () => {
-  it("opens a 6 by 6 grid, follows the pointer, and inserts the chosen size", async () => {
-    const { editor } = setup({ toolbarMode: "full" });
+// covers: spec 0016 AC-10
+describe("table dialog trigger", () => {
+  it("opens TableDialog via session.perform('format:table') from the toolbar button and removes the 6x6 popover", async () => {
+    const { session } = setup({ toolbarMode: "full" });
     await settle();
     button(m.insert_table()).click();
     await settle();
-    expect(document.querySelectorAll(".table-cell")).toHaveLength(36);
-    const cell = document.querySelector<HTMLButtonElement>(
-      '.table-cell[aria-label="3×4"]',
-    )!;
-    cell.dispatchEvent(new Event("pointerenter"));
-    await settle();
-    expect(document.querySelector(".table-size")?.textContent).toBe("3×4");
-    expect(document.querySelectorAll(".table-cell.on")).toHaveLength(12);
-    cell.click();
-    await settle();
-    expect(editor.insertTable).toHaveBeenCalledWith(3, 4);
+    expect(session.perform).toHaveBeenLastCalledWith("format:table");
     expect(document.querySelector(".table-grid")).toBeNull();
+    expect(document.querySelector(".table-pop")).toBeNull();
     expect(openLayerCount()).toBe(0);
   });
 
-  it("closes with Escape without inserting", async () => {
-    const { editor } = setup({ toolbarMode: "full" });
+  it("opens TableDialog from the ⋯ overflow menu entry", async () => {
+    const { session } = setup({ toolbarMode: "full" });
+    midWidth = 100;
     await settle();
-    button(m.insert_table()).click();
+    const menu = await openMore();
+    const item = [
+      ...menu.querySelectorAll<HTMLButtonElement>(".menu-item"),
+    ].find((el) => el.getAttribute("title") === `${m.insert_table()}…`)!;
+    expect(item).toBeTruthy();
+    item.click();
     await settle();
-    expect(button(m.insert_table()).getAttribute("aria-pressed")).toBe("true");
-    key(window, "Escape");
-    await settle();
-    expect(document.querySelector(".table-grid")).toBeNull();
-    expect(editor.insertTable).not.toHaveBeenCalled();
-    expect(openLayerCount()).toBe(0);
+    expect(session.perform).toHaveBeenLastCalledWith("format:table");
   });
 });

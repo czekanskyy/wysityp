@@ -12,7 +12,6 @@
   import type { Session } from "../state/session.svelte";
   import {
     COLOR_SWATCHES,
-    runFormat,
     type FormatAction,
     type SwatchColor,
   } from "../toolbarActions";
@@ -32,10 +31,6 @@
   /** One rule between sections: 1 px plus 6 px on each side (AC-22). */
   const RULE = 13;
 
-  let tableOpen = $state(false);
-  let tableRows = $state(2);
-  let tableCols = $state(3);
-  let tableWrap = $state<HTMLSpanElement | null>(null);
   let colorWrap = $state<HTMLSpanElement | null>(null);
   let moreWrap = $state<HTMLSpanElement | null>(null);
   let midEl = $state<HTMLDivElement | null>(null);
@@ -48,7 +43,6 @@
     math: null,
     insert: null,
   });
-  const tableCells = [0, 1, 2, 3, 4, 5];
 
   const mode = $derived(session.toolbarMode);
 
@@ -67,7 +61,6 @@
       heading2: m.heading_2(),
       heading3: m.heading_3(),
       blocksTitle: m.tb_blocks_title(),
-      tablePicker: m.table_picker(),
       undo: m.undo(),
       redo: m.redo(),
       view: m.tb_view(),
@@ -238,12 +231,8 @@
     if (target.closest("button, a")) event.preventDefault();
   }
 
-  function pickTable(rows: number, cols: number) {
-    tableOpen = false;
-    const editor = session.editor;
-    if (!editor) return;
-    runFormat(editor, "table", { rows, cols });
-    editor.focus();
+  function openTable() {
+    session.perform("format:table");
   }
 
   function openImages() {
@@ -355,6 +344,16 @@
           icon,
           shortcut: session.shortcutFor("insert-symbol"),
           onclick: openSymbols,
+        },
+      ];
+    }
+    if (tool === "table") {
+      return [
+        {
+          label: `${label}…`,
+          icon,
+          shortcut: shortcut("table"),
+          onclick: openTable,
         },
       ];
     }
@@ -556,15 +555,13 @@
       />
     </span>
   {:else if tool === "table"}
-    <span class="tb-anchor" bind:this={tableWrap}>
-      <IconButton
-        icon="table"
-        {label}
-        size="sm"
-        pressed={tableOpen}
-        onclick={() => (tableOpen = !tableOpen)}
-      />
-    </span>
+    <IconButton
+      icon="table"
+      {label}
+      size="sm"
+      shortcut={shortcut("table")}
+      onclick={openTable}
+    />
   {:else if tool === "image"}
     <IconButton
       icon="image"
@@ -650,7 +647,8 @@
                 !session.colorMenuOpen &&
                 !session.symbolsOpen &&
                 !session.linkDialogOpen &&
-                !session.imageDialogOpen
+                !session.imageDialogOpen &&
+                !session.tableDialogOpen
               ) {
                 focusEditor();
               }
@@ -673,38 +671,6 @@
     />
   </div>
 </div>
-
-{#if tableOpen}
-  <Popover
-    label={copy.tablePicker}
-    anchor={tableWrap}
-    returnFocus={false}
-    cls="table-pop"
-    onClose={(restore) => {
-      tableOpen = false;
-      if (restore) focusEditor();
-    }}
-  >
-    <div class="table-grid">
-      {#each tableCells as row (row)}
-        {#each tableCells as col (col)}
-          <button
-            type="button"
-            class="table-cell"
-            class:on={row < tableRows && col < tableCols}
-            aria-label={`${row + 1}×${col + 1}`}
-            onpointerenter={() => {
-              tableRows = row + 1;
-              tableCols = col + 1;
-            }}
-            onclick={() => pickTable(row + 1, col + 1)}
-          ></button>
-        {/each}
-      {/each}
-    </div>
-    <p class="table-size">{tableRows}×{tableCols}</p>
-  </Popover>
-{/if}
 
 {#if session.colorMenuOpen}
   <Popover

@@ -337,6 +337,8 @@ export class Session {
   linkContext = $state.raw<LinkContext | null>(null);
   /** The image insert dialog is open (spec 0016, AC-5). */
   imageDialogOpen = $state(false);
+  /** The table insert dialog is open (spec 0016, AC-10). */
+  tableDialogOpen = $state(false);
   /**
    * Recent symbol names, newest first (spec 0013, AC-13). Read from the
    * settings file at boot and replaced by each `record_recent_symbol` answer.
@@ -1674,6 +1676,7 @@ export class Session {
         this.symbolsOpen ||
         this.linkDialogOpen ||
         this.imageDialogOpen ||
+        this.tableDialogOpen ||
         this.settingsOpen ||
         this.pendingDelete !== ""
       ) {
@@ -1710,6 +1713,7 @@ export class Session {
       !this.symbolsOpen &&
       !this.linkDialogOpen &&
       !this.imageDialogOpen &&
+      !this.tableDialogOpen &&
       !this.settingsOpen &&
       !this.shortcutsOpen &&
       this.pendingDelete === ""
@@ -1738,6 +1742,7 @@ export class Session {
       !this.newNoteOpen &&
       !this.linkDialogOpen &&
       !this.imageDialogOpen &&
+      !this.tableDialogOpen &&
       !this.settingsOpen &&
       this.pendingDelete === ""
     );
@@ -1795,6 +1800,30 @@ export class Session {
       editor.insertImageMarkup(markup);
     }
     this.closeImageDialog();
+  }
+
+  openTableDialog(): void {
+    if (this.tableDialogOpen || !this.canOpenInsertDialog) return;
+    this.editor?.closeSuggest();
+    this.closeSpellMenu(false);
+    this.selectionToolbar = null;
+    this.colorMenuOpen = false;
+    this.tableDialogOpen = true;
+  }
+
+  closeTableDialog(): void {
+    if (!this.tableDialogOpen) return;
+    this.tableDialogOpen = false;
+    this.focusEditor();
+  }
+
+  insertTable(markup: string, caretOffset?: number): void {
+    if (!this.tableDialogOpen) return;
+    const editor = this.editor;
+    if (editor && markup.trim() !== "") {
+      editor.insertTableMarkup(markup, caretOffset);
+    }
+    this.closeTableDialog();
   }
 
   listNoteImages(): Promise<NoteImageEntry[]> {
@@ -2586,6 +2615,7 @@ export class Session {
       this.symbolsOpen ||
       this.linkDialogOpen ||
       this.imageDialogOpen ||
+      this.tableDialogOpen ||
       this.pendingDelete !== ""
     ) {
       return;
@@ -2723,6 +2753,10 @@ export class Session {
       this.openLinkDialog();
       return;
     }
+    if (action === "table") {
+      this.openTableDialog();
+      return;
+    }
     if (action === "color") {
       editor.closeSuggest();
       this.closeSpellMenu(false);
@@ -2821,6 +2855,11 @@ export class Session {
         this.palette = "closed";
         this.openLinkDialog();
         return this.linkDialogOpen;
+      }
+      if (format === "table") {
+        this.palette = "closed";
+        this.openTableDialog();
+        return this.tableDialogOpen;
       }
       this.runEditorFormat(format);
       return this.colorMenuOpen;
@@ -2984,6 +3023,7 @@ export class Session {
       !this.symbolsOpen &&
       !this.linkDialogOpen &&
       !this.imageDialogOpen &&
+      !this.tableDialogOpen &&
       !this.shortcutsOpen &&
       !this.newNoteOpen &&
       this.pendingDelete === ""
@@ -3290,6 +3330,13 @@ export class Session {
         event.stopPropagation();
         this.closeImageDialog();
       } else if (action === "toggle-problems") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+    if (this.tableDialogOpen) {
+      if (action === "toggle-problems") {
         event.preventDefault();
         event.stopPropagation();
       }

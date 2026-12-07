@@ -5287,3 +5287,64 @@ describe("image dialog in session (spec 0016 M2)", () => {
     }
   });
 });
+
+// covers: spec 0016 AC-10, AC-12, AC-17
+describe("table dialog in session (spec 0016 M3)", () => {
+  it("opens from perform('format:table') and runEditorFormat('table'), blocks modal stacking, and inserts in one undo step", async () => {
+    api.openNote.mockResolvedValue({
+      path: "t.typ",
+      text: "Nagłówek",
+      fingerprint: { size: 9, modified: 1 },
+      draft: false,
+      template: false,
+    });
+    api.renderNote.mockResolvedValue({
+      revision: 1,
+      pages: [],
+      diagnostics: [],
+    });
+
+    const session = await start();
+    expect(session.perform("format:table")).toBe(false);
+    expect(session.tableDialogOpen).toBe(false);
+
+    await session.openNote("t.typ");
+    await settle();
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      session.palette = "commands";
+      expect(session.perform("format:table")).toBe(true);
+      expect(session.palette).toBe("closed");
+      expect(session.tableDialogOpen).toBe(true);
+
+      // Modal exclusion and Ctrl+J swallowing while open.
+      expect(session.canOpenInsertDialog).toBe(false);
+      expect(session.canOpenSymbols).toBe(false);
+      session.openSettings();
+      expect(session.settingsOpen).toBe(false);
+      const ctrlJ = chord({ key: "j", code: "KeyJ", ctrlKey: true });
+      session.onWindowKey(ctrlJ);
+      expect(ctrlJ.defaultPrevented).toBe(true);
+      expect(session.problemsOpen).toBe(false);
+
+      const markup = "#table(\n  columns: 2,\n  [], [],\n)";
+      session.editor!.setSelection(8);
+      session.insertTable(markup, markup.indexOf("[]") + 1);
+      expect(session.tableDialogOpen).toBe(false);
+      expect(session.editor!.getText()).toBe(`Nagłówek\n\n${markup}`);
+
+      // Single undo step reverts the table insert completely.
+      session.editor!.undo();
+      expect(session.editor!.getText()).toBe("Nagłówek");
+
+      // Reopen via runEditorFormat("table") (shortcut path).
+      session.runEditorFormat("table");
+      expect(session.tableDialogOpen).toBe(true);
+      session.closeTableDialog();
+      expect(session.tableDialogOpen).toBe(false);
+    } finally {
+      stage.unmount();
+    }
+  });
+});

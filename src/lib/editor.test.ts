@@ -2403,5 +2403,22 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
         host.remove();
       }
     });
+
+    it("inserts table markup as a paragraph block in a single undo step and places caret at firstCellOffset", () => {
+      const { handle, host } = mountEditor("Wstęp", { rendered: false });
+      try {
+        handle.setSelection(5);
+        const markup = "#table(\n  columns: 2,\n  [], [],\n)";
+        const offset = markup.indexOf("[]") + 1;
+        handle.insertTableMarkup(markup, offset);
+        expect(handle.getText()).toBe(`Wstęp\n\n${markup}`);
+        expect(handle.getPlace().anchor).toBe("Wstęp\n\n".length + offset);
+        handle.undo();
+        expect(handle.getText()).toBe("Wstęp");
+      } finally {
+        handle.destroy();
+        host.remove();
+      }
+    });
   });
 });

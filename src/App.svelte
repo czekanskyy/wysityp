@@ -10,6 +10,7 @@
   import LinkDialog from "./lib/shell/LinkDialog.svelte";
   import NewNoteDialog from "./lib/shell/NewNoteDialog.svelte";
   import SymbolDialog from "./lib/shell/SymbolDialog.svelte";
+  import TableDialog from "./lib/shell/TableDialog.svelte";
   import NoteStage from "./lib/shell/NoteStage.svelte";
   import ShortcutSheet from "./lib/shell/ShortcutSheet.svelte";
   import StartPage from "./lib/shell/StartPage.svelte";
@@ -218,6 +219,7 @@
   <SymbolDialog {session} />
   <LinkDialog {session} />
   <ImageDialog {session} />
+  <TableDialog {session} />
   <ConfirmDialog
     open={session.pendingDelete !== ""}
     danger

@@ -625,6 +625,181 @@ button.img-row.sel .img-badge {
   gap: 10px;
 }
 
+/* Table insert dialog (spec 0016, AC-10, AC-11, AC-18). */
+dialog.dlg.tbl {
+  width: min(680px, calc((100vw - 32px) / var(--ui-zoom, 1)));
+}
+
+.tbl-body {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 18px;
+}
+
+.tbl-left,
+.tbl-right {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tbl-heading {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.tgrid {
+  display: grid;
+  grid-template-columns: repeat(10, 20px);
+  gap: 3px;
+  width: fit-content;
+}
+
+button.tc {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 3px;
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+button.tc[aria-selected="true"] {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+}
+
+button.tc:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+.tbl-size {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tbl-dims {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.tbl-dim-field {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.tbl-dim-field > label {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+
+.tbl-dim-field > input {
+  height: 28px;
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tbl-dims-sep {
+  padding-bottom: 5px;
+  color: var(--color-text-muted);
+  font-size: 12.5px;
+}
+
+.tbl-sep {
+  height: 1px;
+  background: var(--color-border);
+}
+
+.tbl-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--color-text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.tbl-opt > input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.tbl-prev-paper {
+  background: var(--page-bg);
+  color: var(--page-text);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 12px;
+  min-height: 156px;
+  max-height: 200px;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+}
+
+.tbl-prev {
+  border-collapse: collapse;
+  font-family: var(--editor-render-font, Inter, "Segoe UI", sans-serif);
+  font-size: 12.5px;
+  color: var(--page-text);
+}
+
+.tbl-prev td,
+.tbl-prev th {
+  padding: 4px 9px;
+  min-width: 30px;
+  height: 22px;
+  font-weight: 400;
+  text-align: left;
+  color: var(--page-muted);
+}
+
+.tbl-prev th.hd,
+.tbl-prev td.hd {
+  font-weight: 700;
+  color: var(--page-text);
+  background: var(--page-code-bg);
+}
+
+.tbl-prev.b-grid td,
+.tbl-prev.b-grid th {
+  border: 1px solid var(--page-border);
+}
+
+.tbl-prev.b-horizontal td,
+.tbl-prev.b-horizontal th {
+  border-top: 1px solid var(--page-border);
+  border-bottom: 1px solid var(--page-border);
+}
+
+.tbl-more {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--color-text-faint);
+}
+
+@media (max-width: 640px) {
+  .tbl-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* The symbol picker (spec 0013, AC-2): search, tabs, a 7 column grid, and a
    184 px detail panel. Sizes come from the prototype's Symbols block. The
    math font is a shell token, not a tokens.css one: spec 0004 keeps font

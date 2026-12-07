@@ -94,7 +94,7 @@ import type {
 } from "./math";
 import { DEFAULT_BINDINGS, HISTORY_DEFAULTS, editorKeyTable } from "./actions";
 import { comboFromEvent, type Bindings } from "./shortcuts";
-import { formatEdit, type FormatAction } from "./toolbarActions";
+import { blockInsert, formatEdit, type FormatAction } from "./toolbarActions";
 import type { EditorPlace } from "./noteSafety";
 import {
   extensionForMime,
@@ -179,6 +179,7 @@ export interface EditorHandle {
   toggleLinePrefix(prefix: string): void;
   insertText(text: string): void;
   insertTable(rows: number, cols: number): void;
+  insertTableMarkup(markup: string, caretOffset?: number): void;
   insertCodeBlock(lang?: string): void;
   insertMath(block: boolean): void;
   /**
@@ -2818,6 +2819,25 @@ export function createEditor(
         changes: { from: range.from, to: range.to, insert: text },
         selection: { anchor: range.from + text.length },
       });
+    },
+    insertTableMarkup: (markup, caretOffset) => {
+      const range = view.state.selection.main;
+      const doc = view.state.doc.toString();
+      const offset =
+        caretOffset !== undefined
+          ? Math.max(0, Math.min(caretOffset, markup.length))
+          : markup.length;
+      const edit = blockInsert(doc, range.from, markup, offset, offset);
+      view.dispatch({
+        changes: { from: edit.from, to: edit.to, insert: edit.insert },
+        selection: { anchor: edit.anchor, head: edit.head },
+        scrollIntoView: true,
+        annotations: [
+          isolateHistory.of("full"),
+          Transaction.userEvent.of("input.table"),
+        ],
+      });
+      view.focus();
     },
     insertCodeBlock: (lang) => {
       const range = view.state.selection.main;
