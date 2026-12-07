@@ -63,14 +63,28 @@
 
     <section class="welcome-recent" aria-labelledby="welcome-recent-heading">
       <p class="eyebrow" id="welcome-recent-heading">{copy.recent}</p>
-      {#if session.recentError}
+      {#if session.recentError && session.recentFolders.length === 0}
         <p class="muted">{session.recentError}</p>
-      {:else if session.recentPending}
+      {:else if session.recentPending && session.recentFolders.length === 0}
         <p class="muted">{copy.loading}</p>
-      {:else if session.welcomeItems.length === 0}
+      {:else if session.recentFolders.length === 0 && session.welcomeItems.length === 0}
         <p class="muted">{copy.empty}</p>
       {:else}
         <ul>
+          {#each session.recentFolders as folder (folder.path)}
+            <li>
+              <button
+                type="button"
+                class="recent-row"
+                onclick={() =>
+                  void session.openRecentFolder(folder.index, folder.name)}
+              >
+                <Icon id="folder" />
+                <span class="n one-line">{folder.name}</span>
+                <span class="p one-line">{folder.path}</span>
+              </button>
+            </li>
+          {/each}
           {#each session.welcomeItems as path (path)}
             <li>
               <button

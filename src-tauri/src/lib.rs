@@ -68,6 +68,8 @@ impl AppState {
 fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new().commands(tauri_specta::collect_commands![
         commands::open_workspace,
+        commands::list_recent_folders,
+        commands::open_recent_folder,
         commands::list_tree,
         commands::close_workspace,
         commands::list_drafts,

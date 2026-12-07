@@ -363,4 +363,32 @@ describe("shell copy", () => {
       m.search_summary_few_many({ count: 3, files: 2 }, { locale: "en" }),
     ).toBe("3 matches in 2 notes");
   });
+
+  // covers: spec 0018 AC-10
+  it("defines every spec 0018 recent folders copy key in Polish and English with matching placeholders", () => {
+    const spec0018Keys: Record<string, string[]> = {
+      recent_folders_head: [],
+      recent_folder_missing: ["name"],
+    };
+
+    for (const [name, expectedPlaceholders] of Object.entries(spec0018Keys)) {
+      expect(polish[name]?.trim(), `pl ${name}`).toBeTruthy();
+      expect(english[name]?.trim(), `en ${name}`).toBeTruthy();
+      expect(placeholders(polish[name]!), `pl placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+      expect(placeholders(english[name]!), `en placeholders ${name}`).toEqual(
+        expectedPlaceholders,
+      );
+    }
+
+    expect(
+      m.recent_folder_missing({ name: "Semestr 2" }, { locale: "pl" }),
+    ).toBe("Folder „Semestr 2” nie istnieje i został usunięty z ostatnich.");
+    expect(
+      m.recent_folder_missing({ name: "Semestr 2" }, { locale: "en" }),
+    ).toBe(
+      "Folder “Semestr 2” no longer exists and was removed from recent folders.",
+    );
+  });
 });

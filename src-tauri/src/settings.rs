@@ -1065,6 +1065,86 @@ pub fn list_recent_symbols(settings_path: &Path) -> AppResult<Vec<String>> {
     Ok(recent_symbols_from(stored.object.get(RECENT_SYMBOLS_KEY)))
 }
 
+const RECENT_FOLDERS_KEY: &str = "recent_folders";
+/// At most this many recently opened workspace folders, newest first (spec 0018, AC-1).
+pub const RECENT_FOLDERS_LIMIT: usize = 8;
+
+/// Compare two stored or live folder paths using the workspace key rule.
+pub fn same_folder_path(left: &str, right: &str) -> bool {
+    folder_key_from_stored(left) == folder_key_from_stored(right)
+}
+
+/// Recent folders as every reader sees them (spec 0018, AC-1, AC-2).
+/// A non-array reads as empty. Non-string, blank, or relative entries are
+/// skipped, duplicates are collapsed via [`same_folder_path`], and the list is
+/// capped at [`RECENT_FOLDERS_LIMIT`].
+fn recent_folders_from(value: Option<&Value>) -> Vec<String> {
+    let Some(Value::Array(entries)) = value else {
+        return Vec::new();
+    };
+    let mut kept: Vec<String> = Vec::new();
+    for raw in entries.iter().filter_map(Value::as_str) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || !Path::new(trimmed).is_absolute() {
+            continue;
+        }
+        if kept.iter().any(|item| same_folder_path(item, trimmed)) {
+            continue;
+        }
+        kept.push(trimmed.to_string());
+        if kept.len() == RECENT_FOLDERS_LIMIT {
+            break;
+        }
+    }
+    kept
+}
+
+/// Recent folders, newest first. Reading never writes: a missing file reads as
+/// empty without creating it, and an illegal value stays untouched on disk.
+pub fn list_recent_folders(settings_path: &Path) -> AppResult<Vec<String>> {
+    let text = match std::fs::read_to_string(settings_path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(AppError::io(settings_path, err)),
+    };
+    let stored = parse_settings(&text)?;
+    Ok(recent_folders_from(stored.object.get(RECENT_FOLDERS_KEY)))
+}
+
+/// Put one opened workspace folder first in `recent_folders`, collapsing
+/// duplicates and capping at [`RECENT_FOLDERS_LIMIT`]. Preserves all other keys.
+pub fn record_recent_folder(settings_path: &Path, root: &Path) -> AppResult<Vec<String>> {
+    let canonical = files::canonical_key(root)?;
+    let mut stored = load_file(settings_path)?;
+    let mut folders = recent_folders_from(stored.object.get(RECENT_FOLDERS_KEY));
+    folders.retain(|item| !same_folder_path(item, &canonical));
+    folders.insert(0, canonical);
+    folders.truncate(RECENT_FOLDERS_LIMIT);
+    let next = strings_value(&folders);
+    if stored.object.get(RECENT_FOLDERS_KEY) == Some(&next) {
+        return Ok(folders);
+    }
+    let _ = stored.object.insert(RECENT_FOLDERS_KEY.to_string(), next);
+    save_file(settings_path, &stored)?;
+    Ok(folders)
+}
+
+/// Drop one missing folder entry from `recent_folders` (spec 0018, AC-4).
+/// Writes atomically only when an entry was actually removed.
+pub fn remove_recent_folder(settings_path: &Path, target: &str) -> AppResult<Vec<String>> {
+    let mut stored = load_file(settings_path)?;
+    let mut folders = recent_folders_from(stored.object.get(RECENT_FOLDERS_KEY));
+    let before = folders.len();
+    folders.retain(|item| !same_folder_path(item, target));
+    if folders.len() == before {
+        return Ok(folders);
+    }
+    let next = strings_value(&folders);
+    let _ = stored.object.insert(RECENT_FOLDERS_KEY.to_string(), next);
+    save_file(settings_path, &stored)?;
+    Ok(folders)
+}
+
 /// Paths Rust stored, used to seed the allow list. A broken file yields nothing.
 pub fn stored_loose_paths(settings_path: &Path) -> Vec<String> {
     let Ok(stored) = load_file(settings_path) else {
@@ -3287,5 +3367,56 @@ mod tests {
             assert!(matches!(err, AppError::BadShortcut { .. }), "{rejected}");
             assert_eq!(std::fs::read(&path).unwrap(), before);
         }
+    }
+
+    // covers: spec 0018 AC-1, AC-2, recent_folders caps at 8, deduplicates, preserves unknown keys, never writes on read
+    #[test]
+    fn recent_folders_records_dedups_caps_removes_and_never_writes_on_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+
+        // Missing file reads empty and does not create settings.json.
+        assert!(list_recent_folders(&path).unwrap().is_empty());
+        assert!(!path.exists());
+
+        // Bad shape reads empty and stays byte-for-byte untouched on disk.
+        let bad = r#"{"locale":"pl","recent_folders":42,"future_key":"keep"}"#;
+        std::fs::write(&path, bad).unwrap();
+        assert!(list_recent_folders(&path).unwrap().is_empty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), bad);
+
+        // Relative / non-string entries are skipped on read without modifying disk.
+        let mixed = r#"{"locale":"pl","recent_folders":["relative/path", 123, ""]}"#;
+        std::fs::write(&path, mixed).unwrap();
+        assert!(list_recent_folders(&path).unwrap().is_empty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), mixed);
+
+        // Record 10 distinct folders -> newest first, capped at 8, unknown keys kept.
+        std::fs::write(&path, r#"{"locale":"pl","future_key":"keep"}"#).unwrap();
+        let mut dirs = Vec::new();
+        for i in 0..10 {
+            let sub = dir.path().join(format!("ws_{i}"));
+            std::fs::create_dir_all(&sub).unwrap();
+            record_recent_folder(&path, &sub).unwrap();
+            dirs.push(sub);
+        }
+        let listed = list_recent_folders(&path).unwrap();
+        assert_eq!(listed.len(), RECENT_FOLDERS_LIMIT);
+        assert!(listed[0].ends_with("ws_9"));
+        assert!(listed[RECENT_FOLDERS_LIMIT - 1].ends_with("ws_2"));
+
+        // Re-recording ws_5 moves it to index 0 without creating a duplicate.
+        record_recent_folder(&path, &dirs[5]).unwrap();
+        let reordered = list_recent_folders(&path).unwrap();
+        assert_eq!(reordered.len(), RECENT_FOLDERS_LIMIT);
+        assert!(reordered[0].ends_with("ws_5"));
+        assert_eq!(reordered.iter().filter(|p| p.ends_with("ws_5")).count(), 1);
+
+        // Removing ws_5 drops it cleanly and preserves unknown keys.
+        let after_remove = remove_recent_folder(&path, &reordered[0]).unwrap();
+        assert_eq!(after_remove.len(), RECENT_FOLDERS_LIMIT - 1);
+        assert!(!after_remove.iter().any(|p| p.ends_with("ws_5")));
+        let raw = read_settings(&path);
+        assert_eq!(raw["future_key"], serde_json::json!("keep"));
     }
 }

@@ -30,6 +30,8 @@ const hoisted = vi.hoisted(() => ({
     noteChangedOnDisk: vi.fn(),
     listDrafts: vi.fn(),
     openWorkspace: vi.fn(),
+    listRecentFolders: vi.fn(),
+    openRecentFolder: vi.fn(),
     listTree: vi.fn(),
     releaseWorkspacePaths: vi.fn(),
     adoptOpenPaths: vi.fn(),
@@ -211,6 +213,7 @@ beforeEach(() => {
     folder_ready: true,
   });
   api.listGlobalRecents.mockResolvedValue([]);
+  api.listRecentFolders.mockResolvedValue([]);
   api.listRecentNotes.mockResolvedValue([]);
   api.restoreSession.mockResolvedValue({ files: [], active: "" });
   api.restoreDrafts.mockResolvedValue({ files: [], active: "" });
@@ -5727,5 +5730,93 @@ describe("sidebar search screen (spec 0017)", () => {
     } finally {
       stage.unmount();
     }
+  });
+});
+
+describe("recent folders (spec 0018)", () => {
+  // covers: spec 0018 AC-6, AC-7, AC-8, AC-9
+  it("lists recent folders in folderMenu, opens by index, skips active folder, and drops missing folder with a warning toast", async () => {
+    const folders = [
+      {
+        index: 0,
+        name: "Semestr 3",
+        path: "C:/Notes/Semestr 3",
+        active: true,
+      },
+      {
+        index: 1,
+        name: "Semestr 2",
+        path: "C:/Notes/Semestr 2",
+        active: false,
+      },
+    ];
+    api.listRecentFolders.mockResolvedValue(folders);
+    const session = await start(settings());
+    await settle();
+
+    // Top of folderMenu has Recent folders header + folder rows + separator.
+    const menu = session.folderMenu;
+    expect(menu[0]).toEqual({ header: "Ostatnie foldery" });
+    expect(menu[1]).toMatchObject({
+      label: "Semestr 3",
+      icon: "folder",
+      check: true,
+    });
+    expect(menu[2]).toMatchObject({
+      label: "Semestr 2",
+      icon: "folder",
+      check: false,
+    });
+    expect(menu[3]).toEqual({ separator: true });
+
+    // Clicking the active folder is a clean no-op.
+    await session.openRecentFolder(0, "Semestr 3");
+    expect(api.openRecentFolder).not.toHaveBeenCalled();
+
+    // Clicking index 1 calls openRecentFolder(1) (never sends a path) and switches workspace.
+    api.openRecentFolder.mockResolvedValueOnce({
+      root_name: "Semestr 2",
+      notes: ["wyklad.typ"],
+    });
+    api.listTree.mockResolvedValueOnce([
+      { kind: "note", name: "wyklad.typ", path: "wyklad.typ" },
+    ]);
+    api.listRecentFolders.mockResolvedValueOnce([
+      {
+        index: 0,
+        name: "Semestr 2",
+        path: "C:/Notes/Semestr 2",
+        active: true,
+      },
+      {
+        index: 1,
+        name: "Semestr 3",
+        path: "C:/Notes/Semestr 3",
+        active: false,
+      },
+    ]);
+    await session.openRecentFolder(1, "Semestr 2");
+    await settle();
+    expect(api.openRecentFolder).toHaveBeenCalledWith(1);
+    expect(session.rootName).toBe("Semestr 2");
+
+    // Missing folder drops cleanly from the list and shows a warning toast.
+    api.openRecentFolder.mockRejectedValueOnce(
+      new Error("recent-folder-missing"),
+    );
+    api.listRecentFolders.mockResolvedValueOnce([
+      {
+        index: 0,
+        name: "Semestr 2",
+        path: "C:/Notes/Semestr 2",
+        active: true,
+      },
+    ]);
+    await session.openRecentFolder(1, "Semestr 3");
+    await settle();
+    expect(session.recentFolders).toHaveLength(1);
+    expect(session.rootName).toBe("Semestr 2");
+    expect(session.toasts.at(-1)?.type).toBe("warn");
+    expect(session.toasts.at(-1)?.text).toContain("Semestr 3");
   });
 });

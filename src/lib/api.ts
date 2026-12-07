@@ -22,6 +22,12 @@ export const api = {
   async openWorkspace() {
     return unwrap(await commands.openWorkspace());
   },
+  async listRecentFolders() {
+    return unwrap(await commands.listRecentFolders());
+  },
+  async openRecentFolder(index: number) {
+    return unwrap(await commands.openRecentFolder(index));
+  },
   async listTree() {
     return unwrap(await commands.listTree());
   },

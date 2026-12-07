@@ -80,6 +80,8 @@
   "recent_empty": "Notatki, które otworzysz, pojawią się tutaj.",
   "recent_loading": "Wczytywanie ostatnich notatek...",
   "recent_failed": "Nie udało się odczytać ostatnich notatek",
+  "recent_folders_head": "Ostatnie foldery",
+  "recent_folder_missing": "Folder „{name}” nie istnieje i został usunięty z ostatnich.",
   "templates_label": "Szablony",
   "template_lecture": "Wykład",
   "template_problem_set": "Zestaw zadań",

@@ -80,6 +80,8 @@
   "recent_empty": "Notes you open show up here.",
   "recent_loading": "Loading recent notes...",
   "recent_failed": "Recent notes could not be read",
+  "recent_folders_head": "Recent folders",
+  "recent_folder_missing": "Folder “{name}” no longer exists and was removed from recent folders.",
   "templates_label": "Templates",
   "template_lecture": "Lecture",
   "template_problem_set": "Problem set",

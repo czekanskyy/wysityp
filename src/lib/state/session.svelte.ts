@@ -10,6 +10,7 @@ import type {
   NoteImageEntry,
   NoteRefs,
   PackageInfo,
+  RecentFolder,
   RenderDiagnostic,
   SearchHit,
   SessionRestore,
@@ -18,6 +19,7 @@ import type {
   SettingsFileText,
   TreeNode,
   TypstCompletion,
+  WorkspaceInfo,
 } from "../../bindings";
 import {
   DRAFTS_UNSAVED,
@@ -314,6 +316,8 @@ export class Session {
   recentNotes = $state<string[]>([]);
   recentPending = $state(false);
   recentError = $state("");
+  /** Recently opened workspace folders, newest first (spec 0018). */
+  recentFolders = $state.raw<RecentFolder[]>([]);
   /** Recent notes of the open folder, newest first (spec 0011, AC-35). */
   folderRecents = $state.raw<string[]>([]);
   /**
@@ -1278,11 +1282,26 @@ export class Session {
     };
   }
 
-  /** The folder menu (spec 0011, AC-6 and AC-40). */
+  /** The folder menu (spec 0011 AC-6 & AC-40, spec 0018 AC-7). */
   get folderMenu(): MenuEntry[] {
     void this.locale;
     const labels = this.labels;
+    const recentEntries: MenuEntry[] =
+      this.recentFolders.length > 0
+        ? [
+            { header: m.recent_folders_head() },
+            ...this.recentFolders.map((folder) => ({
+              label: folder.name,
+              icon: "folder" as const,
+              check: folder.active,
+              onclick: () =>
+                void this.openRecentFolder(folder.index, folder.name),
+            })),
+            { separator: true as const },
+          ]
+        : [];
     return [
+      ...recentEntries,
       {
         label: labels.newNote,
         icon: "plus",
@@ -2119,6 +2138,12 @@ export class Session {
 
   openFolder(): Promise<void> {
     return this.run(() => this.openFolderNow());
+  }
+
+  openRecentFolder(index: number, name: string): Promise<void> {
+    const existing = this.recentFolders.find((item) => item.index === index);
+    if (existing?.active) return Promise.resolve();
+    return this.run(() => this.openRecentFolderNow(index, name));
   }
 
   openNote(path: string): Promise<void> {
@@ -4568,6 +4593,20 @@ export class Session {
   }
 
   private async openFolderNow(): Promise<void> {
+    await this.switchWorkspace(() => api.openWorkspace());
+  }
+
+  private async openRecentFolderNow(
+    index: number,
+    name: string,
+  ): Promise<void> {
+    await this.switchWorkspace(() => api.openRecentFolder(index), name);
+  }
+
+  private async switchWorkspace(
+    openFn: () => Promise<WorkspaceInfo | null>,
+    missingFolderName?: string,
+  ): Promise<void> {
     const active = this.active;
     if (active && (active.conflict || active.saveFailed)) {
       if (!(await this.flushActive(true))) return;
@@ -4581,7 +4620,7 @@ export class Session {
       return;
     }
     try {
-      const picked = await api.openWorkspace();
+      const picked = await openFn();
       if (!picked) {
         await this.adoptBack();
         return;
@@ -4607,6 +4646,17 @@ export class Session {
         await this.adoptBack();
       } catch {
         // The keys stay absolute, which is still a path the gate allows.
+      }
+      if (
+        missingFolderName !== undefined &&
+        messageOf(error).includes("recent-folder-missing")
+      ) {
+        await this.refreshRecentFolders();
+        this.notify(
+          "warn",
+          m.recent_folder_missing({ name: missingFolderName }),
+        );
+        return;
       }
       this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
     }
@@ -4830,6 +4880,7 @@ export class Session {
     this.pendingDelete = "";
     this.persist();
     await this.refreshDrafts();
+    await this.refreshRecentFolders();
   }
 
   /** Reread the top level drafts. A failure leaves the list as it was. */
@@ -5139,6 +5190,16 @@ export class Session {
       this.recentPending = false;
     }
     await this.refreshFolderRecents();
+    await this.refreshRecentFolders();
+  }
+
+  /** Recently opened folders from Rust settings (spec 0018). */
+  private async refreshRecentFolders(): Promise<void> {
+    try {
+      this.recentFolders = await api.listRecentFolders();
+    } catch {
+      this.recentFolders = [];
+    }
   }
 
   /** The recent notes of the open folder, for the start page (AC-35). */

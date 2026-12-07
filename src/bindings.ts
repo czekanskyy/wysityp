@@ -5,6 +5,8 @@ import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	openWorkspace: () => typedError<WorkspaceInfo | null, string>(__TAURI_INVOKE("open_workspace")),
+	listRecentFolders: () => typedError<RecentFolder[], string>(__TAURI_INVOKE("list_recent_folders")),
+	openRecentFolder: (index: number) => typedError<WorkspaceInfo, string>(__TAURI_INVOKE("open_recent_folder", { index })),
 	listTree: () => typedError<TreeNode[], string>(__TAURI_INVOKE("list_tree")),
 	/**  Zamknij folder (spec 0011, AC-40). */
 	closeWorkspace: () => typedError<null, string>(__TAURI_INVOKE("close_workspace")),
@@ -281,6 +283,18 @@ export type PlacedNote = {
 	text: string,
 	fingerprint: NoteFingerprint,
 	draft: boolean,
+};
+
+/**
+ *  One recently opened workspace folder returned by `list_recent_folders`
+ *  (spec 0018, AC-3). `path` is for display only; the page opens a folder by
+ *  `index` so it never sends a disk root back to Rust.
+ */
+export type RecentFolder = {
+	index: number,
+	name: string,
+	path: string,
+	active: boolean,
 };
 
 /**  One `@` reference target extracted from a Typst note. */

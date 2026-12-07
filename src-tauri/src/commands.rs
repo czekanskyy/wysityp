@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use serde::Serialize;
+use specta::Type;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -173,6 +175,48 @@ fn remember_resolved(state: &AppState, resolved: &access::ResolvedNote) {
     remember_global_file(state, &resolved.file);
 }
 
+/// One recently opened workspace folder returned by `list_recent_folders`
+/// (spec 0018, AC-3). `path` is for display only; the page opens a folder by
+/// `index` so it never sends a disk root back to Rust.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct RecentFolder {
+    pub index: u32,
+    pub name: String,
+    pub path: String,
+    pub active: bool,
+}
+
+fn folder_display_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| path.to_string_lossy().to_string())
+}
+
+fn activate_workspace(state: &AppState, path: &Path) -> Result<WorkspaceInfo, String> {
+    let root = files::canonical_root(path).map_err(String::from)?;
+    if !root.is_dir() {
+        return Err("recent-folder-missing".to_string());
+    }
+    let notes = files::list_notes(&root).map_err(String::from)?;
+    let root_name = folder_display_name(&root);
+    {
+        let mut slot = state
+            .workspace_root
+            .lock()
+            .map_err(|_| "workspace lock was poisoned".to_string())?;
+        *slot = Some(root.clone());
+    }
+    baselines(state)?.forget_relative();
+    if let Ok(mut gate) = state.access.lock() {
+        gate.set_workspace(Some(root.clone()));
+    }
+    if let Ok(settings_path) = settings_file(state) {
+        let _ = settings::record_recent_folder(&settings_path, &root);
+    }
+    Ok(WorkspaceInfo { root_name, notes })
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn open_workspace(
@@ -186,24 +230,64 @@ pub fn open_workspace(
     let path = picked
         .into_path()
         .map_err(|err| AppError::Message(err.to_string()).to_string())?;
-    let root = files::canonical_root(&path).map_err(String::from)?;
-    let notes = files::list_notes(&root).map_err(String::from)?;
-    let root_name = root
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_else(|| root.to_string_lossy().to_string());
-    {
-        let mut slot = state
-            .workspace_root
-            .lock()
-            .map_err(|_| "workspace lock was poisoned".to_string())?;
-        *slot = Some(root.clone());
+    activate_workspace(&state, &path).map(Some)
+}
+
+fn list_recent_folders_in(state: &AppState) -> Result<Vec<RecentFolder>, String> {
+    let settings_path = settings_file(state)?;
+    let folders = settings::list_recent_folders(&settings_path).map_err(String::from)?;
+    let active_key = state.workspace_root.lock().ok().and_then(|slot| {
+        slot.as_ref()
+            .and_then(|root| files::canonical_key(root).ok())
+    });
+    Ok(folders
+        .into_iter()
+        .enumerate()
+        .map(|(index, path)| {
+            let active = active_key
+                .as_deref()
+                .is_some_and(|current| settings::same_folder_path(current, &path));
+            let name = folder_display_name(Path::new(&path));
+            RecentFolder {
+                index: index as u32,
+                name,
+                path,
+                active,
+            }
+        })
+        .collect())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn list_recent_folders(state: State<'_, AppState>) -> Result<Vec<RecentFolder>, String> {
+    list_recent_folders_in(&state)
+}
+
+fn open_recent_folder_in(state: &AppState, index: u32) -> Result<WorkspaceInfo, String> {
+    let settings_path = settings_file(state)?;
+    let folders = settings::list_recent_folders(&settings_path).map_err(String::from)?;
+    let Some(raw) = folders.get(index as usize) else {
+        return Err("recent-folder-missing".to_string());
+    };
+    let candidate = Path::new(raw);
+    if !candidate.is_dir() {
+        let _ = settings::remove_recent_folder(&settings_path, raw);
+        return Err("recent-folder-missing".to_string());
     }
-    baselines(&state)?.forget_relative();
-    if let Ok(mut gate) = state.access.lock() {
-        gate.set_workspace(Some(root));
+    match activate_workspace(state, candidate) {
+        Ok(info) => Ok(info),
+        Err(_) => {
+            let _ = settings::remove_recent_folder(&settings_path, raw);
+            Err("recent-folder-missing".to_string())
+        }
     }
-    Ok(Some(WorkspaceInfo { root_name, notes }))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn open_recent_folder(state: State<'_, AppState>, index: u32) -> Result<WorkspaceInfo, String> {
+    open_recent_folder_in(&state, index)
 }
 
 /// Forget the open folder: no root, no relative baselines, and the gate
@@ -2040,5 +2124,60 @@ mod tests {
             })
             .collect();
         assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
+    }
+
+    // covers: spec 0018 AC-3, AC-4, AC-5, open_recent_folder switches by index and drops missing folders cleanly
+    #[test]
+    fn recent_folders_lists_opens_by_index_and_drops_missing_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings_path = dir.path().join("settings.json");
+        let ws_a = dir.path().join("Semestr 3");
+        let ws_b = dir.path().join("Semestr 2");
+        std::fs::create_dir_all(&ws_a).unwrap();
+        std::fs::create_dir_all(&ws_b).unwrap();
+        std::fs::write(ws_a.join("a.typ"), "= A\n").unwrap();
+        std::fs::write(ws_b.join("b.typ"), "= B\n").unwrap();
+
+        let state = AppState::new();
+        *state.settings_file.lock().unwrap() = Some(settings_path.clone());
+
+        let info_a = super::activate_workspace(&state, &ws_a).unwrap();
+        assert_eq!(info_a.root_name, "Semestr 3");
+        let info_b = super::activate_workspace(&state, &ws_b).unwrap();
+        assert_eq!(info_b.root_name, "Semestr 2");
+
+        let listed = super::list_recent_folders_in(&state).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].index, 0);
+        assert_eq!(listed[0].name, "Semestr 2");
+        assert!(listed[0].active);
+        assert_eq!(listed[1].index, 1);
+        assert_eq!(listed[1].name, "Semestr 3");
+        assert!(!listed[1].active);
+
+        // Open Semestr 3 by index 1 -> becomes active and moves to index 0.
+        let switched = super::open_recent_folder_in(&state, 1).unwrap();
+        assert_eq!(switched.root_name, "Semestr 3");
+        assert_eq!(switched.notes, vec!["a.typ".to_string()]);
+        let after_switch = super::list_recent_folders_in(&state).unwrap();
+        assert_eq!(after_switch[0].name, "Semestr 3");
+        assert!(after_switch[0].active);
+        assert_eq!(after_switch[1].name, "Semestr 2");
+        assert!(!after_switch[1].active);
+
+        // Delete Semestr 2 on disk, then try opening index 1 -> returns missing error, drops entry, keeps active ws.
+        std::fs::remove_dir_all(&ws_b).unwrap();
+        let err = super::open_recent_folder_in(&state, 1).unwrap_err();
+        assert_eq!(err, "recent-folder-missing");
+        let after_drop = super::list_recent_folders_in(&state).unwrap();
+        assert_eq!(after_drop.len(), 1);
+        assert_eq!(after_drop[0].name, "Semestr 3");
+        assert!(after_drop[0].active);
+
+        // Out-of-bounds index returns missing error cleanly.
+        assert_eq!(
+            super::open_recent_folder_in(&state, 99).unwrap_err(),
+            "recent-folder-missing"
+        );
     }
 }
