@@ -34,7 +34,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 8 | Tables, code, images and links | Release 2 | done |
 | 22 | Search screen | Release 3 | in-progress |
 | 26 | Recent folders | Release 3 | in-progress |
-| 27 | Duplicate and Show in Explorer | Release 3 | planned |
+| 27 | Duplicate and Show in Explorer | Release 3 | in-progress |
 | 29 | Float style, pins and autohide | Release 4 | planned |
 | 30 | Palette modes, note icons and tags | Release 4 | planned |
 | 14 | Visual geometry and diagrams | Release 5 | planned |
@@ -326,10 +326,16 @@ Remember recently opened note folders in Rust settings and offer them on the wel
 - [ ] Verify it: `/check verify recent folders`
 - [x] Test it: `/test recent folders`
 
-### 27. Duplicate and Show in Explorer · needs a decision
+### 27. Duplicate and Show in Explorer · in-progress
 Add Duplikuj (Duplicate) and Pokaż w Eksploratorze (Show in Explorer) to the sidebar row menu, backed by Rust commands checked through `access.rs` so the page never chooses disk paths.
 **Done when:** a student can duplicate a note beside the original with a safe numbered name or highlight a note or folder in Windows Explorer from its row menu.
-- [ ] Design it (spec): `/architect duplicate and show in explorer`
+**Spec:** [0019. Duplicate and Show in Explorer](../specs/0019-duplicate-and-explorer/index.md)
+- [x] Design it (spec): `/architect duplicate and show in explorer`
+- [ ] Build it: `/develop duplicate and show in explorer`
+  - [ ] Rust `AccessGate::resolve_entry`, `duplicate_note`, and `reveal_in_explorer` commands with security and CRLF tests (AC-1 to AC-5)
+  - [ ] Sidebar row menus, folder root menu, session actions, PL/EN copy, and tests (AC-6 to AC-9)
+- [ ] Verify it: `/check verify duplicate and show in explorer`
+- [ ] Test it: `/test duplicate and show in explorer`
 
 ## Release 4: Interface polish
 
