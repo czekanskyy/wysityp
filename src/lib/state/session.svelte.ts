@@ -1,5 +1,6 @@
 import type { EditorState } from "@codemirror/state";
 import { tick, untrack } from "svelte";
+import { SvelteSet } from "svelte/reactivity";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
@@ -88,6 +89,7 @@ import {
 import { START_RECENT_LIMIT, welcomeRecents } from "../recents";
 import { keysLine, type KeysPart } from "../startPage";
 import { saveShown, wordForm, type SaveShown } from "../statusbar";
+import { filterSpellIssues, mapByteRangesToUtf16 } from "../spell";
 import {
   clampManualZoom,
   clampProblemsHeight,
@@ -338,6 +340,10 @@ export class Session {
   private workspaceRefs: FileRefs[] = [];
   private noteRefsTurn = 0;
   private workspaceRefsTurn = 0;
+  /** Session-only lowercased words ignored by the spell checker (spec 0015). */
+  ignoredWords = new SvelteSet<string>();
+  private spellTurn = 0;
+  private spellTimer: ReturnType<typeof setTimeout> | null = null;
   highlight = $state(0);
   tabs = $state<TabModel[]>([]);
   activeId = $state(0);
@@ -1358,6 +1364,7 @@ export class Session {
     this.focusEditor();
     void this.runRender();
     void this.refreshNoteRefs(initial);
+    void this.runSpellcheck();
     return () => {
       this.selectionToolbar = null;
       // Svelte runs this teardown with the old activeId and tab list. When a
@@ -1368,6 +1375,7 @@ export class Session {
         this.snapshotActive();
       }
       if (this.editor === editor) {
+        this.cancelSpellcheck();
         editor.destroy();
         this.editor = undefined;
         this.editorTabId = 0;
@@ -1390,6 +1398,74 @@ export class Session {
     if (!tab.conflict) this.scheduleAutosave();
     this.scheduleRender();
     this.scheduleNoteRefs();
+    this.scheduleSpellcheck();
+  }
+
+  private get spellcheckEnabled(): boolean {
+    return this.settings?.spellcheck ?? true;
+  }
+
+  private cancelSpellcheck(): void {
+    if (this.spellTimer !== null) {
+      clearTimeout(this.spellTimer);
+      this.spellTimer = null;
+    }
+    this.spellTurn += 1;
+  }
+
+  private scheduleSpellcheck(): void {
+    if (!this.spellcheckEnabled) {
+      this.cancelSpellcheck();
+      return;
+    }
+    if (this.spellTimer !== null) {
+      clearTimeout(this.spellTimer);
+    }
+    this.spellTimer = setTimeout(() => {
+      this.spellTimer = null;
+      void this.runSpellcheck();
+    }, 350);
+  }
+
+  /** Run an offline Rust spell check on the active editor buffer (spec 0015, AC-9). */
+  async runSpellcheck(): Promise<void> {
+    if (this.spellTimer !== null) {
+      clearTimeout(this.spellTimer);
+      this.spellTimer = null;
+    }
+    const editor = this.editor;
+    const tab = this.active;
+    if (!this.spellcheckEnabled || !editor || !tab) {
+      this.spellTurn += 1;
+      editor?.clearSpellIssues();
+      return;
+    }
+    const turn = ++this.spellTurn;
+    const tabId = tab.id;
+    const sentSource = editor.getText();
+    if (!sentSource) {
+      editor.setSpellIssues([], sentSource);
+      return;
+    }
+    try {
+      const raw = await api.checkSpelling(sentSource);
+      if (
+        !Array.isArray(raw) ||
+        turn !== this.spellTurn ||
+        !this.spellcheckEnabled ||
+        this.activeId !== tabId ||
+        this.editor !== editor
+      ) {
+        return;
+      }
+      const ranges = filterSpellIssues(
+        mapByteRangesToUtf16(sentSource, raw),
+        this.ignoredWords,
+      );
+      editor.setSpellIssues(ranges, sentSource);
+    } catch {
+      // Background spellcheck never interrupts editing or surfaces noise toasts.
+    }
   }
 
   tabLabel(tab: TabModel): string {
@@ -2626,6 +2702,7 @@ export class Session {
 
   /** Shows the saved settings: html attributes, the editor, and the modal. */
   applySettings(saved: Settings): void {
+    const wasSpellcheck = this.spellcheckEnabled;
     this.settings = saved;
     this.theme = asTheme(saved.theme);
     this.storedPageColor = asPageColor(saved.page_color);
@@ -2644,6 +2721,12 @@ export class Session {
     });
     this.editor?.setPrefs(prefsFromSettings(saved));
     this.editor?.setKeys(bindingsFor(saved.keys));
+    if (!saved.spellcheck) {
+      this.cancelSpellcheck();
+      this.editor?.clearSpellIssues();
+    } else if (!wasSpellcheck) {
+      void this.runSpellcheck();
+    }
     if (this.autosaveOff) this.autosave.cancel();
     // With preview tabs off every tab is a normal tab (AC-19).
     if (!saved.preview_tabs && this.tabs.some((tab) => tab.preview)) {
@@ -3537,6 +3620,7 @@ export class Session {
     const next = this.tabById(id);
     if (!next) return;
     this.editor?.closeSuggest();
+    this.cancelSpellcheck();
     await this.flushActive(false);
     if (!this.tabById(id) || this.activeId === id) return;
     this.activeId = id;
@@ -3548,6 +3632,7 @@ export class Session {
     this.persist();
     void this.runRender();
     void this.refreshNoteRefs();
+    void this.runSpellcheck();
   }
 
   private async closeTabNow(id: number): Promise<void> {
@@ -4052,6 +4137,7 @@ export class Session {
     if (this.activeId === id && this.editor) {
       replaceEditorText(this.editor, text, this.editorOptions());
       this.applyEditorChrome();
+      void this.runSpellcheck();
     }
   }
 

@@ -833,6 +833,22 @@
                 "st-autocomplete-hint",
               )}
             </div>
+            <div class="r">
+              <div class="t">
+                <b>{copy.spellcheck}</b>
+                <small id="st-spellcheck-hint">
+                  {#each hintParts(copy.spellcheckHint) as part, index (index)}{#if part.code}<code
+                        >{part.text}</code
+                      >{:else}{part.text}{/if}{/each}
+                </small>
+              </div>
+              {@render switchButton(
+                view.prefs.spellcheck,
+                copy.spellcheck,
+                (next) => onSetting({ key: "spellcheck", value: next }),
+                "st-spellcheck-hint",
+              )}
+            </div>
           </div>
         </section>
         <section class="st-sec" aria-labelledby="st-saving">

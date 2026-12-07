@@ -116,6 +116,8 @@ export function settingsCopy() {
     listContinueHint: m.settings_list_continue_hint(),
     autocomplete: m.settings_autocomplete(),
     autocompleteHint: m.settings_autocomplete_hint(),
+    spellcheck: m.settings_spellcheck(),
+    spellcheckHint: m.settings_spellcheck_hint(),
     savingHeading: m.settings_saving(),
     autosave: m.settings_autosave(),
     autosaveHint: m.settings_autosave_hint(),

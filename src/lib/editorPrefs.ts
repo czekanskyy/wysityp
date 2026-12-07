@@ -12,6 +12,7 @@ export type EditorPrefs = {
   autopair: boolean;
   listContinue: boolean;
   autocomplete: boolean;
+  spellcheck: boolean;
 };
 
 export const EDITOR_PREF_DEFAULTS: EditorPrefs = {
@@ -25,6 +26,7 @@ export const EDITOR_PREF_DEFAULTS: EditorPrefs = {
   autopair: true,
   listContinue: true,
   autocomplete: true,
+  spellcheck: true,
 };
 
 /** The rendered page was drawn for 17px body type. Other sizes scale from it. */
@@ -44,6 +46,7 @@ export function prefsFromSettings(saved: Settings | null): EditorPrefs {
     autopair: saved.autopair,
     listContinue: saved.list_continue,
     autocomplete: saved.autocomplete ?? true,
+    spellcheck: saved.spellcheck ?? true,
   };
 }
 
@@ -58,7 +61,8 @@ export function samePrefs(a: EditorPrefs, b: EditorPrefs): boolean {
     a.wrap === b.wrap &&
     a.autopair === b.autopair &&
     a.listContinue === b.listContinue &&
-    a.autocomplete === b.autocomplete
+    a.autocomplete === b.autocomplete &&
+    a.spellcheck === b.spellcheck
   );
 }
 

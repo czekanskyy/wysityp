@@ -43,6 +43,11 @@ const hoisted = vi.hoisted(() => ({
     listTypstCompletions: vi.fn(),
     indexNoteRefs: vi.fn(),
     indexWorkspaceRefs: vi.fn(),
+    checkSpelling: vi.fn(),
+    suggestSpelling: vi.fn(),
+    listDictionary: vi.fn(),
+    addDictionaryWord: vi.fn(),
+    removeDictionaryWord: vi.fn(),
     listRecentSymbols: vi.fn(),
     recordRecentSymbol: vi.fn(),
   },
@@ -109,7 +114,7 @@ function settings(over: Partial<Settings> = {}): Settings {
     keys: {},
     preview_tabs: true,
     confirm_delete: true,
-    spellcheck: false,
+    spellcheck: true,
     toolbar: "compact",
     status_bar: true,
     ui_style: "fixed",
@@ -212,6 +217,11 @@ beforeEach(() => {
   api.listTypstCompletions.mockResolvedValue([]);
   api.indexNoteRefs.mockResolvedValue({ targets: [], linked_files: [] });
   api.indexWorkspaceRefs.mockResolvedValue({ files: [] });
+  api.checkSpelling.mockResolvedValue([]);
+  api.suggestSpelling.mockResolvedValue([]);
+  api.listDictionary.mockResolvedValue([]);
+  api.addDictionaryWord.mockResolvedValue([]);
+  api.removeDictionaryWord.mockResolvedValue([]);
   api.listRecentSymbols.mockResolvedValue([]);
   api.recordRecentSymbol.mockImplementation(async (name: string) => [name]);
   hoisted.close.handler = null;
@@ -4241,5 +4251,133 @@ describe("trigger-suggest action and autocomplete setting", () => {
       "saved.typ",
       '#import "macros.typ": *\n',
     );
+  });
+});
+
+describe("live debounced spell checking and spellcheck toggle (spec 0015 M2)", () => {
+  // covers: AC-8, AC-9, AC-12
+  it("runs on mount, debounces edits at 350ms, drops stale replies, and toggles cleanly", async () => {
+    const encoder = new TextEncoder();
+    const issueFor = (text: string, word: string) => {
+      const idx = text.indexOf(word);
+      const start_byte = encoder.encode(text.slice(0, idx)).length;
+      return {
+        start_byte,
+        end_byte: start_byte + encoder.encode(word).length,
+        word,
+      };
+    };
+
+    const noteA = "Tekst typoo\n";
+    const noteB = "Inny bladzik\n";
+    api.restoreSession.mockResolvedValue({
+      files: [
+        {
+          path: "C:\\Data\\drafts\\a.typ",
+          text: noteA,
+          fingerprint: { size: noteA.length, modified: 1 },
+          draft: true,
+          template: false,
+        },
+        {
+          path: "C:\\Data\\drafts\\b.typ",
+          text: noteB,
+          fingerprint: { size: noteB.length, modified: 1 },
+          draft: true,
+          template: false,
+        },
+      ],
+      active: "C:\\Data\\drafts\\a.typ",
+    });
+    api.renderNote.mockResolvedValue({
+      pages: [],
+      diagnostics: [],
+      revision: 1,
+    });
+    api.checkSpelling.mockImplementation(async (src: string) => {
+      const out = [];
+      for (const word of ["typoo", "bladzik", "nowyy"]) {
+        if (src.includes(word)) out.push(issueFor(src, word));
+      }
+      return out;
+    });
+
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+
+    const session = await start(settings({ autosave: false }));
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      expect(api.checkSpelling).toHaveBeenCalledWith(noteA);
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+      expect(document.querySelector(".cm-spell-err")?.textContent).toBe(
+        "typoo",
+      );
+
+      // Session-ignored words are stripped on subsequent checks (tab switch).
+      session.ignoredWords.add("bladzik");
+      api.checkSpelling.mockClear();
+      await session.focusTab(session.tabs[1]!.id);
+      await settle();
+      expect(api.checkSpelling).toHaveBeenCalledWith(noteB);
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(0);
+
+      // Reloading active tab runs spellcheck on the reloaded text.
+      session.ignoredWords.clear();
+      const reloaded = "Po przeładowaniu nowyy\n";
+      api.openNote.mockResolvedValue({
+        path: "C:\\Data\\drafts\\b.typ",
+        text: reloaded,
+        fingerprint: { size: reloaded.length, modified: 2 },
+      });
+      api.checkSpelling.mockClear();
+      await session.reloadFromDisk();
+      await settle();
+      expect(api.checkSpelling).toHaveBeenCalledWith(reloaded);
+      expect(document.querySelector(".cm-spell-err")?.textContent).toBe(
+        "nowyy",
+      );
+
+      // Debounced 350ms check on edits + monotonic turn guard against out-of-order replies.
+      vi.useFakeTimers();
+      let resolveSlow!: (value: ReturnType<typeof issueFor>[]) => void;
+      api.checkSpelling.mockReset();
+      api.checkSpelling.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSlow = resolve;
+          }),
+      );
+      const edited1 = "Pierwszy nowyy";
+      session.editor?.setText(edited1);
+      session.onEditorChange(edited1);
+      vi.advanceTimersByTime(349);
+      expect(api.checkSpelling).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(api.checkSpelling).toHaveBeenCalledTimes(1);
+
+      // Turning spellcheck off cancels pending/in-flight checks and clears underlines immediately.
+      const disabled = settings({ autosave: false, spellcheck: false });
+      api.setSetting.mockResolvedValue(disabled);
+      await session.setSetting({ key: "spellcheck", value: false });
+      resolveSlow([issueFor(edited1, "nowyy")]);
+      await Promise.resolve();
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(0);
+
+      // Turning spellcheck back on checks immediately.
+      api.checkSpelling.mockResolvedValue([issueFor(edited1, "nowyy")]);
+      const enabled = settings({ autosave: false, spellcheck: true });
+      api.setSetting.mockResolvedValue(enabled);
+      await session.setSetting({ key: "spellcheck", value: true });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(api.checkSpelling).toHaveBeenCalledWith(edited1);
+      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+      stage.unmount();
+    }
   });
 });

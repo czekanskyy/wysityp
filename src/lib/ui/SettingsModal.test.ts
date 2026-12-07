@@ -1529,6 +1529,23 @@ describe("a refused write", () => {
     await settle();
     expect(sw.getAttribute("aria-checked")).toBe("false");
   });
+
+  // covers: spec 0015 AC-12
+  it("shows the spellcheck switch under Edytor źródła › Pisanie and saves toggles", async () => {
+    const { props } = await openModal();
+    await goTo("Edytor źródła");
+    const sw = byName('[role="switch"]', copy.spellcheck);
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    sw.click();
+    await settle();
+    expect(props.onSetting).toHaveBeenCalledWith({
+      key: "spellcheck",
+      value: false,
+    });
+    props.view.prefs = { ...props.view.prefs, spellcheck: false };
+    await settle();
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+  });
 });
 
 describe("the live preview", () => {

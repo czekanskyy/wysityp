@@ -282,4 +282,33 @@ describe("editor contrast", () => {
       )?.[1] ?? "";
     expect(renderedCursorRule).toContain("border-left-color: var(--page-text)");
   });
+
+  // covers: spec 0015 AC-8
+  it("defines spell tokens across light, dark, system, and all four page colours with zero motion", () => {
+    expect(tokens).toContain("--color-spell: #c8372d");
+    expect(tokens).toContain("--color-spell: #f07c70");
+    expect(base).toContain("--color-spell: #f07c70");
+    expect(tokens).toContain("--page-white-spell: #c8372d");
+    expect(tokens).toContain("--page-beige-spell: #b43226");
+    expect(tokens).toContain("--page-graphite-spell: #f07c70");
+    expect(tokens).toContain("--page-oled-spell: #f2877c");
+
+    const linkIdx = editor.indexOf(".cm-link {");
+    const spellIdx = editor.indexOf(".cm-spell-err {");
+    expect(linkIdx).toBeGreaterThan(-1);
+    expect(spellIdx).toBeGreaterThan(linkIdx);
+
+    const spellRule = /^\.cm-spell-err \{([^}]*)\}/m.exec(editor)?.[1] ?? "";
+    expect(spellRule).toContain("text-decoration-style: wavy");
+    expect(spellRule).toContain("text-decoration-color: var(--color-spell)");
+    expect(spellRule).toContain("transition: none");
+    expect(spellRule).toContain("animation: none");
+
+    const renderedSpellRule =
+      /\.cm-editor\.cm-rendered \.cm-spell-err \{([^}]*)\}/.exec(editor)?.[1] ??
+      "";
+    expect(renderedSpellRule).toContain(
+      "text-decoration-color: var(--page-spell)",
+    );
+  });
 });

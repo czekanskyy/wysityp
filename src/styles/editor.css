@@ -330,6 +330,21 @@
   cursor: pointer;
 }
 
+.cm-spell-err {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: var(--color-spell);
+  text-decoration-thickness: max(1px, 0.08em);
+  text-underline-offset: 0.14em;
+  text-decoration-skip-ink: none;
+  transition: none;
+  animation: none;
+}
+
+.cm-editor.cm-rendered .cm-spell-err {
+  text-decoration-color: var(--page-spell);
+}
+
 .cm-error-range {
   text-decoration: underline wavy var(--color-danger);
   text-decoration-skip-ink: none;

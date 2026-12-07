@@ -20,6 +20,7 @@ import {
   createEditor,
   createEditorState,
   editorSnapshot,
+  spellSnapshot,
   structureResult,
   suggestTooltipSpace,
   type EditorHandle,
@@ -1556,5 +1557,148 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       tooltip.querySelector(".cm-completionDetail")?.textContent,
     ).toContain(xss);
     expect(tooltip.querySelector(".cm-sg-src")?.textContent).toContain(xss);
+  });
+
+  describe("spellcheck decorations and active-word suppression (spec 0015 M2)", () => {
+    // covers: AC-8, AC-9
+    it("sets spellcheck=false on .cm-content and renders .cm-spell-err in rendered and source modes", () => {
+      const source = "Poprawny typoo i drugii";
+      const { handle: renderedEd, host: renderedHost } = mountEditor(source, {
+        rendered: true,
+      });
+      expect(
+        renderedHost.querySelector(".cm-content")?.getAttribute("spellcheck"),
+      ).toBe("false");
+
+      const typoFrom = source.indexOf("typoo");
+      const drugiFrom = source.indexOf("drugii");
+      renderedEd.setSpellIssues(
+        [
+          { from: typoFrom, to: typoFrom + 5, word: "typoo" },
+          { from: drugiFrom, to: drugiFrom + 6, word: "drugii" },
+        ],
+        source,
+      );
+      expect(renderedHost.querySelectorAll(".cm-spell-err")).toHaveLength(2);
+      expect(spellSnapshot(renderedEd.getState()).decorations).toBe(2);
+
+      // Switching to source mode keeps the underlines visible.
+      renderedEd.setRendered(false);
+      expect(renderedHost.querySelectorAll(".cm-spell-err")).toHaveLength(2);
+
+      // Stale sentSource is ignored without touching existing decorations.
+      renderedEd.setSpellIssues([], `${source} changed`);
+      expect(spellSnapshot(renderedEd.getState()).issues).toHaveLength(2);
+
+      // removeSpellWord strips case-insensitive matches right away.
+      renderedEd.removeSpellWord("TYPOO");
+      expect(spellSnapshot(renderedEd.getState()).issues).toHaveLength(1);
+      expect(renderedHost.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+    });
+
+    // covers: AC-9
+    it("maps untouched underlines across edits in another paragraph and drops touched ones", () => {
+      const source = "Pierwszy typoo\n\nDrugi drugii";
+      const { handle: ed, host } = mountEditor(source, { rendered: false });
+      const firstFrom = source.indexOf("typoo");
+      const secondFrom = source.indexOf("drugii");
+      ed.setSpellIssues(
+        [
+          { from: firstFrom, to: firstFrom + 5, word: "typoo" },
+          { from: secondFrom, to: secondFrom + 6, word: "drugii" },
+        ],
+        source,
+      );
+
+      const view = EditorView.findFromDOM(host.querySelector(".cm-editor")!)!;
+      // Edit inside the first paragraph (touching "typoo").
+      view.dispatch({
+        changes: { from: firstFrom + 5, to: firstFrom + 5, insert: "x" },
+        selection: { anchor: firstFrom + 6 },
+        userEvent: "input.type",
+      });
+
+      const snap = spellSnapshot(ed.getState());
+      expect(snap.issues).toEqual([
+        { from: secondFrom + 1, to: secondFrom + 7, word: "drugii" },
+      ]);
+      expect(snap.decorations).toBe(1);
+      expect(snap.activeSuppressPos).toBe(firstFrom + 6);
+    });
+
+    // covers: AC-9
+    it("suppresses only the active word on input/delete (not input.spell) and restores on caret leave or blur", () => {
+      const source = "typoo koniec";
+      const { handle: ed, host } = mountEditor(source, { rendered: false });
+      const view = EditorView.findFromDOM(host.querySelector(".cm-editor")!)!;
+
+      // User types 'o' at the end of "typo" -> activeSuppressPos = 5.
+      view.dispatch({
+        changes: { from: 4, to: 5, insert: "o" },
+        selection: { anchor: 5 },
+        userEvent: "input.type",
+      });
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBe(5);
+
+      // Debounced result arrives while caret is still inside [0, 5]: underline stays hidden.
+      ed.setSpellIssues([{ from: 0, to: 5, word: "typoo" }], source);
+      expect(spellSnapshot(ed.getState()).issues).toHaveLength(1);
+      expect(spellSnapshot(ed.getState()).decorations).toBe(0);
+      expect(host.querySelectorAll(".cm-spell-err")).toHaveLength(0);
+
+      // Moving caret inside [0, 5] keeps suppression active.
+      view.dispatch({ selection: { anchor: 2 } });
+      expect(spellSnapshot(ed.getState()).decorations).toBe(0);
+
+      // Moving caret outside [0, 5] reveals the underline immediately with zero IPC.
+      view.dispatch({ selection: { anchor: 8 } });
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBeNull();
+      expect(spellSnapshot(ed.getState()).decorations).toBe(1);
+      expect(host.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+
+      // Editor blur clears active word suppression too.
+      view.dispatch({
+        changes: { from: 4, to: 5, insert: "o" },
+        selection: { anchor: 5 },
+        userEvent: "delete.backward",
+      });
+      ed.setSpellIssues([{ from: 0, to: 5, word: "typoo" }], source);
+      expect(spellSnapshot(ed.getState()).decorations).toBe(0);
+      view.contentDOM.dispatchEvent(new FocusEvent("blur"));
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBeNull();
+      expect(spellSnapshot(ed.getState()).decorations).toBe(1);
+
+      // input.spell and non-user docChanged must NOT arm activeSuppressPos.
+      view.dispatch({
+        changes: { from: 0, to: 5, insert: "typoo" },
+        selection: { anchor: 5 },
+        userEvent: "input.spell",
+      });
+      expect(spellSnapshot(ed.getState()).activeSuppressPos).toBeNull();
+    });
+
+    // covers: AC-9, AC-12
+    it("clears spellField in setPrefs when spellcheck turns off and in setText", () => {
+      const source = "typoo";
+      const { handle: ed, host } = mountEditor(source, { rendered: true });
+      ed.setSpellIssues([{ from: 0, to: 5, word: "typoo" }], source);
+      expect(host.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+
+      ed.setPrefs({ ...EDITOR_PREF_DEFAULTS, spellcheck: false });
+      expect(spellSnapshot(ed.getState()).issues).toHaveLength(0);
+      expect(host.querySelectorAll(".cm-spell-err")).toHaveLength(0);
+
+      // While spellcheck is off, setSpellIssues is ignored.
+      ed.setSpellIssues([{ from: 0, to: 5, word: "typoo" }], source);
+      expect(spellSnapshot(ed.getState()).issues).toHaveLength(0);
+
+      ed.setPrefs({ ...EDITOR_PREF_DEFAULTS, spellcheck: true });
+      ed.setSpellIssues([{ from: 0, to: 5, word: "typoo" }], source);
+      expect(host.querySelectorAll(".cm-spell-err")).toHaveLength(1);
+
+      ed.setText("nowy typoo");
+      expect(spellSnapshot(ed.getState()).issues).toHaveLength(0);
+      expect(host.querySelectorAll(".cm-spell-err")).toHaveLength(0);
+    });
   });
 });

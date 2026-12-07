@@ -577,5 +577,7 @@
   "suggest_untitled_figure": "Figure",
   "suggest_auto_label_hint": "Adds label <{slug}> on line {line}",
   "suggest_from_file": "File: {file}, line {line}",
-  "suggest_latex_from": "LaTeX alias: \\\\{alias}"
+  "suggest_latex_from": "LaTeX alias: \\\\{alias}",
+  "settings_spellcheck": "Spell checking",
+  "settings_spellcheck_hint": "Underlines typos in Polish and English while skipping math and Typst code."
 }

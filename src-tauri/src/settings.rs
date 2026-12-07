@@ -452,7 +452,7 @@ fn settings_view(file: &SettingsFile) -> Settings {
         keys: resolved_keys(object),
         preview_tabs: resolved_bool(object, "preview_tabs", true),
         confirm_delete: resolved_bool(object, "confirm_delete", true),
-        spellcheck: resolved_bool(object, "spellcheck", false),
+        spellcheck: resolved_bool(object, "spellcheck", true),
         toolbar: resolved_setting(object, "toolbar", TOOLBARS.as_slice(), DEFAULT_TOOLBAR),
         status_bar: resolved_bool(object, "status_bar", true),
         ui_style: resolved_setting(object, "ui_style", UI_STYLES.as_slice(), DEFAULT_UI_STYLE),
@@ -2338,7 +2338,7 @@ mod tests {
         assert_eq!(loaded.drafts_dir, "");
         assert!(loaded.keys.is_empty());
         assert!(loaded.preview_tabs && loaded.confirm_delete);
-        assert!(!loaded.spellcheck);
+        assert!(loaded.spellcheck);
         assert_eq!(loaded.toolbar, "compact");
         assert!(loaded.status_bar);
         assert_eq!(loaded.ui_style, "fixed");
@@ -2423,7 +2423,7 @@ mod tests {
         assert!(loaded.packages_online);
         assert_eq!(loaded.drafts_dir, "");
         assert!(loaded.preview_tabs && loaded.confirm_delete);
-        assert!(!loaded.spellcheck);
+        assert!(loaded.spellcheck);
         assert_eq!(loaded.toolbar, "compact");
         assert!(loaded.status_bar);
         assert_eq!(loaded.ui_style, "fixed");
@@ -2465,7 +2465,7 @@ mod tests {
             "drafts_dir": drafts.to_string_lossy(),
             "preview_tabs": false,
             "confirm_delete": false,
-            "spellcheck": true,
+            "spellcheck": false,
             "toolbar": "full",
             "status_bar": false,
             "ui_style": "float",
@@ -2502,7 +2502,7 @@ mod tests {
         assert!(!loaded.packages_online);
         assert_eq!(loaded.drafts_dir, drafts.to_string_lossy());
         assert!(!loaded.preview_tabs && !loaded.confirm_delete);
-        assert!(loaded.spellcheck);
+        assert!(!loaded.spellcheck);
         assert_eq!(loaded.toolbar, "full");
         assert!(!loaded.status_bar);
         assert_eq!(loaded.ui_style, "float");
@@ -2684,7 +2684,7 @@ mod tests {
             (SettingChange::PackagesOnline(false), "packages_online"),
             (SettingChange::PreviewTabs(false), "preview_tabs"),
             (SettingChange::ConfirmDelete(false), "confirm_delete"),
-            (SettingChange::Spellcheck(true), "spellcheck"),
+            (SettingChange::Spellcheck(false), "spellcheck"),
             (SettingChange::Toolbar("full".into()), "toolbar"),
             (SettingChange::StatusBar(false), "status_bar"),
             (SettingChange::UiStyle("float".into()), "ui_style"),
@@ -2723,7 +2723,7 @@ mod tests {
         assert!(saved.pdf_open);
         assert!(!saved.packages_online);
         assert!(!saved.preview_tabs && !saved.confirm_delete);
-        assert!(saved.spellcheck);
+        assert!(!saved.spellcheck);
         assert_eq!(saved.toolbar, "full");
         assert!(!saved.status_bar);
         assert_eq!(saved.ui_style, "float");

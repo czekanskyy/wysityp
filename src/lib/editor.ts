@@ -125,11 +125,17 @@ import type {
   StructureEdit,
 } from "./spans";
 import type { NotePageColor } from "./ui/types";
+import {
+  isIssueSuppressed,
+  normalizeSpellWord,
+  type SpellRange,
+} from "./spell";
 
 export type { EditorFonts } from "./fonts";
 export type { EditorPlace } from "./noteSafety";
 export { EDITOR_PLACE_START } from "./noteSafety";
 export type { RawDiagnostic } from "./spans";
+export type { SpellRange } from "./spell";
 
 export interface EditorHandle {
   getText(): string;
@@ -154,6 +160,9 @@ export interface EditorHandle {
     notePath: string,
     accept: boolean,
   ): void;
+  setSpellIssues(issues: SpellRange[], sentSource: string): void;
+  clearSpellIssues(): void;
+  removeSpellWord(word: string): void;
   wrapSelection(before: string, after: string): void;
   toggleLinePrefix(prefix: string): void;
   insertText(text: string): void;
@@ -1428,6 +1437,155 @@ const pageField = StateField.define<PageState>({
   update: updatePage,
 });
 
+type SpellState = {
+  issues: SpellRange[];
+  activeSuppressPos: number | null;
+  decorations: DecorationSet;
+};
+
+const setSpellIssuesEffect = StateEffect.define<SpellRange[]>();
+const clearSpellIssuesEffect = StateEffect.define<void>();
+const removeSpellWordEffect = StateEffect.define<string>();
+const clearSpellSuppressEffect = StateEffect.define<void>();
+const spellErrMark = Decoration.mark({ class: "cm-spell-err" });
+
+function buildSpellDecorations(
+  issues: readonly SpellRange[],
+  activeSuppressPos: number | null,
+  docLength: number,
+): DecorationSet {
+  if (issues.length === 0) return Decoration.none;
+  const builder = new RangeSetBuilder<Decoration>();
+  let lastTo = 0;
+  for (const issue of issues) {
+    if (issue.from < lastTo || issue.from >= issue.to || issue.to > docLength) {
+      continue;
+    }
+    if (isIssueSuppressed(issue, activeSuppressPos)) continue;
+    builder.add(issue.from, issue.to, spellErrMark);
+    lastTo = issue.to;
+  }
+  return builder.finish();
+}
+
+function mapSpellIssues(
+  issues: readonly SpellRange[],
+  tr: Transaction,
+): SpellRange[] {
+  if (issues.length === 0) return [];
+  const touched: { from: number; to: number }[] = [];
+  tr.changes.iterChangedRanges((fromA, toA) => {
+    touched.push({ from: fromA, to: toA });
+  });
+  const docLength = tr.newDoc.length;
+  const mapped: SpellRange[] = [];
+  for (const issue of issues) {
+    const hit = touched.some(
+      (range) => range.from <= issue.to && range.to >= issue.from,
+    );
+    if (hit) continue;
+    const from = tr.changes.mapPos(issue.from, 1);
+    const to = tr.changes.mapPos(issue.to, -1);
+    if (from < to && to <= docLength) {
+      mapped.push({ from, to, word: issue.word });
+    }
+  }
+  return mapped;
+}
+
+const spellField = StateField.define<SpellState>({
+  create() {
+    return {
+      issues: [],
+      activeSuppressPos: null,
+      decorations: Decoration.none,
+    };
+  },
+  update(value, tr) {
+    let issues = value.issues;
+    let activeSuppressPos = value.activeSuppressPos;
+    let changed = false;
+
+    if (tr.docChanged) {
+      issues = mapSpellIssues(issues, tr);
+      const isUserEdit =
+        (tr.isUserEvent("input") || tr.isUserEvent("delete")) &&
+        !tr.isUserEvent("input.spell");
+      if (
+        isUserEdit &&
+        tr.newSelection.ranges.length === 1 &&
+        tr.newSelection.main.empty
+      ) {
+        activeSuppressPos = tr.newSelection.main.head;
+      } else {
+        activeSuppressPos = null;
+      }
+      changed = true;
+    }
+
+    for (const effect of tr.effects) {
+      if (effect.is(setSpellIssuesEffect)) {
+        issues = effect.value;
+        if (
+          activeSuppressPos !== null &&
+          !issues.some((issue) => isIssueSuppressed(issue, activeSuppressPos))
+        ) {
+          activeSuppressPos = null;
+        }
+        changed = true;
+      } else if (effect.is(clearSpellIssuesEffect)) {
+        issues = [];
+        activeSuppressPos = null;
+        changed = true;
+      } else if (effect.is(removeSpellWordEffect)) {
+        const needle = normalizeSpellWord(effect.value);
+        const next = issues.filter(
+          (issue) => normalizeSpellWord(issue.word) !== needle,
+        );
+        if (next.length !== issues.length) {
+          issues = next;
+          changed = true;
+        }
+      } else if (effect.is(clearSpellSuppressEffect)) {
+        if (activeSuppressPos !== null) {
+          activeSuppressPos = null;
+          changed = true;
+        }
+      }
+    }
+
+    if (
+      !tr.docChanged &&
+      activeSuppressPos !== null &&
+      !tr.newSelection.eq(tr.startState.selection)
+    ) {
+      const singleCollapsed =
+        tr.newSelection.ranges.length === 1 && tr.newSelection.main.empty;
+      const head = tr.newSelection.main.head;
+      const current = issues.find((issue) =>
+        isIssueSuppressed(issue, activeSuppressPos),
+      );
+      if (singleCollapsed && current && isIssueSuppressed(current, head)) {
+        activeSuppressPos = head;
+      } else {
+        activeSuppressPos = null;
+        changed = true;
+      }
+    }
+
+    if (!changed) return value;
+    return {
+      issues,
+      activeSuppressPos,
+      decorations: buildSpellDecorations(
+        issues,
+        activeSuppressPos,
+        tr.newDoc.length,
+      ),
+    };
+  },
+});
+
 function mathSelection(
   tr: Transaction,
 ): TransactionSpec | readonly TransactionSpec[] {
@@ -1623,9 +1781,11 @@ function editorExtensions(
       notePath: options?.notePath ?? live.notePath,
     }),
     basicSetup,
+    EditorView.contentAttributes.of({ spellcheck: "false" }),
     prefsCompartment.of(prefsExtensions(prefs)),
     suggestCompartment.of(suggestExtensions(live, prefs.autocomplete)),
     pageField,
+    spellField,
     EditorView.decorations.compute(
       [pageField],
       (state) => state.field(pageField).inline,
@@ -1637,6 +1797,10 @@ function editorExtensions(
     EditorView.decorations.compute(
       [pageField],
       (state) => state.field(pageField).lines,
+    ),
+    EditorView.decorations.compute(
+      [spellField],
+      (state) => state.field(spellField).decorations,
     ),
     EditorView.editorAttributes.compute([pageField], (state) => {
       const page = state.field(pageField);
@@ -1700,6 +1864,13 @@ function editorExtensions(
       return true;
     }),
     EditorView.domEventHandlers({
+      blur(_event, view) {
+        const spell = view.state.field(spellField, false);
+        if (spell && spell.activeSuppressPos !== null) {
+          view.dispatch({ effects: clearSpellSuppressEffect.of(undefined) });
+        }
+        return false;
+      },
       mousedown(event, view) {
         if (
           (event.ctrlKey || event.metaKey) &&
@@ -1782,6 +1953,19 @@ export function editorSnapshot(state: EditorState): {
     inline: page.inline.size,
     diagnostics: page.diagnostics.length,
     head: state.selection.main.head,
+  };
+}
+
+export function spellSnapshot(state: EditorState): {
+  issues: SpellRange[];
+  activeSuppressPos: number | null;
+  decorations: number;
+} {
+  const spell = state.field(spellField);
+  return {
+    issues: spell.issues,
+    activeSuppressPos: spell.activeSuppressPos,
+    decorations: spell.decorations.size,
   };
 }
 
@@ -2167,6 +2351,7 @@ export function createEditor(
           view.dispatch({
             changes: { from: 0, to: view.state.doc.length, insert: text },
             selection: { anchor: 0 },
+            effects: clearSpellIssuesEffect.of(undefined),
           });
         });
       });
@@ -2246,14 +2431,16 @@ export function createEditor(
     },
     setPrefs: (prefs) => {
       if (!prefs.autocomplete) closeCompletion(view);
-      view.dispatch({
-        effects: [
-          prefsCompartment.reconfigure(prefsExtensions(prefs)),
-          suggestCompartment.reconfigure(
-            suggestExtensions(live, prefs.autocomplete),
-          ),
-        ],
-      });
+      const effects: StateEffect<unknown>[] = [
+        prefsCompartment.reconfigure(prefsExtensions(prefs)),
+        suggestCompartment.reconfigure(
+          suggestExtensions(live, prefs.autocomplete),
+        ),
+      ];
+      if (!prefs.spellcheck) {
+        effects.push(clearSpellIssuesEffect.of(undefined));
+      }
+      view.dispatch({ effects });
     },
     setKeys: (bindings) => {
       view.dispatch({
@@ -2269,6 +2456,17 @@ export function createEditor(
         accept,
       );
       view.dispatch({ effects: setDiagnosticsEffect.of(applied) });
+    },
+    setSpellIssues: (issues, sentSource) => {
+      if (!view.state.facet(prefsFacet).spellcheck) return;
+      if (sentSource !== view.state.doc.toString()) return;
+      view.dispatch({ effects: setSpellIssuesEffect.of(issues) });
+    },
+    clearSpellIssues: () => {
+      view.dispatch({ effects: clearSpellIssuesEffect.of(undefined) });
+    },
+    removeSpellWord: (word) => {
+      view.dispatch({ effects: removeSpellWordEffect.of(word) });
     },
     wrapSelection: (before, after) => {
       view.dispatch(

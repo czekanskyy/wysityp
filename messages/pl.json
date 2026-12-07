@@ -577,5 +577,7 @@
   "suggest_untitled_figure": "Rysunek",
   "suggest_auto_label_hint": "Doda etykietę <{slug}> w wierszu {line}",
   "suggest_from_file": "Plik: {file}, wiersz {line}",
-  "suggest_latex_from": "Alias LaTeX: \\\\{alias}"
+  "suggest_latex_from": "Alias LaTeX: \\\\{alias}",
+  "settings_spellcheck": "Sprawdzanie pisowni",
+  "settings_spellcheck_hint": "Podkreśla literówki po polsku i po angielsku, pomijając wzory i kod Typst."
 }
