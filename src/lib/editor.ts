@@ -106,6 +106,7 @@ import {
   ImageLoader,
 } from "./paste";
 import type { ImageBytes, ImageRecord } from "./paste";
+import { detectLinkContext, type LinkContext } from "./links";
 import {
   caretMoveReplacesRanges,
   classifySpans,
@@ -185,6 +186,8 @@ export interface EditorHandle {
   insertSymbol(symbol: SymbolText): void;
   insertImageFromDialog(): void;
   insertLink(): void;
+  getLinkContext(): LinkContext;
+  applyLinkEdit(from: number, to: number, markup: string): void;
   setNotePath(path: string): void;
   setPageColor(pageColor: NotePageColor): void;
   triggerSuggest(): void;
@@ -2821,6 +2824,32 @@ export function createEditor(
           head: range.from + skeleton.selectTo,
         },
       });
+    },
+    getLinkContext: () => {
+      const range = view.state.selection.main;
+      const page = view.state.field(pageField, false);
+      return detectLinkContext(
+        view.state.doc.toString(),
+        range.from,
+        range.to,
+        page?.spans ?? [],
+      );
+    },
+    applyLinkEdit: (from, to, markup) => {
+      const length = view.state.doc.length;
+      const lo = Math.max(0, Math.min(from, to, length));
+      const hi = Math.max(0, Math.min(Math.max(from, to), length));
+      const caret = lo + markup.length;
+      view.dispatch({
+        changes: { from: lo, to: hi, insert: markup },
+        selection: { anchor: caret },
+        scrollIntoView: true,
+        annotations: [
+          isolateHistory.of("full"),
+          Transaction.userEvent.of("input.link"),
+        ],
+      });
+      view.focus();
     },
     setNotePath: (path) => {
       live.notePath = path;

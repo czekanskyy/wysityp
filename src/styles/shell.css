@@ -287,9 +287,9 @@ button.menu-item.danger .menu-ic {
 dialog.dlg {
   display: flex;
   flex-direction: column;
-  width: min(30rem, calc(100vw - 32px));
-  max-width: calc(100vw - 32px);
-  max-height: calc(100vh - 100px);
+  width: min(30rem, calc((100vw - 32px) / var(--ui-zoom, 1)));
+  max-width: calc((100vw - 32px) / var(--ui-zoom, 1));
+  max-height: calc((100vh - 100px) / var(--ui-zoom, 1));
   margin: auto;
   padding: 0;
   overflow: hidden;
@@ -372,6 +372,7 @@ dialog.dlg p {
 }
 
 .dlg-body {
+  min-height: 0;
   display: grid;
   gap: 12px;
   padding: 4px 16px 14px;
@@ -433,6 +434,73 @@ dialog.dlg.sheet .palette-query {
 .new-choices {
   display: grid;
   gap: 6px;
+}
+
+/* Shared insert dialog fields, alerts, code preview, and link dialog (spec 0016). */
+dialog.dlg.ins-link {
+  width: min(30rem, calc((100vw - 32px) / var(--ui-zoom, 1)));
+}
+
+.dlg-field {
+  display: grid;
+  gap: 5px;
+}
+
+.dlg-field > label,
+.dlg-field-label {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dlg-input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.dlg-input::placeholder {
+  color: var(--color-text-faint);
+}
+
+.dlg-input:focus {
+  outline: none;
+  border-color: var(--color-focus-ring);
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+
+.dlg-input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.dlg-err {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.codebox {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
+  color: var(--color-code-text);
+  font:
+    11.5px/1.5 "JetBrains Mono",
+    Consolas,
+    monospace;
+  white-space: pre;
+  overflow: auto;
+  max-height: 150px;
 }
 
 /* The symbol picker (spec 0013, AC-2): search, tabs, a 7 column grid, and a

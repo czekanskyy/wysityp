@@ -1261,10 +1261,14 @@ function tryLink(source: string, index: number, limit: number): Span | null {
   const url = readString(source, first, close);
   if (!url) return null;
   const bracket = skipSpaces(source, close + 1, limit);
-  if (source[bracket] !== "[") return null;
-  const end = matchDelim(source, bracket, limit, "[", "]");
-  if (end === null) return null;
-  return makeSpan(index, end + 1, "link", null, url.value, true, false);
+  if (source[bracket] === "[") {
+    const end = matchDelim(source, bracket, limit, "[", "]");
+    if (end === null) return null;
+    return makeSpan(index, end + 1, "link", null, url.value, true, false);
+  }
+  if (url.value.length === 0) return null;
+  if (skipSpaces(source, url.end, close) !== close) return null;
+  return makeSpan(index, close + 1, "link", null, url.value, true, false);
 }
 
 function scanCalls(
@@ -1479,7 +1483,7 @@ function planRaw(
   pushStyle(styles, span.from + count, span.to - count, "cm-raw", []);
 }
 
-function linkContentRange(
+export function linkContentRange(
   source: string,
   span: Span,
 ): { from: number; to: number } | null {
@@ -1491,6 +1495,20 @@ function linkContentRange(
   if (source[bracket] !== "[") return null;
   if (source[span.to - 1] !== "]") return null;
   return { from: bracket + 1, to: span.to - 1 };
+}
+
+function linkUrlRange(
+  source: string,
+  span: Span,
+): { from: number; to: number } | null {
+  const openParen = source.indexOf("(", span.from);
+  if (openParen < span.from || openParen >= span.to) return null;
+  const closeParen = matchDelim(source, openParen, span.to, "(", ")");
+  if (closeParen === null) return null;
+  const first = skipSpaces(source, openParen + 1, closeParen);
+  const url = readString(source, first, closeParen);
+  if (!url || url.end - first < 2) return null;
+  return { from: first + 1, to: url.end - 1 };
 }
 
 export type BareLink = { from: number; to: number; url: string };
@@ -1918,12 +1936,21 @@ export function planDecorations(
       });
     } else if (span.kind === "link") {
       const content = linkContentRange(source, span);
-      if (!content) continue;
-      replaces.push(
-        { from: span.from, to: content.from, text: "", className: "" },
-        { from: content.to, to: span.to, text: "", className: "" },
-      );
-      pushStyle(styles, content.from, content.to, "cm-link", []);
+      if (content) {
+        replaces.push(
+          { from: span.from, to: content.from, text: "", className: "" },
+          { from: content.to, to: span.to, text: "", className: "" },
+        );
+        pushStyle(styles, content.from, content.to, "cm-link", []);
+      } else {
+        const urlRange = linkUrlRange(source, span);
+        if (!urlRange || urlRange.from >= urlRange.to) continue;
+        replaces.push(
+          { from: span.from, to: urlRange.from, text: "", className: "" },
+          { from: urlRange.to, to: span.to, text: "", className: "" },
+        );
+        pushStyle(styles, urlRange.from, urlRange.to, "cm-link", []);
+      }
     }
   }
 

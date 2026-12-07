@@ -2262,4 +2262,59 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       }
     });
   });
+
+  // covers: spec 0016 AC-3, AC-4
+  describe("link dialog helpers and label-free link rendering", () => {
+    it("detects link context and applies edits in a single isolated undo step", () => {
+      const { handle, host } = mountEditor(
+        'Zobacz #link("https://typst.app") i tekst.',
+        { rendered: true },
+      );
+      try {
+        const linkPos = handle.getText().indexOf("typst");
+        handle.setSelection(linkPos);
+        const ctx = handle.getLinkContext();
+        expect(ctx).toEqual({
+          mode: "edit",
+          replaceFrom: 7,
+          replaceTo: 33,
+          initialUrl: "https://typst.app",
+          initialText: "",
+        });
+
+        handle.applyLinkEdit(
+          ctx.replaceFrom,
+          ctx.replaceTo,
+          '#link("https://typst.app/docs")[Docs]',
+        );
+        expect(handle.getText()).toBe(
+          'Zobacz #link("https://typst.app/docs")[Docs] i tekst.',
+        );
+        handle.undo();
+        expect(handle.getText()).toBe(
+          'Zobacz #link("https://typst.app") i tekst.',
+        );
+      } finally {
+        handle.destroy();
+        host.remove();
+      }
+    });
+
+    it('renders label-free #link("url") with .cm-link and reveals source when caret enters', () => {
+      const { handle, host } = mountEditor(
+        'Zobacz #link("https://typst.app") tu.',
+        { rendered: true },
+      );
+      try {
+        handle.setSelection(0);
+        const linkEl = host.querySelector(".cm-link");
+        expect(linkEl?.textContent).toBe("https://typst.app");
+        handle.setSelection(12);
+        expect(host.textContent).toContain('#link("https://typst.app")');
+      } finally {
+        handle.destroy();
+        host.remove();
+      }
+    });
+  });
 });

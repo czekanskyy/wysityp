@@ -34,6 +34,7 @@ import {
   windowActionId,
 } from "../actions";
 import { api } from "../api";
+import { formatLinkMarkup, isValidLinkUrl, type LinkContext } from "../links";
 import {
   applyDocumentAccent,
   applyDocumentTheme,
@@ -239,6 +240,7 @@ const PAGE_FORMATS: ReadonlySet<FormatAction> = new Set<FormatAction>([
   "align-center",
   "align-right",
   "date",
+  "link",
   "table",
 ]);
 
@@ -330,6 +332,9 @@ export class Session {
   newNoteOpen = $state(false);
   /** The symbol dialog is open (spec 0013, AC-1). */
   symbolsOpen = $state(false);
+  /** The link insert/edit dialog is open (spec 0016, AC-1). */
+  linkDialogOpen = $state(false);
+  linkContext = $state.raw<LinkContext | null>(null);
   /**
    * Recent symbol names, newest first (spec 0013, AC-13). Read from the
    * settings file at boot and replaced by each `record_recent_symbol` answer.
@@ -1662,7 +1667,15 @@ export class Session {
 
   requestNewNote(folder?: string): Promise<void> {
     return this.run(async () => {
-      if (this.newNoteOpen) return;
+      if (
+        this.newNoteOpen ||
+        this.symbolsOpen ||
+        this.linkDialogOpen ||
+        this.settingsOpen ||
+        this.pendingDelete !== ""
+      ) {
+        return;
+      }
       this.editor?.closeSuggest();
       this.closeSpellMenu(false);
       if (!this.rootName) {
@@ -1682,6 +1695,24 @@ export class Session {
   }
 
   /**
+   * Insert dialogs open only over a note in the editor (spec 0016, AC-1,
+   * AC-17): never on the start or welcome page, and never stacked over another
+   * modal dialog or the settings modal.
+   */
+  get canOpenInsertDialog(): boolean {
+    return (
+      this.editor !== undefined &&
+      !this.startVisible &&
+      !this.newNoteOpen &&
+      !this.symbolsOpen &&
+      !this.linkDialogOpen &&
+      !this.settingsOpen &&
+      !this.shortcutsOpen &&
+      this.pendingDelete === ""
+    );
+  }
+
+  /**
    * The symbol dialog opens only over a note in the editor (spec 0013,
    * AC-1): never on the start or welcome page, and never over another
    * dialog or the settings modal.
@@ -1691,9 +1722,40 @@ export class Session {
       this.editor !== undefined &&
       !this.startVisible &&
       !this.newNoteOpen &&
+      !this.linkDialogOpen &&
       !this.settingsOpen &&
       this.pendingDelete === ""
     );
+  }
+
+  openLinkDialog(): void {
+    if (this.linkDialogOpen || !this.canOpenInsertDialog) return;
+    const editor = this.editor;
+    if (!editor) return;
+    editor.closeSuggest();
+    this.closeSpellMenu(false);
+    this.selectionToolbar = null;
+    this.colorMenuOpen = false;
+    this.linkContext = editor.getLinkContext();
+    this.linkDialogOpen = true;
+  }
+
+  closeLinkDialog(): void {
+    if (!this.linkDialogOpen) return;
+    this.linkDialogOpen = false;
+    this.linkContext = null;
+    this.focusEditor();
+  }
+
+  applyLink(url: string, text: string): void {
+    if (!this.linkDialogOpen) return;
+    const editor = this.editor;
+    const ctx = this.linkContext;
+    if (editor && ctx && isValidLinkUrl(url)) {
+      const markup = formatLinkMarkup(url, text);
+      editor.applyLinkEdit(ctx.replaceFrom, ctx.replaceTo, markup);
+    }
+    this.closeLinkDialog();
   }
 
   openSymbols(): void {
@@ -2458,7 +2520,15 @@ export class Session {
   }
 
   openSettings(): void {
-    if (this.settingsOpen) return;
+    if (
+      this.settingsOpen ||
+      this.newNoteOpen ||
+      this.symbolsOpen ||
+      this.linkDialogOpen ||
+      this.pendingDelete !== ""
+    ) {
+      return;
+    }
     this.editor?.closeSuggest();
     this.closeSpellMenu(false);
     const active = document.activeElement;
@@ -2588,6 +2658,10 @@ export class Session {
     const editor = this.editor;
     if (!editor) return;
     this.selectionToolbar = null;
+    if (action === "link") {
+      this.openLinkDialog();
+      return;
+    }
     if (action === "color") {
       editor.closeSuggest();
       this.closeSpellMenu(false);
@@ -2682,6 +2756,11 @@ export class Session {
     }
     const format = formatOf(id);
     if (format && this.editor) {
+      if (format === "link") {
+        this.palette = "closed";
+        this.openLinkDialog();
+        return this.linkDialogOpen;
+      }
       this.runEditorFormat(format);
       return this.colorMenuOpen;
     }
@@ -2839,6 +2918,7 @@ export class Session {
       this.editor !== undefined &&
       !this.settingsOpen &&
       !this.symbolsOpen &&
+      !this.linkDialogOpen &&
       !this.shortcutsOpen &&
       !this.newNoteOpen &&
       this.pendingDelete === ""
@@ -3125,6 +3205,15 @@ export class Session {
         event.stopPropagation();
         this.closeSymbols();
       } else if (action === "toggle-problems") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+    if (this.linkDialogOpen) {
+      // The link dialog owns the keyboard (spec 0016, AC-17). Ctrl+J is still
+      // swallowed so WebView2 never opens Downloads.
+      if (action === "toggle-problems") {
         event.preventDefault();
         event.stopPropagation();
       }

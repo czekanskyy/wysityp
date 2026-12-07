@@ -5130,3 +5130,89 @@ describe("spell corrections menu, Alt+Enter, ignore, and add to dictionary (spec
     }
   });
 });
+
+// covers: spec 0016 AC-1, AC-3, AC-17
+describe("link dialog in session (spec 0016 M1)", () => {
+  it("opens from perform('format:link'), runEditorFormat('link'), and editor onFormat; applies edit and blocks modal stacking", async () => {
+    api.openNote.mockResolvedValue({
+      path: "a.typ",
+      text: "Zobacz typst.\n",
+      fingerprint: { size: 14, modified: 1 },
+      draft: false,
+      template: false,
+    });
+    api.renderNote.mockResolvedValue({
+      revision: 1,
+      pages: [],
+      diagnostics: [],
+    });
+    const session = await start();
+    // Without an editor, opening does nothing.
+    expect(session.perform("format:link")).toBe(false);
+    expect(session.linkDialogOpen).toBe(false);
+
+    await session.openNote("a.typ");
+    await settle();
+    const stage = render(NoteStage, { session });
+    try {
+      await settle();
+      expect(session.editor).toBeDefined();
+
+      // Start page blocks opening even when an editor exists behind it.
+      session.showStart();
+      expect(session.perform("format:link")).toBe(false);
+      expect(session.linkDialogOpen).toBe(false);
+      session.backToTabs();
+
+      // Select "typst" and open via Command Palette (`format:link`).
+      session.editor!.setSelection(7, 12);
+      session.palette = "commands";
+      expect(session.perform("format:link")).toBe(true);
+      expect(session.palette).toBe("closed");
+      expect(session.linkDialogOpen).toBe(true);
+      expect(session.linkContext).toEqual({
+        mode: "insert",
+        replaceFrom: 7,
+        replaceTo: 12,
+        initialUrl: "",
+        initialText: "typst",
+      });
+
+      // While open, other modals cannot stack and Ctrl+J is swallowed.
+      expect(session.canOpenSymbols).toBe(false);
+      expect(session.perform("insert-symbol")).toBe(false);
+      session.openSettings();
+      expect(session.settingsOpen).toBe(false);
+      const ctrlJ = chord({
+        key: "j",
+        code: "KeyJ",
+        ctrlKey: true,
+      });
+      session.onWindowKey(ctrlJ);
+      expect(ctrlJ.defaultPrevented).toBe(true);
+      expect(session.problemsOpen).toBe(false);
+
+      // Apply link replaces selection in one undo step and closes dialog.
+      session.applyLink("https://typst.app", "typst");
+      expect(session.linkDialogOpen).toBe(false);
+      expect(session.linkContext).toBeNull();
+      expect(session.editor!.getText()).toBe(
+        'Zobacz #link("https://typst.app")[typst].\n',
+      );
+
+      // Reopen inside the inserted link via editor format action (`Ctrl+K` path).
+      session.editor!.setSelection(14);
+      session.runEditorFormat("link");
+      expect(session.linkDialogOpen).toBe(true);
+      expect(session.linkContext?.mode).toBe("edit");
+      expect(session.linkContext?.initialUrl).toBe("https://typst.app");
+      expect(session.linkContext?.initialText).toBe("typst");
+
+      session.closeLinkDialog();
+      expect(session.linkDialogOpen).toBe(false);
+      expect(session.linkContext).toBeNull();
+    } finally {
+      stage.unmount();
+    }
+  });
+});

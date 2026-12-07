@@ -375,6 +375,16 @@
         },
       ];
     }
+    if (tool === "link") {
+      return [
+        {
+          label: `${label}…`,
+          icon,
+          shortcut: shortcut("link"),
+          onclick: () => edit("link"),
+        },
+      ];
+    }
     if (tool === "color") {
       return [
         {
@@ -644,7 +654,13 @@
             menuClass="more-menu"
             returnFocus={false}
             onClose={() => {
-              if (!session.colorMenuOpen && !session.symbolsOpen) focusEditor();
+              if (
+                !session.colorMenuOpen &&
+                !session.symbolsOpen &&
+                !session.linkDialogOpen
+              ) {
+                focusEditor();
+              }
             }}
           >
             {#snippet trigger()}

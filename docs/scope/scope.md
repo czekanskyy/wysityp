@@ -290,7 +290,7 @@ Grow the page beyond prose and math with tables you can edit on the page, code b
   - [x] Code blocks and inline code on the rendered page
   - [x] Links on the page, opened with Ctrl+click
   - [x] Insert helpers for a later toolbar
-  - [ ] Link dialog (insert and edit mode) and `#link("url")` support (spec 0016 milestone 1: AC-1 to AC-4, part of AC-17 to AC-20)
+  - [x] Link dialog (insert and edit mode) and `#link("url")` support (spec 0016 milestone 1: AC-1 to AC-4, part of AC-17 to AC-20)
   - [ ] Image dialog, Rust image listing and picking, and `#figure` rendering (spec 0016 milestone 2: AC-5 to AC-9, part of AC-17 to AC-20)
   - [ ] Table insert dialog replacing the 6 by 6 popover (spec 0016 milestone 3: AC-10 to AC-12, part of AC-13 and AC-17 to AC-20)
   - [ ] Interactive on page `#table(...)` grid editor and cross view polish (spec 0016 milestone 4: AC-13 to AC-20)

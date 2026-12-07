@@ -321,4 +321,24 @@ describe("editor contrast", () => {
       "max-height: calc((100vh - 24px) / var(--ui-zoom, 1))",
     );
   });
+
+  // covers: spec 0016 AC-18
+  it("scales dialog.dlg bounds by --ui-zoom and keeps .dlg-body min-height: 0", () => {
+    const dlgRule = /^dialog\.dlg \{([^}]*)\}/m.exec(shell)?.[1] ?? "";
+    expect(dlgRule).toContain(
+      "max-width: calc((100vw - 32px) / var(--ui-zoom, 1))",
+    );
+    expect(dlgRule).toContain(
+      "max-height: calc((100vh - 100px) / var(--ui-zoom, 1))",
+    );
+
+    const bodyRule = /^\.dlg-body \{([^}]*)\}/m.exec(shell)?.[1] ?? "";
+    expect(bodyRule).toContain("min-height: 0");
+
+    const linkDlgRule =
+      /^dialog\.dlg\.ins-link \{([^}]*)\}/m.exec(shell)?.[1] ?? "";
+    expect(linkDlgRule).toContain(
+      "width: min(30rem, calc((100vw - 32px) / var(--ui-zoom, 1)))",
+    );
+  });
 });

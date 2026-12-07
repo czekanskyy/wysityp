@@ -596,5 +596,18 @@
   "spell_no_suggestions": "No suggestions",
   "spell_add_dict": "Add to dictionary",
   "spell_ignore_session": "Ignore in session",
-  "spell_add_failed": "Could not save the word to the dictionary."
+  "spell_add_failed": "Could not save the word to the dictionary.",
+  "link_title_insert": "Insert link",
+  "link_title_edit": "Edit link",
+  "link_sub": "Web or email address (https://, http://, mailto:).",
+  "link_url_label": "Address",
+  "link_url_placeholder": "https://example.com",
+  "link_text_label": "Text (optional)",
+  "link_text_placeholder": "Without text, the address itself is shown",
+  "link_code_label": "Typst code",
+  "link_hint": "Links open in your default browser on Ctrl+click.",
+  "link_insert": "Insert link",
+  "link_save": "Save link",
+  "link_err_empty": "Enter a link address.",
+  "link_err_invalid": "Enter a valid address starting with https://, http://, or mailto:, with no spaces."
 }

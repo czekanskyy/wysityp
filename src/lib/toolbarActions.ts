@@ -634,7 +634,7 @@ function toggleWrap(
  * Put a block on its own paragraph at the caret: after the caret's line
  * when that line has text, else on the blank line itself.
  */
-function blockInsert(
+export function blockInsert(
   source: string,
   at: number,
   text: string,

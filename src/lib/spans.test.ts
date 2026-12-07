@@ -9,6 +9,7 @@ import {
   flattenRanges,
   isOpenableUrl,
   linkAt,
+  linkContentRange,
   mathArrowTarget,
   planDecorations,
   rangesOverlapEachOther,
@@ -710,6 +711,39 @@ describe("code, images, and links", () => {
     ).toBe("https://example.com/a");
     expect(isOpenableUrl("javascript:alert(1)")).toBe(false);
     expect(isOpenableUrl("mailto:a@b.c")).toBe(true);
+  });
+
+  // covers: spec 0016 AC-4
+  it('recognizes and renders label-free #link("url") spans', () => {
+    const source = 'Zobacz #link("https://typst.app") tu.\n';
+    const spans = classifySpans(source, 0, source.length).spans;
+    const link = spans.find((span) => span.kind === "link");
+    expect(link).toBeDefined();
+    expect(link?.marker).toBe("https://typst.app");
+    expect(linkContentRange(source, link!)).toBeNull();
+    // Covered by link span so bareLinks does not double-count it.
+    expect(bareLinks(source, spans)).toEqual([]);
+
+    const plan = rendered(source);
+    const flat = flattenRanges(plan);
+    const marked = flat.find(
+      (range) => range.kind === "mark" && range.className === "cm-link",
+    );
+    expect(marked ? source.slice(marked.from, marked.to) : "").toBe(
+      "https://typst.app",
+    );
+    expect(linkAt(source, spans, link!.from + 10)).toBe("https://typst.app");
+
+    // Caret inside reveals raw source.
+    const revealed = rendered(source, link!.from + 10);
+    expect(
+      flattenRanges(revealed).some(
+        (range) =>
+          range.kind === "replace" &&
+          range.from === link!.from &&
+          range.text === "",
+      ),
+    ).toBe(false);
   });
 });
 

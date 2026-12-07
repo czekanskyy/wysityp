@@ -596,5 +596,18 @@
   "spell_no_suggestions": "Brak podpowiedzi",
   "spell_add_dict": "Dodaj do słownika",
   "spell_ignore_session": "Ignoruj w tej sesji",
-  "spell_add_failed": "Nie udało się zapisać słowa w słowniku."
+  "spell_add_failed": "Nie udało się zapisać słowa w słowniku.",
+  "link_title_insert": "Wstaw odnośnik",
+  "link_title_edit": "Edytuj odnośnik",
+  "link_sub": "Adres internetowy lub pocztowy (https://, http://, mailto:).",
+  "link_url_label": "Adres",
+  "link_url_placeholder": "https://example.com",
+  "link_text_label": "Tekst (opcjonalnie)",
+  "link_text_placeholder": "Bez tekstu pokażemy sam adres",
+  "link_code_label": "Kod Typst",
+  "link_hint": "Odnośniki otwierają się w domyślnej przeglądarce po Ctrl+klik.",
+  "link_insert": "Wstaw odnośnik",
+  "link_save": "Zapisz odnośnik",
+  "link_err_empty": "Wpisz adres odnośnika.",
+  "link_err_invalid": "Podaj poprawny adres zaczynający się od https://, http:// albo mailto:, bez spacji."
 }
