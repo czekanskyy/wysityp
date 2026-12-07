@@ -692,8 +692,10 @@ function serializeContentText(raw: string): string {
     if (ch === "/" && safeLines[i + 1] === "/") {
       if (!isUrlSlashes(safeLines, i)) {
         escapeAt.add(i);
+        i += 1;
+      } else {
+        i += 2;
       }
-      i += 2;
       continue;
     }
     if (ch === "/" && safeLines[i + 1] === "*") {
