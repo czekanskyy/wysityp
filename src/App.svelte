@@ -101,14 +101,18 @@
     return registerLayer("start", () => session.backToTabs());
   });
 
+  const isFloatStyle = $derived(session.uiStyle === "float");
+  const floatHasNoteBars = $derived(!session.startVisible);
+  const floatHasStatusBar = $derived(session.statusBarOn);
+
   // Float mode: track pinned top/dock heights for sidebar clearance and edge-proximity reveal (spec 0020 AC-6).
   $effect(() => {
     const shell = shellEl;
     if (!shell) return;
-    // Re-bind when switching between start page and note stage or toggling status bar.
-    const startVisible = session.startVisible;
-    const statusBarOn = session.statusBarOn;
-    const isFloat = session.uiStyle === "float";
+    // Re-bind only when layout mode, start page visibility, or status bar presence changes.
+    const startVisible = !floatHasNoteBars;
+    const statusBarOn = floatHasStatusBar;
+    const isFloat = isFloatStyle;
     void statusBarOn;
     if (!isFloat) {
       shell.style.removeProperty("--top-off");
