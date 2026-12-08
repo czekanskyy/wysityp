@@ -36,7 +36,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 26 | Recent folders | Release 3 | done |
 | 27 | Duplicate and Show in Explorer | Release 3 | done |
 | 29 | Float style, pins and autohide | Release 4 | done |
-| 30 | Palette modes, note icons and tags | Release 4 | planned |
+| 30 | Palette modes, note icons and tags | Release 4 | in-progress |
 | 14 | Visual geometry and diagrams | Release 5 | planned |
 | 15 | Markdown import | Release 6 | planned |
 | 16 | LaTeX import | Release 6 | planned |
@@ -354,10 +354,18 @@ Add the second look from the approved design (`design/prototype/HANDOFF.md`, sec
 - [x] Verify it: `/check verify float style, pins and autohide`
 - [x] Test it: `/test float style, pins and autohide`
 
-### 30. Palette modes, note icons and tags · needs a decision
+### 30. Palette modes, note icons and tags · in-progress
 Grow the command palette with the `> ? @ # :` modes from the design, let students give a note or folder an icon and one of nine colours, and tag notes by subject with a tag bar in the top panel (`design/prototype/HANDOFF.md`, sections 9 and 13). Where icons and tags are stored is a decision for the spec. An icon or a colour never goes into the note.
 **Done when:** a student can jump to a note, a heading, or a line from the palette, mark a subject folder with a colour and an icon seen in the tree and the tabs, and find notes by a tag.
-- [ ] Design it (spec): `/architect palette modes, note icons and tags`
+**Spec:** [0021. Palette modes, note icons and tags](../specs/0021-palette-modes-icons-tags/index.md)
+- [x] Design it (spec): `/architect palette modes, note icons and tags`
+- [ ] Build it: `/develop palette modes, note icons and tags`
+  - [ ] Rust `metadata.json` store, `AccessGate` projection, lifecycle hooks, `create_titled_note`, and `search_notes_palette` (AC-1 to AC-5, AC-7, AC-9)
+  - [ ] Icons, `--ic-*` tokens, session metadata store, draft/loose row menus, and Deco picker across sidebar, tabs, and start page (AC-3, AC-4, AC-13, AC-17)
+  - [ ] Tags dialog with global count delete confirmation, top bar tag chips, and Start page tag filter (AC-14 to AC-17)
+  - [ ] Five mode universal command palette (`> ? @ # :`) with debounced search, headings, line jump, two step tag browse, and quick create (AC-6 to AC-12, AC-17)
+- [ ] Verify it: `/check verify palette modes, note icons and tags`
+- [ ] Test it: `/test palette modes, note icons and tags`
 
 ## Release 5: Figures
 
