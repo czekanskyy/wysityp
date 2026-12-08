@@ -35,7 +35,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 22 | Search screen | Release 3 | done |
 | 26 | Recent folders | Release 3 | done |
 | 27 | Duplicate and Show in Explorer | Release 3 | done |
-| 29 | Float style, pins and autohide | Release 4 | planned |
+| 29 | Float style, pins and autohide | Release 4 | in-progress |
 | 30 | Palette modes, note icons and tags | Release 4 | planned |
 | 14 | Visual geometry and diagrams | Release 5 | planned |
 | 15 | Markdown import | Release 6 | planned |
@@ -342,10 +342,17 @@ Add Duplikuj (Duplicate) and Pokaż w Eksploratorze (Show in Explorer) to the si
 
 The rest of the approved look, once the editor and the file features work: the float style with pins and autohide, then the palette modes, note icons and tags.
 
-### 29. Float style, pins and autohide · needs a decision
+### 29. Float style, pins and autohide · in-progress
 Add the second look from the approved design (`design/prototype/HANDOFF.md`, section 5): the float style with acrylic panels over a Mica backdrop, and a pin on each of the four panels around the note, so an unpinned panel hides at its edge and slides in when you need it. Settings already stores `ui_style` and the four autohide keys, and this feature gives them their controls.
 **Done when:** a student can switch between the fixed and float styles in settings or the palette, pin or unpin the sidebar, the top panel, the view bar, and the status bar, and an unpinned panel slides in from its edge without covering a pinned one, in light and dark, and at a narrow window.
-- [ ] Design it (spec): `/architect float style, pins and autohide`
+**Spec:** [0020. Float style, pins and autohide](../specs/0020-float-style-pins-autohide/index.md)
+- [x] Design it (spec): `/architect float style, pins and autohide`
+- [ ] Build it: `/develop float style, pins and autohide`
+  - [ ] DOM attributes, startup application, `toggle-ui-style` palette action, and pure edge-reveal geometry (AC-1, AC-3, AC-6)
+  - [ ] Settings › Appearance UI style cards and four autohide switches + PL/EN copy (AC-2, AC-8)
+  - [ ] Float acrylic CSS, dark/system/reduced-motion/narrow rules, four panel pins, and live edge-reveal wiring (AC-4 to AC-7)
+- [ ] Verify it: `/check verify float style, pins and autohide`
+- [ ] Test it: `/test float style, pins and autohide`
 
 ### 30. Palette modes, note icons and tags · needs a decision
 Grow the command palette with the `> ? @ # :` modes from the design, let students give a note or folder an icon and one of nine colours, and tag notes by subject with a tag bar in the top panel (`design/prototype/HANDOFF.md`, sections 9 and 13). Where icons and tags are stored is a decision for the spec. An icon or a colour never goes into the note.

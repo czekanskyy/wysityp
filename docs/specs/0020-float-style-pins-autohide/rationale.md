@@ -1,0 +1,6 @@
+# Rationale: 0020. Float style, pins and autohide
+
+- **Reuse existing Rust settings keys**: Spec 0010 already landed `ui_style`, `top_autohide`, `sb_autohide`, `status_autohide`, and `vtb_autohide` in `src-tauri/src/settings.rs` with full validation and tests. Zero backend schema churn is needed.
+- **System dark mode compatibility**: The static prototype sets `data-theme="dark"` even for system theme because its standalone CSS lacked a media query. In the real app, `AGENTS.md` mandates that `theme: "system"` leaves `data-theme` off `html`. Therefore `html[data-ui="float"]` dark glass tokens must apply under both `html[data-ui="float"][data-theme="dark"]` and `@media (prefers-color-scheme: dark) { html[data-ui="float"]:not([data-theme]) { ... } }`.
+- **Pure proximity module**: Extracting the edge-reveal geometry (`src/lib/floatLayout.ts`) into pure testable functions keeps `App.svelte` and `NoteStage.svelte` thin and allows thorough deterministic unit tests for corner separation and pinned-panel non-overlap.
+- **Fixed style untouched**: Scoping float layout and `.float-only` pins strictly to `html[data-ui="float"]` guarantees zero visual regression for users on the default `fixed` style.
