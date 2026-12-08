@@ -12,6 +12,7 @@
   let menuTab = $state(0);
 
   const copy = $derived(session.tabsCopy);
+  const topPin = $derived(session.pinInfo("top"));
 
   function unsaved(tab: TabModel): boolean {
     return (
@@ -220,6 +221,16 @@
       triggerClass="ibtn sm"
       entries={moreEntries}
     />
+    <button
+      type="button"
+      class="ibtn sm pin float-only"
+      aria-label={topPin.label}
+      title={topPin.tip}
+      aria-pressed={topPin.pinned ? "true" : "false"}
+      onclick={() => void session.togglePanelPin("top")}
+    >
+      <Icon id={topPin.pinned ? "pin" : "pinOff"} size="sm" />
+    </button>
   </div>
   <Menu
     label={copy.more}

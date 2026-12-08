@@ -67,6 +67,11 @@
     themeLabel: string;
     themeIcon: IconId;
     onTheme: () => void;
+    /** Float-mode sidebar pin button (spec 0020). */
+    pinned?: boolean;
+    pinLabel?: string;
+    pinTip?: string;
+    onTogglePin?: () => void;
   };
 
   let {
@@ -108,6 +113,10 @@
     themeLabel,
     themeIcon,
     onTheme,
+    pinned = false,
+    pinLabel = "",
+    pinTip = "",
+    onTogglePin,
   }: Props = $props();
 
   type Branch = { item: SidebarItem; kids: Branch[] };
@@ -495,6 +504,18 @@
         size="sm"
         onclick={onNew}
       />
+      {#if onTogglePin}
+        <button
+          type="button"
+          class="ibtn sm pin float-only"
+          aria-label={pinLabel ?? ""}
+          title={pinTip ?? pinLabel ?? ""}
+          aria-pressed={pinned ? "true" : "false"}
+          onclick={onTogglePin}
+        >
+          <Icon id={pinned ? "pin" : "pinOff"} size="sm" />
+        </button>
+      {/if}
     </div>
     <div class="sb-find" role="search">
       <div class="inbox">

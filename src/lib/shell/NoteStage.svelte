@@ -18,6 +18,7 @@
     splitRatioForKey,
   } from "../pageView";
   import { fileName } from "../tabs";
+  import { FLOAT_HIDE_DELAY_MS, isNearRightEdge } from "../floatLayout";
   import EditorToolbar from "./EditorToolbar.svelte";
   import ErrorBox from "./ErrorBox.svelte";
   import PageViewBar from "./PageViewBar.svelte";
@@ -75,6 +76,7 @@
   let seenTab: number | null = null;
   let stageEl = $state<HTMLDivElement | null>(null);
   let editorEl = $state<HTMLDivElement | null>(null);
+  let railEl = $state<HTMLDivElement | null>(null);
   let editorHostEl = $state<HTMLDivElement | null>(null);
   let srcSlotEl = $state<HTMLDivElement | null>(null);
   let pageSlotEl = $state<HTMLDivElement | null>(null);
@@ -424,203 +426,272 @@
     });
     return () => cancelAnimationFrame(frame);
   });
+
+  // Float mode: reveal unpinned page view bar when pointer nears the right preview edge (spec 0020 AC-6).
+  $effect(() => {
+    if (
+      session.uiStyle !== "float" ||
+      !session.vtbAutohide ||
+      session.viewMode === "source"
+    ) {
+      session.setFloatShow("vtb", false);
+      return;
+    }
+    const ed = editorEl;
+    const rail = railEl;
+    if (!ed) return;
+    let hideTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearHide = () => {
+      if (hideTimer !== null) {
+        clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+    };
+    const showVtb = (on: boolean) => {
+      clearHide();
+      if (on) {
+        session.setFloatShow("vtb", true);
+        return;
+      }
+      if (!session.floatShowVtb) return;
+      hideTimer = setTimeout(() => {
+        hideTimer = null;
+        if (document.querySelector(".menu, .pop") !== null) {
+          showVtb(false);
+          return;
+        }
+        session.setFloatShow("vtb", false);
+      }, FLOAT_HIDE_DELAY_MS);
+    };
+    const onMove = (event: MouseEvent) => {
+      const target = event.target instanceof Node ? event.target : null;
+      if (target && rail?.contains(target)) {
+        showVtb(true);
+        return;
+      }
+      const pane = ed.querySelector<HTMLElement>(".pane-page") ?? ed;
+      const rect = pane.getBoundingClientRect();
+      showVtb(isNearRightEdge(event.clientX, rect));
+    };
+    const onEnterRail = () => showVtb(true);
+    const onLeave = () => showVtb(false);
+    ed.addEventListener("mousemove", onMove);
+    ed.addEventListener("mouseleave", onLeave);
+    rail?.addEventListener("mouseenter", onEnterRail);
+    rail?.addEventListener("mouseleave", onLeave);
+    return () => {
+      clearHide();
+      ed.removeEventListener("mousemove", onMove);
+      ed.removeEventListener("mouseleave", onLeave);
+      rail?.removeEventListener("mouseenter", onEnterRail);
+      rail?.removeEventListener("mouseleave", onLeave);
+    };
+  });
 </script>
 
 <div class={["stage-body", { "tab-switch": fading }]} bind:this={stageEl}>
-  <TabStrip {session} />
+  <header class="top">
+    <TabStrip {session} />
 
-  {#if session.active}
-    <TopBar {session} tab={session.active} />
-  {/if}
-  <EditorToolbar {session} />
-
-  {#if session.active?.conflict}
-    <section class="banner" role="alert">
-      <span class="ic"><Icon id="warning" /></span>
-      <div>
-        <b>{copy.conflictTitle}</b>
-        {session.conflictText(fileName(session.active.key))}
-        {#if session.active.reloadArmed}
-          {session.labels.reloadWarning}
-        {/if}
-      </div>
-      <div class="act">
-        {#if session.active.reloadArmed}
-          <Button
-            variant="danger"
-            size="sm"
-            label={session.labels.reloadConfirm}
-            onclick={() => void session.reloadFromDisk()}
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            label={session.labels.cancel}
-            onclick={() => session.cancelReload()}
-          />
-        {:else}
-          <Button
-            variant="secondary"
-            size="sm"
-            label={copy.reload}
-            onclick={() => session.requestReload()}
-          />
-          <Button
-            variant="primary"
-            size="sm"
-            label={copy.overwrite}
-            onclick={() => void session.overwriteFromEditor()}
-          />
-        {/if}
-      </div>
-    </section>
-  {:else if session.active?.saveFailed}
-    <section class="banner danger" role="alert">
-      <span class="ic"><Icon id="error" /></span>
-      <div>
-        <b>{copy.failedTitle}</b>
-        {session.labels.saveFailedBody}
-      </div>
-      <div class="act">
-        <Button
-          variant="secondary"
-          size="sm"
-          label={copy.saveAs}
-          onclick={() => void session.saveAs()}
-        />
-        <Button
-          variant="primary"
-          size="sm"
-          label={copy.retry}
-          onclick={() => void session.retrySave(session.active!.id)}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          label={session.labels.leaveWithoutSaving}
-          onclick={() => session.leaveWithoutSaving()}
-        />
-      </div>
-    </section>
-  {:else if session.active && session.looseNotice}
-    <section class="banner quiet">
-      <span class="ic"><Icon id="info" /></span>
-      <div>
-        <b>{copy.looseNoticeTitle}</b>
-        {session.looseText(session.active.key)}
-      </div>
-      <div class="act">
-        <Button
-          variant="ghost"
-          size="sm"
-          label={copy.looseOk}
-          onclick={() => session.dismissLooseNotice()}
-        />
-      </div>
-    </section>
-  {/if}
+    {#if session.active}
+      <TopBar {session} tab={session.active} />
+    {/if}
+    <EditorToolbar {session} />
+  </header>
 
   <div class="mid">
-    <div
-      class={["editor", { resizing }]}
-      data-view={viewAttr}
-      data-page={session.pageColor}
-      data-out={session.pageView.outside}
-      data-round={session.pageView.round ? "1" : "0"}
-      data-pages={totalPages > 1 ? "many" : "one"}
-      data-slide={isSplitSlide ? "1" : "0"}
-      data-fit-one={isPageFitOne ? "1" : undefined}
-      style:--split="{session.splitRatio * 100}%"
-      bind:this={editorEl}
-    >
-      <section
-        class="pane pane-src"
-        aria-label={session.labels.editor}
-        inert={session.viewMode === "rendered"}
-      >
-        <h2 class="visually-hidden">{session.labels.editor}</h2>
-        <div class="pane-src-host" bind:this={srcSlotEl}>
-          <div
-            class="editor-host"
-            bind:this={editorHostEl}
-            {@attach session.attachEditor}
-            {@attach reparentEditor}
-          ></div>
-        </div>
-      </section>
-      <!-- A focusable separator is an interactive widget (ARIA window splitter). -->
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div class="note-frame">
+      {#if session.active?.conflict}
+        <section class="banner" role="alert">
+          <span class="ic"><Icon id="warning" /></span>
+          <div>
+            <b>{copy.conflictTitle}</b>
+            {session.conflictText(fileName(session.active.key))}
+            {#if session.active.reloadArmed}
+              {session.labels.reloadWarning}
+            {/if}
+          </div>
+          <div class="act">
+            {#if session.active.reloadArmed}
+              <Button
+                variant="danger"
+                size="sm"
+                label={session.labels.reloadConfirm}
+                onclick={() => void session.reloadFromDisk()}
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                label={session.labels.cancel}
+                onclick={() => session.cancelReload()}
+              />
+            {:else}
+              <Button
+                variant="secondary"
+                size="sm"
+                label={copy.reload}
+                onclick={() => session.requestReload()}
+              />
+              <Button
+                variant="primary"
+                size="sm"
+                label={copy.overwrite}
+                onclick={() => void session.overwriteFromEditor()}
+              />
+            {/if}
+          </div>
+        </section>
+      {:else if session.active?.saveFailed}
+        <section class="banner danger" role="alert">
+          <span class="ic"><Icon id="error" /></span>
+          <div>
+            <b>{copy.failedTitle}</b>
+            {session.labels.saveFailedBody}
+          </div>
+          <div class="act">
+            <Button
+              variant="secondary"
+              size="sm"
+              label={copy.saveAs}
+              onclick={() => void session.saveAs()}
+            />
+            <Button
+              variant="primary"
+              size="sm"
+              label={copy.retry}
+              onclick={() => void session.retrySave(session.active!.id)}
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              label={session.labels.leaveWithoutSaving}
+              onclick={() => session.leaveWithoutSaving()}
+            />
+          </div>
+        </section>
+      {:else if session.active && session.looseNotice}
+        <section class="banner quiet">
+          <span class="ic"><Icon id="info" /></span>
+          <div>
+            <b>{copy.looseNoticeTitle}</b>
+            {session.looseText(session.active.key)}
+          </div>
+          <div class="act">
+            <Button
+              variant="ghost"
+              size="sm"
+              label={copy.looseOk}
+              onclick={() => session.dismissLooseNotice()}
+            />
+          </div>
+        </section>
+      {/if}
+
       <div
-        class={["ed-gutter", { drag: resizing }]}
-        role="separator"
-        tabindex={session.viewMode === "split" ? 0 : -1}
-        aria-orientation="vertical"
-        aria-label={pvCopy.splitResizeLabel}
-        aria-valuenow={splitNow}
-        aria-valuemin={splitMin}
-        aria-valuemax={splitMax}
-        title={pvCopy.splitResizeTitle}
-        onpointerdown={startSplitResize}
-        ondblclick={resetSplit}
-        onkeydown={resizeSplitByKey}
-      ></div>
-      <section
-        class="pane pane-page"
-        style:--pz={effectiveZoom.toFixed(4)}
-        aria-label={session.viewMode === "rendered"
-          ? session.labels.editor
-          : session.labels.preview}
-        inert={session.viewMode === "source"}
+        class={["editor", { resizing }]}
+        data-view={viewAttr}
+        data-page={session.pageColor}
+        data-out={session.pageView.outside}
+        data-round={session.pageView.round ? "1" : "0"}
+        data-pages={totalPages > 1 ? "many" : "one"}
+        data-slide={isSplitSlide ? "1" : "0"}
+        data-fit-one={isPageFitOne ? "1" : undefined}
+        style:--split="{session.splitRatio * 100}%"
+        bind:this={editorEl}
       >
+        <section
+          class="pane pane-src"
+          aria-label={session.labels.editor}
+          inert={session.viewMode === "rendered"}
+        >
+          <h2 class="visually-hidden">{session.labels.editor}</h2>
+          <div class="pane-src-host" bind:this={srcSlotEl}>
+            <div
+              class="editor-host"
+              bind:this={editorHostEl}
+              {@attach session.attachEditor}
+              {@attach reparentEditor}
+            ></div>
+          </div>
+        </section>
+        <!-- A focusable separator is an interactive widget (ARIA window splitter). -->
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
         <div
-          class="pg-scroll"
-          style:padding={slideGap !== null
-            ? `${slideGap / 2}px ${FIT_PAD}px`
-            : undefined}
-          bind:this={pgScrollEl}
+          class={["ed-gutter", { drag: resizing }]}
+          role="separator"
+          tabindex={session.viewMode === "split" ? 0 : -1}
+          aria-orientation="vertical"
+          aria-label={pvCopy.splitResizeLabel}
+          aria-valuenow={splitNow}
+          aria-valuemin={splitMin}
+          aria-valuemax={splitMax}
+          title={pvCopy.splitResizeTitle}
+          onpointerdown={startSplitResize}
+          ondblclick={resetSplit}
+          onkeydown={resizeSplitByKey}
+        ></div>
+        <section
+          class="pane pane-page"
+          style:--pz={effectiveZoom.toFixed(4)}
+          aria-label={session.viewMode === "rendered"
+            ? session.labels.editor
+            : session.labels.preview}
+          inert={session.viewMode === "source"}
         >
           <div
-            class="pg-pages"
-            style:gap={slideGap !== null ? `${slideGap}px` : undefined}
-            bind:this={pgPagesEl}
+            class="pg-scroll"
+            style:padding={slideGap !== null
+              ? `${slideGap / 2}px ${FIT_PAD}px`
+              : undefined}
+            bind:this={pgScrollEl}
           >
-            {#if session.viewMode === "split"}
-              {#if session.pageUrls.length > 0}
-                {#each session.pageUrls as pageUrl, index (index)}
-                  <div class="pg-sheet pg-sheet-svg">
-                    <img src={pageUrl} alt="" />
-                  </div>
-                {/each}
-              {:else}
-                <div
-                  class="pg-sheet pg-sheet-svg pg-sheet-empty"
-                  aria-hidden="true"
-                ></div>
-              {/if}
-            {/if}
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
             <div
-              class="pg-sheet pg-sheet-live"
-              hidden={session.viewMode !== "rendered"}
-              bind:this={pageSheetEl}
-              onclick={onPageSheetClick}
+              class="pg-pages"
+              style:gap={slideGap !== null ? `${slideGap}px` : undefined}
+              bind:this={pgPagesEl}
             >
-              <div class="pg-sheet-host" bind:this={pageSlotEl}></div>
-              {#each pageBreakOffsets as n (n)}
-                <div
-                  class="pg-break"
-                  aria-hidden="true"
-                  style:top="calc(1123px * var(--pz) * {n})"
-                ></div>
-              {/each}
+              {#if session.viewMode === "split"}
+                {#if session.pageUrls.length > 0}
+                  {#each session.pageUrls as pageUrl, index (index)}
+                    <div class="pg-sheet pg-sheet-svg">
+                      <img src={pageUrl} alt="" />
+                    </div>
+                  {/each}
+                {:else}
+                  <div
+                    class="pg-sheet pg-sheet-svg pg-sheet-empty"
+                    aria-hidden="true"
+                  ></div>
+                {/if}
+              {/if}
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div
+                class="pg-sheet pg-sheet-live"
+                hidden={session.viewMode !== "rendered"}
+                bind:this={pageSheetEl}
+                onclick={onPageSheetClick}
+              >
+                <div class="pg-sheet-host" bind:this={pageSlotEl}></div>
+                {#each pageBreakOffsets as n (n)}
+                  <div
+                    class="pg-break"
+                    aria-hidden="true"
+                    style:top="calc(1123px * var(--pz) * {n})"
+                  ></div>
+                {/each}
+              </div>
             </div>
           </div>
-        </div>
-      </section>
-      <ErrorBox {session} />
+        </section>
+        <ErrorBox {session} />
+      </div>
     </div>
     {#if session.viewMode !== "source"}
-      <div class="rail">
+      {@const vtbPin = session.pinInfo("vtb")}
+      <div
+        class={["rail", { "vtb-show": session.floatShowVtb }]}
+        bind:this={railEl}
+      >
         <PageViewBar
           copy={pvCopy}
           fit={activeZoomState.fit}
@@ -637,6 +708,10 @@
           onToggleOutside={() => session.togglePageOutside()}
           onToggleRound={() => session.togglePageRound()}
           onMenuClose={() => session.editor?.focus()}
+          pinned={vtbPin.pinned}
+          pinLabel={vtbPin.label}
+          pinTip={vtbPin.tip}
+          onTogglePin={() => void session.togglePanelPin("vtb")}
         />
       </div>
     {/if}
@@ -667,6 +742,8 @@
       <StatusBar {session} />
     {/if}
   </div>
+  <div class="edge-hint eh-top" aria-hidden="true"></div>
+  <div class="dock-hint" aria-hidden="true"></div>
   {#if session.spellMenu}
     {#key session.spellMenu.id}
       <Menu

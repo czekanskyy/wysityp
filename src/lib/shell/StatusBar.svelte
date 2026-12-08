@@ -9,6 +9,7 @@
   const WORDS_IDLE_MS = 300;
 
   const copy = $derived(session.statusCopy);
+  const statusPin = $derived(session.pinInfo("status"));
   const save = $derived(session.statusSave);
   const tab = $derived(session.active);
   const counts = $derived(session.diagnosticCounts);
@@ -85,5 +86,15 @@
       <span class="ok-cnt"><Icon id="check" size="sm" />{copy.clean}</span>
     {/if}
     <Icon id={session.problemsOpen ? "chevronDown" : "chevronUp"} size="sm" />
+  </button>
+  <button
+    type="button"
+    class="st-pin float-only"
+    aria-label={statusPin.label}
+    title={statusPin.tip}
+    aria-pressed={statusPin.pinned ? "true" : "false"}
+    onclick={() => void session.togglePanelPin("status")}
+  >
+    <Icon id={statusPin.pinned ? "pin" : "pinOff"} size="sm" />
   </button>
 </footer>

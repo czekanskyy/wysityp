@@ -347,10 +347,10 @@ Add the second look from the approved design (`design/prototype/HANDOFF.md`, sec
 **Done when:** a student can switch between the fixed and float styles in settings or the palette, pin or unpin the sidebar, the top panel, the view bar, and the status bar, and an unpinned panel slides in from its edge without covering a pinned one, in light and dark, and at a narrow window.
 **Spec:** [0020. Float style, pins and autohide](../specs/0020-float-style-pins-autohide/index.md)
 - [x] Design it (spec): `/architect float style, pins and autohide`
-- [ ] Build it: `/develop float style, pins and autohide`
-  - [ ] DOM attributes, startup application, `toggle-ui-style` palette action, and pure edge-reveal geometry (AC-1, AC-3, AC-6)
-  - [ ] Settings › Appearance UI style cards and four autohide switches + PL/EN copy (AC-2, AC-8)
-  - [ ] Float acrylic CSS, dark/system/reduced-motion/narrow rules, four panel pins, and live edge-reveal wiring (AC-4 to AC-7)
+- [x] Build it: `/develop float style, pins and autohide`
+  - [x] DOM attributes, startup application, `toggle-ui-style` palette action, and pure edge-reveal geometry (AC-1, AC-3, AC-6)
+  - [x] Settings › Appearance UI style cards and four autohide switches + PL/EN copy (AC-2, AC-8)
+  - [x] Float acrylic CSS, dark/system/reduced-motion/narrow rules, four panel pins, and live edge-reveal wiring (AC-4 to AC-7)
 - [ ] Verify it: `/check verify float style, pins and autohide`
 - [ ] Test it: `/test float style, pins and autohide`
 

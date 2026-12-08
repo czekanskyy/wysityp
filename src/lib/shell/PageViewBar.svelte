@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "../ui/Icon.svelte";
   import IconButton from "../ui/IconButton.svelte";
   import Menu from "../ui/Menu.svelte";
   import type { MenuEntry } from "../ui/types";
@@ -32,6 +33,10 @@
     onToggleOutside,
     onToggleRound,
     onMenuClose,
+    pinned = false,
+    pinLabel = "",
+    pinTip = "",
+    onTogglePin,
   }: {
     copy: PageViewBarCopy;
     fit: PageFit;
@@ -48,6 +53,10 @@
     onToggleOutside: () => void;
     onToggleRound: () => void;
     onMenuClose?: () => void;
+    pinned?: boolean;
+    pinLabel?: string;
+    pinTip?: string;
+    onTogglePin?: () => void;
   } = $props();
 
   const zoomPercent = $derived(Math.round(zoom * 100));
@@ -138,4 +147,17 @@
     <span class="n" aria-hidden="true">{currentPage}</span>
     <span class="d" aria-hidden="true">{totalPages}</span>
   </span>
+  {#if onTogglePin}
+    <span class="vtb-sep float-only" aria-hidden="true"></span>
+    <button
+      type="button"
+      class="ibtn sm pin float-only"
+      aria-label={pinLabel}
+      title={pinTip || pinLabel}
+      aria-pressed={pinned ? "true" : "false"}
+      onclick={onTogglePin}
+    >
+      <Icon id={pinned ? "pin" : "pinOff"} size="sm" />
+    </button>
+  {/if}
 </div>

@@ -25,6 +25,13 @@
     sidebarWidthForKey,
   } from "./lib/sidebarModel";
   import type { StartupAppearance } from "./lib/appearance";
+  import {
+    FLOAT_HIDE_DELAY_MS,
+    isNearBottomEdge,
+    isNearLeftEdge,
+    isNearTopEdge,
+    panelOffset,
+  } from "./lib/floatLayout";
   import { DEFAULT_RENDER_FONT, DEFAULT_SOURCE_FONT } from "./lib/fonts";
 
   let {
@@ -49,6 +56,7 @@
   /** At 760 px or less the visible sidebar floats over the note (AC-4). */
   let narrow = $state(false);
   let dragging = $state(false);
+  let shellEl = $state<HTMLDivElement | null>(null);
 
   $effect(() => {
     const query = window.matchMedia("(max-width: 760px)");
@@ -69,6 +77,152 @@
     if (!session.startShown || !session.active) return;
     return registerLayer("start", () => session.backToTabs());
   });
+
+  // Float mode: track pinned top/dock heights for sidebar clearance and edge-proximity reveal (spec 0020 AC-6).
+  $effect(() => {
+    const shell = shellEl;
+    if (!shell) return;
+    // Re-bind when switching between start page and note stage or toggling status bar.
+    const startVisible = session.startVisible;
+    const statusBarOn = session.statusBarOn;
+    const isFloat = session.uiStyle === "float";
+    void statusBarOn;
+    if (!isFloat) {
+      shell.style.removeProperty("--top-off");
+      shell.style.removeProperty("--dock-off");
+      return;
+    }
+
+    const topEl = startVisible
+      ? null
+      : shell.querySelector<HTMLElement>("header.top");
+    const sbEl = shell.querySelector<HTMLElement>(":scope > aside.sb");
+    const dockEl = startVisible
+      ? null
+      : shell.querySelector<HTMLElement>(".dock");
+
+    const topOff = () => panelOffset(topEl?.offsetHeight ?? 0);
+    const dockOff = () => panelOffset(dockEl?.offsetHeight ?? 0);
+    const syncOffsets = () => {
+      shell.style.setProperty("--top-off", `${topOff()}px`);
+      shell.style.setProperty("--dock-off", `${dockOff()}px`);
+    };
+    syncOffsets();
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(syncOffsets);
+      if (topEl) ro.observe(topEl);
+      if (dockEl) ro.observe(dockEl);
+    }
+
+    const timers: Partial<
+      Record<"top" | "sb" | "status", ReturnType<typeof setTimeout>>
+    > = {};
+    const clearPanelTimer = (panel: "top" | "sb" | "status") => {
+      const id = timers[panel];
+      if (id !== undefined) {
+        clearTimeout(id);
+        delete timers[panel];
+      }
+    };
+    const isPanelShown = (panel: "top" | "sb" | "status"): boolean =>
+      panel === "top"
+        ? session.floatShowTop
+        : panel === "sb"
+          ? session.floatShowSb
+          : session.floatShowDock;
+
+    const showPanel = (panel: "top" | "sb" | "status", on: boolean) => {
+      clearPanelTimer(panel);
+      if (on) {
+        session.setFloatShow(panel, true);
+        return;
+      }
+      if (!isPanelShown(panel)) return;
+      timers[panel] = setTimeout(() => {
+        delete timers[panel];
+        // An open menu or popover keeps its panel out until dismissed.
+        if (document.querySelector(".menu, .pop") !== null) {
+          showPanel(panel, false);
+          return;
+        }
+        session.setFloatShow(panel, false);
+      }, FLOAT_HIDE_DELAY_MS);
+    };
+
+    const onMove = (event: MouseEvent) => {
+      const shellRect = shell.getBoundingClientRect();
+      const noteEl =
+        shell.querySelector<HTMLElement>(".note-frame") ??
+        shell.querySelector<HTMLElement>("main.stage");
+      const noteRect = noteEl?.getBoundingClientRect() ?? shellRect;
+      const target = event.target instanceof Node ? event.target : null;
+
+      if (session.topAutohide && topEl) {
+        const over =
+          (target !== null && topEl.contains(target)) ||
+          isNearTopEdge(
+            event.clientX,
+            event.clientY,
+            shellRect,
+            noteRect,
+            topEl.offsetHeight,
+            session.floatShowTop,
+          );
+        showPanel("top", over);
+      }
+      if (session.sbAutohide && sbEl && !session.sidebarCollapsed) {
+        const over =
+          (target !== null && sbEl.contains(target)) ||
+          isNearLeftEdge(
+            event.clientX,
+            event.clientY,
+            shellRect,
+            sbEl.offsetWidth,
+            topOff(),
+            dockOff(),
+            session.floatShowSb,
+          );
+        showPanel("sb", over);
+      }
+      if (session.statusAutohide && dockEl) {
+        const over =
+          (target !== null && dockEl.contains(target)) ||
+          isNearBottomEdge(
+            event.clientX,
+            event.clientY,
+            shellRect,
+            noteRect,
+            dockEl.offsetHeight,
+            session.floatShowDock,
+          );
+        showPanel("status", over);
+      }
+    };
+
+    const onLeave = () => {
+      const panels: readonly ("top" | "sb" | "status")[] = [
+        "top",
+        "sb",
+        "status",
+      ];
+      for (const panel of panels) showPanel(panel, false);
+    };
+
+    shell.addEventListener("mousemove", onMove);
+    shell.addEventListener("mouseleave", onLeave);
+    return () => {
+      ro?.disconnect();
+      clearPanelTimer("top");
+      clearPanelTimer("sb");
+      clearPanelTimer("status");
+      shell.removeEventListener("mousemove", onMove);
+      shell.removeEventListener("mouseleave", onLeave);
+    };
+  });
+
+  const sbPin = $derived(session.pinInfo("sb"));
 
   function cssZoom(element: HTMLElement): number {
     const zoom = (element as HTMLElement & { currentCSSZoom?: number })
@@ -118,8 +272,19 @@
 />
 
 <div
-  class={["shell", { "no-sb": session.sidebarCollapsed, narrow, dragging }]}
+  class={[
+    "shell",
+    {
+      "no-sb": session.sidebarCollapsed,
+      narrow,
+      dragging,
+      "top-show": session.floatShowTop,
+      "sb-show": session.floatShowSb,
+      "dock-show": session.floatShowDock,
+    },
+  ]}
   style:--sb-w="{session.sidebarWidth}px"
+  bind:this={shellEl}
 >
   <aside
     class="sb"
@@ -172,8 +337,13 @@
       themeLabel={session.themeTip}
       themeIcon={session.themeIcon}
       onTheme={() => void session.cycleTheme()}
+      pinned={sbPin.pinned}
+      pinLabel={sbPin.label}
+      pinTip={sbPin.tip}
+      onTogglePin={() => void session.togglePanelPin("sb")}
     />
   </aside>
+  <div class="edge-hint eh-left" aria-hidden="true"></div>
   <!-- A focusable separator is an interactive widget (ARIA window splitter). -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div

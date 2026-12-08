@@ -85,6 +85,32 @@ function fakeSession(over: Record<string, unknown> = {}) {
   const session = reactive({
     locale: "pl",
     uiSize: "m",
+    uiStyle: "fixed" as "fixed" | "float",
+    topAutohide: false,
+    sbAutohide: false,
+    statusAutohide: false,
+    vtbAutohide: true,
+    floatShowTop: false,
+    floatShowSb: false,
+    floatShowDock: false,
+    floatShowVtb: false,
+    pinInfo(panel: "top" | "sb" | "status" | "vtb") {
+      const autohide =
+        panel === "top"
+          ? this.topAutohide
+          : panel === "sb"
+            ? this.sbAutohide
+            : panel === "status"
+              ? this.statusAutohide
+              : this.vtbAutohide;
+      return {
+        pinned: !autohide,
+        label: `Przypnij ${panel}`,
+        tip: autohide ? `Przypnij ${panel}` : `Odepnij ${panel}`,
+      };
+    },
+    togglePanelPin: vi.fn(),
+    setFloatShow: vi.fn(),
     rootName: "Semestr 3",
     tabs: [tab] as TabModel[],
     closedTabs: [] as unknown[],
@@ -827,5 +853,46 @@ describe("NoteStage page-view break guides, click-at-end, and Ctrl+Wheel zoom", 
     scroll.dispatchEvent(new Event("scroll"));
     await settle();
     expect(session.closeSpellMenu).toHaveBeenCalledWith(false);
+  });
+
+  // covers: spec 0020 AC-4, AC-5, AC-6
+  it("renders float-mode header, note-frame, edge hints, and pin buttons for top, view bar, and status bar", async () => {
+    const { session } = fakeSession({
+      uiStyle: "float",
+      topAutohide: false,
+      statusAutohide: true,
+      vtbAutohide: true,
+    });
+    mounted = render(NoteStage, { session: session as unknown as Session });
+    await settle();
+
+    expect(document.querySelector("header.top")).not.toBeNull();
+    expect(document.querySelector(".note-frame > .editor")).not.toBeNull();
+    expect(document.querySelector(".edge-hint.eh-top")).not.toBeNull();
+    expect(document.querySelector(".dock-hint")).not.toBeNull();
+
+    const topPin = document.querySelector<HTMLButtonElement>(
+      ".tab-act button.pin.float-only",
+    )!;
+    const vtbPin = document.querySelector<HTMLButtonElement>(
+      ".vtb button.pin.float-only",
+    )!;
+    const statusPin = document.querySelector<HTMLButtonElement>(
+      ".status button.st-pin.float-only",
+    )!;
+    expect(topPin).not.toBeNull();
+    expect(vtbPin).not.toBeNull();
+    expect(statusPin).not.toBeNull();
+
+    expect(topPin.getAttribute("aria-pressed")).toBe("true");
+    expect(vtbPin.getAttribute("aria-pressed")).toBe("false");
+    expect(statusPin.getAttribute("aria-pressed")).toBe("false");
+
+    topPin.click();
+    vtbPin.click();
+    statusPin.click();
+    expect(session.togglePanelPin).toHaveBeenCalledWith("top");
+    expect(session.togglePanelPin).toHaveBeenCalledWith("vtb");
+    expect(session.togglePanelPin).toHaveBeenCalledWith("status");
   });
 });

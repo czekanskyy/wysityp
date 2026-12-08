@@ -55,6 +55,15 @@ function setup(tabs: FakeTab[], over: Record<string, unknown> = {}) {
     activeId: tabs[0]?.id ?? -1,
     closedTabs: [] as number[],
     previewTabsOn: true,
+    topAutohide: false,
+    pinInfo() {
+      return {
+        pinned: !this.topAutohide,
+        label: "Przypnij górny panel",
+        tip: this.topAutohide ? "Przypnij górny panel" : "Odepnij górny panel",
+      };
+    },
+    togglePanelPin: vi.fn(),
     labels: { appName: "WYSITyp", tabClose: "Zamknij kartę" },
     tabCloseTitle: "Zamknij (Ctrl+W)",
     tabsCopy: {
@@ -277,7 +286,7 @@ describe("activating and closing", () => {
 
 // covers: AC-14, AC-16
 describe("the strip's own buttons", () => {
-  it("draws the new note and more buttons only, with no stray menu trigger", () => {
+  it("draws the new note, more, and float-only pin buttons, with no stray menu trigger", () => {
     setup([tab(1), tab(2)]);
     const buttons = [
       ...document.querySelectorAll<HTMLButtonElement>(".tabs button"),
@@ -285,7 +294,9 @@ describe("the strip's own buttons", () => {
     expect(buttons.map((el) => el.getAttribute("aria-label"))).toEqual([
       "Nowa notatka",
       "Więcej",
+      "Przypnij górny panel",
     ]);
+    expect(buttons[2]!.classList.contains("float-only")).toBe(true);
     // The context menu is a point menu: it has no trigger while it is closed.
     expect(
       document.querySelectorAll('.tabs [aria-haspopup="menu"]'),
@@ -298,11 +309,11 @@ describe("the strip's own buttons", () => {
     ).toEqual(["tabs-scroll", "tab-act"]);
   });
 
-  it("draws both buttons at the 28 px size, not the 20 px sidebar size", () => {
+  it("draws action buttons at the 28 px size, not the 20 px sidebar size", () => {
     setup([tab(1)]);
     const buttons =
       document.querySelectorAll<HTMLButtonElement>(".tab-act button");
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(3);
     for (const button of buttons) {
       expect(button.classList.contains("ibtn")).toBe(true);
       expect(button.classList.contains("sm")).toBe(true);

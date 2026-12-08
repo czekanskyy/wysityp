@@ -46,6 +46,17 @@ function fake(over: Record<string, unknown> = {}) {
     statusPath: "a.typ",
     diagnosticCounts: { errors: 0, warnings: 0 },
     problemsOpen: false,
+    statusAutohide: false,
+    pinInfo() {
+      return {
+        pinned: !this.statusAutohide,
+        label: "Przypnij dolny pasek",
+        tip: this.statusAutohide
+          ? "Przypnij dolny pasek"
+          : "Odepnij dolny pasek",
+      };
+    },
+    togglePanelPin: vi.fn(),
     settings: { typst_version: "0.13.1" } as { typst_version: string } | null,
     statusCopy: {
       saved: "Zapisano",
