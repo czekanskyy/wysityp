@@ -2672,6 +2672,7 @@ export function structureResult(
     shift,
     false,
     state.facet(prefsFacet).listContinue,
+    page.rendered,
   );
   if (key === "Tab") return { consume: true, edit };
   return { consume: edit !== null, edit };

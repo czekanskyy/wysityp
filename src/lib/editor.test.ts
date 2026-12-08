@@ -122,6 +122,29 @@ describe("rendered editor state", () => {
     expect(tab.edit).toBeNull();
     expect(structureResult(prose, "Tab", false, true).consume).toBe(false);
   });
+
+  it("inserts a blank line on Enter in rendered prose and a single newline in source view", () => {
+    const page = createEditorState("Pierwsza linia", { rendered: true });
+    const pageAtEnd = page.update({
+      selection: { anchor: page.doc.length },
+    }).state;
+    const pageEnter = structureResult(pageAtEnd, "Enter", false, false);
+    expect(pageEnter.consume).toBe(true);
+    expect(pageEnter.edit).toEqual({
+      from: page.doc.length,
+      to: page.doc.length,
+      insert: "\n\n",
+      selection: page.doc.length + 2,
+    });
+
+    const source = createEditorState("Pierwsza linia", { rendered: false });
+    const sourceAtEnd = source.update({
+      selection: { anchor: source.doc.length },
+    }).state;
+    const sourceEnter = structureResult(sourceAtEnd, "Enter", false, false);
+    expect(sourceEnter.consume).toBe(false);
+    expect(sourceEnter.edit).toBeNull();
+  });
 });
 
 function wraps(state: EditorState): boolean {

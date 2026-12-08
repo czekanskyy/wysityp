@@ -2653,10 +2653,58 @@ function numberedItemEdit(
   return { from: caret, to: caret, insert, selection: caret + insert.length };
 }
 
+function insideInlineProtected(spans: Span[], caret: number): boolean {
+  return spans.some(
+    (span) =>
+      span.closed &&
+      (span.kind === "math" || span.kind === "raw" || span.kind === "table") &&
+      caret > span.from &&
+      caret < span.to,
+  );
+}
+
+/**
+ * In Page (rendered) view, Enter on a prose paragraph inserts a blank line
+ * (`\n\n`) so Typst starts a new paragraph when viewed as source, previewed,
+ * or exported to PDF. Empty lines, line starts, explicit Typst line breaks
+ * (`\`), fenced code openers, and inline math/raw/table ranges keep a single
+ * newline.
+ */
+function renderedParagraphBreak(
+  source: string,
+  selectionFrom: number,
+  selectionTo: number,
+  spans: Span[],
+): StructureEdit | null {
+  const fromSpan = innermostBlock(spans, selectionFrom, source.length);
+  if (!fromSpan || fromSpan.kind !== "body") return null;
+  if (insideInlineProtected(spans, selectionFrom)) return null;
+  if (selectionTo !== selectionFrom) {
+    const toSpan = innermostBlock(spans, selectionTo, source.length);
+    if (!toSpan || toSpan.kind !== "body") return null;
+    if (insideInlineProtected(spans, selectionTo)) return null;
+  }
+  const before = source.slice(lineStart(source, selectionFrom), selectionFrom);
+  const trimmedStart = before.trimStart();
+  if (trimmedStart === "") return null;
+  if (trimmedStart.startsWith("```") || trimmedStart.trimEnd() === "$") {
+    return null;
+  }
+  if (/(?:^|[^\\])\\$/.test(before.trimEnd())) return null;
+  return {
+    from: selectionFrom,
+    to: selectionTo,
+    insert: "\n\n",
+    selection: selectionFrom + 2,
+  };
+}
+
 /**
  * The one source edit for Enter, Backspace, or Tab. `null` means the key
  * is left to CodeMirror. Tab still must not move focus; the keymap owns that.
  * With `listContinue` off, Enter in a list item is left to CodeMirror too.
+ * With `rendered` on (Page view), Enter in a prose paragraph inserts `\n\n`
+ * so Typst actually starts a new paragraph on the rendered page.
  */
 export function structureKey(
   source: string,
@@ -2667,9 +2715,15 @@ export function structureKey(
   shift: boolean,
   composing: boolean,
   listContinue = true,
+  rendered = false,
 ): StructureEdit | null {
   if (composing) return null;
-  if (selectionFrom !== selectionTo) return null;
+  if (selectionFrom !== selectionTo) {
+    if (rendered && key === "Enter" && !shift) {
+      return renderedParagraphBreak(source, selectionFrom, selectionTo, spans);
+    }
+    return null;
+  }
   const caret = selectionFrom;
   const span = innermostBlock(spans, caret, source.length);
   if (key === "Enter" && listContinue) {
@@ -2756,6 +2810,9 @@ export function structureKey(
     let at = caret;
     if (source[span.to - 1] === "]" && caret >= span.to - 1) at = span.to - 1;
     return { from: at, to: at, insert: "\n", selection: at + 1 };
+  }
+  if (span.kind === "body" && rendered && !shift) {
+    return renderedParagraphBreak(source, caret, caret, spans);
   }
   return null;
 }

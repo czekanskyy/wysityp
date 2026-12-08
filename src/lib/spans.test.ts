@@ -452,6 +452,7 @@ describe("structure keys", () => {
     shift = false,
     composing = false,
     listContinue = true,
+    rendered = false,
   ) {
     const spans = classifySpans(source, 0, source.length).spans;
     return structureKey(
@@ -463,6 +464,7 @@ describe("structure keys", () => {
       shift,
       composing,
       listContinue,
+      rendered,
     );
   }
 
@@ -613,6 +615,136 @@ describe("structure keys", () => {
     const spans = classifySpans(source, 0, source.length).spans;
     expect(structureKey(source, 2, 4, spans, "Enter", false, false)).toBeNull();
     expect(structureKey(source, 2, 2, spans, "Enter", false, true)).toBeNull();
+  });
+
+  it("inserts a Typst paragraph break on Enter in rendered prose only", () => {
+    const line = "Pierwsza linia";
+    expect(edit(line, line.length, "Enter", false, false, true, true)).toEqual({
+      from: line.length,
+      to: line.length,
+      insert: "\n\n",
+      selection: line.length + 2,
+    });
+    expect(
+      edit(line, line.length, "Enter", false, false, true, false),
+    ).toBeNull();
+    expect(
+      edit(line, line.length, "Enter", true, false, true, true),
+    ).toBeNull();
+
+    const withNewline = "Pierwsza linia\n";
+    expect(
+      edit(withNewline, line.length, "Enter", false, false, true, true),
+    ).toEqual({
+      from: line.length,
+      to: line.length,
+      insert: "\n\n",
+      selection: line.length + 2,
+    });
+
+    const split = "Pierwsza druga";
+    expect(edit(split, 9, "Enter", false, false, true, true)).toEqual({
+      from: 9,
+      to: 9,
+      insert: "\n\n",
+      selection: 11,
+    });
+
+    const spans = classifySpans(split, 0, split.length).spans;
+    expect(
+      structureKey(
+        split,
+        9,
+        split.length,
+        spans,
+        "Enter",
+        false,
+        false,
+        true,
+        true,
+      ),
+    ).toEqual({
+      from: 9,
+      to: split.length,
+      insert: "\n\n",
+      selection: 11,
+    });
+    expect(
+      structureKey(
+        split,
+        0,
+        split.length,
+        spans,
+        "Enter",
+        false,
+        false,
+        true,
+        true,
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps a single newline on blank lines, line starts, directives, code, math, and explicit breaks in rendered view", () => {
+    expect(edit("Pierwsza\n", 9, "Enter", false, false, true, true)).toBeNull();
+    expect(
+      edit("Pierwsza\n\n", 10, "Enter", false, false, true, true),
+    ).toBeNull();
+    expect(
+      edit("Pierwsza\nDruga", 9, "Enter", false, false, true, true),
+    ).toBeNull();
+    expect(edit("Pierwsza", 0, "Enter", false, false, true, true)).toBeNull();
+    expect(edit("Linia \\", 7, "Enter", false, false, true, true)).toBeNull();
+    expect(
+      edit("Ścieżka C:\\\\", 12, "Enter", false, false, true, true)?.insert,
+    ).toBe("\n\n");
+    expect(
+      edit("#set text(size: 11pt)", 21, "Enter", false, false, true, true),
+    ).toBeNull();
+    expect(
+      edit("// komentarz", 12, "Enter", false, false, true, true),
+    ).toBeNull();
+    expect(edit("```typ", 6, "Enter", false, false, true, true)).toBeNull();
+    expect(edit("$", 1, "Enter", false, false, true, true)).toBeNull();
+
+    const inlineMath = "Wzór $x + y$";
+    expect(
+      edit(
+        inlineMath,
+        inlineMath.indexOf("+"),
+        "Enter",
+        false,
+        false,
+        true,
+        true,
+      ),
+    ).toBeNull();
+    expect(
+      edit(inlineMath, inlineMath.length, "Enter", false, false, true, true)
+        ?.insert,
+    ).toBe("\n\n");
+
+    const blockMath = "$\n  x + y\n$";
+    expect(edit(blockMath, 8, "Enter", false, false, true, true)).toBeNull();
+
+    const inlineRaw = "Kod `foo`";
+    expect(
+      edit(
+        inlineRaw,
+        inlineRaw.indexOf("o", 5),
+        "Enter",
+        false,
+        false,
+        true,
+        true,
+      ),
+    ).toBeNull();
+    expect(
+      edit(inlineRaw, inlineRaw.length, "Enter", false, false, true, true)
+        ?.insert,
+    ).toBe("\n\n");
+
+    const fenced = "```typ\nlet x = 1\n```";
+    expect(edit(fenced, 14, "Enter", false, false, true, true)).toBeNull();
   });
 });
 
