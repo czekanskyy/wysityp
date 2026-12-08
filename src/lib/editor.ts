@@ -71,10 +71,14 @@ import {
   codeBlockSkeleton,
   dollarEdit,
   linkSkeleton,
+  mathEnterEdit,
   mathSkeleton,
+  mathSpaceBackspaceEdit,
+  mathSpaceEdit,
   symbolInsertion,
   tableSkeleton,
 } from "./insert";
+import { tokenizeTypst, type SyntaxClass } from "./typstSyntax";
 import type { SymbolText } from "./insert";
 import {
   MATH_SIZE_PT,
@@ -2519,6 +2523,82 @@ const spellField = StateField.define<SpellState>({
   },
 });
 
+const syntaxMarkCache = new Map<SyntaxClass, Decoration>();
+
+function syntaxMark(cls: SyntaxClass): Decoration {
+  let mark = syntaxMarkCache.get(cls);
+  if (!mark) {
+    mark = Decoration.mark({ class: cls });
+    syntaxMarkCache.set(cls, mark);
+  }
+  return mark;
+}
+
+function buildSyntaxDecorations(source: string): DecorationSet {
+  const tokens = tokenizeTypst(source);
+  if (tokens.length === 0) return Decoration.none;
+  const builder = new RangeSetBuilder<Decoration>();
+  for (const token of tokens) {
+    builder.add(token.from, token.to, syntaxMark(token.cls));
+  }
+  return builder.finish();
+}
+
+const syntaxField = StateField.define<DecorationSet>({
+  create(state) {
+    if (state.field(pageField, false)?.rendered) return Decoration.none;
+    return buildSyntaxDecorations(state.doc.toString());
+  },
+  update(value, tr) {
+    const prevRendered =
+      tr.startState.field(pageField, false)?.rendered ?? false;
+    const nextRendered = tr.state.field(pageField, false)?.rendered ?? false;
+    if (nextRendered) return Decoration.none;
+    if (!tr.docChanged && prevRendered === nextRendered) return value;
+    return buildSyntaxDecorations(tr.newDoc.toString());
+  },
+});
+
+function runMathEnter(view: EditorView): boolean {
+  if (!view.state.facet(prefsFacet).autopair) return false;
+  if (view.state.selection.ranges.length !== 1) return false;
+  const { from, to } = view.state.selection.main;
+  const page = view.state.field(pageField, false);
+  const edit = mathEnterEdit(
+    view.state.doc.toString(),
+    from,
+    to,
+    page?.spans ?? [],
+  );
+  if (!edit) return false;
+  view.dispatch({
+    changes: { from: edit.from, to: edit.to, insert: edit.insert },
+    selection: { anchor: edit.selection },
+    userEvent: "input.type",
+  });
+  return true;
+}
+
+function runMathSpaceBackspace(view: EditorView): boolean {
+  if (!view.state.facet(prefsFacet).autopair) return false;
+  if (view.state.selection.ranges.length !== 1) return false;
+  const { from, to } = view.state.selection.main;
+  const page = view.state.field(pageField, false);
+  const edit = mathSpaceBackspaceEdit(
+    view.state.doc.toString(),
+    from,
+    to,
+    page?.spans ?? [],
+  );
+  if (!edit) return false;
+  view.dispatch({
+    changes: { from: edit.from, to: edit.to, insert: edit.insert },
+    selection: { anchor: edit.selection },
+    userEvent: "delete.backward",
+  });
+  return true;
+}
+
 function mathSelection(
   tr: Transaction,
 ): TransactionSpec | readonly TransactionSpec[] {
@@ -2719,6 +2799,10 @@ function editorExtensions(
     suggestCompartment.of(suggestExtensions(live, prefs.autocomplete)),
     pageField,
     spellField,
+    syntaxField,
+    EditorView.decorations.compute([syntaxField], (state) =>
+      state.field(syntaxField),
+    ),
     EditorView.decorations.compute(
       [pageField],
       (state) => state.field(pageField).inline,
@@ -2758,9 +2842,15 @@ function editorExtensions(
           run: (view) =>
             (completionStatus(view.state) === "active" &&
               acceptCompletion(view)) ||
+            runMathEnter(view) ||
             runStructure("Enter", false)(view),
         },
-        { key: "Backspace", run: runStructure("Backspace", false) },
+        {
+          key: "Backspace",
+          run: (view) =>
+            runMathSpaceBackspace(view) ||
+            runStructure("Backspace", false)(view),
+        },
         {
           key: "Tab",
           run: (view) =>
@@ -2778,16 +2868,16 @@ function editorExtensions(
     ),
     keysCompartment.of(keysExtension(options?.keys ?? DEFAULT_BINDINGS, live)),
     EditorView.inputHandler.of((view, from, to, text) => {
-      if (text !== "$" || view.composing) return false;
+      if ((text !== "$" && text !== " ") || view.composing) return false;
       if (!view.state.facet(prefsFacet).autopair) return false;
       if (view.state.selection.ranges.length !== 1) return false;
       const page = view.state.field(pageField, false);
-      const edit = dollarEdit(
-        view.state.doc.toString(),
-        from,
-        to,
-        page?.spans ?? [],
-      );
+      const source = view.state.doc.toString();
+      const spans = page?.spans ?? [];
+      const edit =
+        text === "$"
+          ? dollarEdit(source, from, to, spans)
+          : mathSpaceEdit(source, from, to, spans);
       if (!edit) return false;
       view.dispatch({
         changes: { from: edit.from, to: edit.to, insert: edit.insert },

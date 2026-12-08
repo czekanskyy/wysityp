@@ -3,7 +3,10 @@ import {
   codeBlockSkeleton,
   dollarEdit,
   linkSkeleton,
+  mathEnterEdit,
   mathSkeleton,
+  mathSpaceBackspaceEdit,
+  mathSpaceEdit,
   mathSymbolInsertion,
   symbolInsertion,
   tableSkeleton,
@@ -521,5 +524,97 @@ describe("mathSymbolInsertion", () => {
       insert: "α",
       caret: 5,
     });
+  });
+});
+
+describe("mathSpaceEdit, mathSpaceBackspaceEdit, and mathEnterEdit", () => {
+  it("pads both sides with a space inside an empty $$ pair", () => {
+    const src = "$$";
+    const spans = classifySpans(src, 0, src.length).spans;
+    expect(mathSpaceEdit(src, 1, 1, spans)).toEqual({
+      from: 1,
+      to: 1,
+      insert: "  ",
+      selection: 2,
+    });
+  });
+
+  it("does not double-pad between two adjacent math blocks $a$|$b$", () => {
+    const src = "$a$$b$";
+    const spans = classifySpans(src, 0, src.length).spans;
+    expect(mathSpaceEdit(src, 3, 3, spans)).toBeNull();
+  });
+
+  it("ignores escaped dollars, non-empty selections, and non-empty math", () => {
+    expect(mathSpaceEdit("\\$$", 2, 2, [mathSpan(1, 3)])).toBeNull();
+    expect(mathSpaceEdit("$$", 0, 1, [mathSpan(0, 2)])).toBeNull();
+    const nonEmpty = "$x$";
+    expect(
+      mathSpaceEdit(nonEmpty, 2, 2, classifySpans(nonEmpty, 0, 3).spans),
+    ).toBeNull();
+  });
+
+  it("deletes both symmetric spaces on Backspace inside '$ | $'", () => {
+    const src = "$  $";
+    const spans = classifySpans(src, 0, src.length).spans;
+    expect(mathSpaceBackspaceEdit(src, 2, 2, spans)).toEqual({
+      from: 1,
+      to: 3,
+      insert: "",
+      selection: 1,
+    });
+  });
+
+  it("does not trigger symmetric Backspace when math has content or wrong caret", () => {
+    const src = "$ x $";
+    const spans = classifySpans(src, 0, src.length).spans;
+    expect(mathSpaceBackspaceEdit(src, 2, 2, spans)).toBeNull();
+    expect(mathSpaceBackspaceEdit("$  $", 1, 1, [mathSpan(0, 4)])).toBeNull();
+  });
+
+  it("expands $$ and '$  $' on Enter into a three-line block with tab indent", () => {
+    const empty = "$$";
+    expect(
+      mathEnterEdit(empty, 1, 1, classifySpans(empty, 0, empty.length).spans),
+    ).toEqual({
+      from: 1,
+      to: 1,
+      insert: "\n\t\n",
+      selection: 3,
+    });
+
+    const padded = "$  $";
+    expect(
+      mathEnterEdit(
+        padded,
+        2,
+        2,
+        classifySpans(padded, 0, padded.length).spans,
+      ),
+    ).toEqual({
+      from: 1,
+      to: 3,
+      insert: "\n\t\n",
+      selection: 3,
+    });
+  });
+
+  it("preserves outer line indentation when expanding $$ with Enter", () => {
+    const indented = "  $$";
+    const spans = classifySpans(indented, 0, indented.length).spans;
+    expect(mathEnterEdit(indented, 3, 3, spans)).toEqual({
+      from: 3,
+      to: 3,
+      insert: "\n  \t\n  ",
+      selection: 7,
+    });
+    const out = indented.slice(0, 3) + "\n  \t\n  " + indented.slice(3);
+    expect(out).toBe("  $\n  \t\n  $");
+  });
+
+  it("does not expand Enter between adjacent math blocks $a$|$b$", () => {
+    const src = "$a$$b$";
+    const spans = classifySpans(src, 0, src.length).spans;
+    expect(mathEnterEdit(src, 3, 3, spans)).toBeNull();
   });
 });

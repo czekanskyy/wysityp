@@ -8,6 +8,12 @@ export type DollarEdit = {
   selection: number;
 };
 
+function isEscaped(source: string, pos: number): boolean {
+  let slashes = 0;
+  for (let i = pos - 1; i >= 0 && source[i] === "\\"; i -= 1) slashes += 1;
+  return slashes % 2 === 1;
+}
+
 /**
  * Typing `$` inserts a pair and leaves the caret inside.
  * Typing `$` when the next character is the closer steps over it.
@@ -37,9 +43,118 @@ export function dollarEdit(
   if (next === "$" && (prev === "$" || inside)) {
     return { from, to, insert: "", selection: from + 1 };
   }
-  if (prev === "\\") return null;
+  if (isEscaped(source, from)) return null;
   if (inside) return null;
   return { from, to, insert: "$$", selection: from + 1 };
+}
+
+/**
+ * Pressing Space inside an empty equation `$|$` pads both sides to `$ | $`
+ * so the student immediately types a Typst display equation.
+ */
+export function mathSpaceEdit(
+  source: string,
+  from: number,
+  to: number,
+  spans: Span[],
+): DollarEdit | null {
+  if (from !== to || from <= 0 || from >= source.length) return null;
+  const openPos = from - 1;
+  const closePos = from;
+  if (
+    source[openPos] !== "$" ||
+    source[closePos] !== "$" ||
+    isEscaped(source, openPos)
+  ) {
+    return null;
+  }
+  const isEmptyMath = spans.some(
+    (span) =>
+      span.kind === "math" &&
+      span.closed &&
+      span.from === openPos &&
+      span.to === closePos + 1,
+  );
+  if (!isEmptyMath) return null;
+  return { from, to, insert: "  ", selection: from + 1 };
+}
+
+/**
+ * Pressing Backspace in the middle of `$ | $` removes both symmetric spaces,
+ * returning cleanly to `$|$`.
+ */
+export function mathSpaceBackspaceEdit(
+  source: string,
+  from: number,
+  to: number,
+  spans: Span[],
+): DollarEdit | null {
+  if (from !== to || from < 2 || from + 1 >= source.length) return null;
+  const openPos = from - 2;
+  const closePos = from + 1;
+  if (
+    source[openPos] !== "$" ||
+    source[from - 1] !== " " ||
+    source[from] !== " " ||
+    source[closePos] !== "$" ||
+    isEscaped(source, openPos)
+  ) {
+    return null;
+  }
+  const isPaddedEmptyMath = spans.some(
+    (span) =>
+      span.kind === "math" &&
+      span.closed &&
+      span.from === openPos &&
+      span.to === closePos + 1,
+  );
+  if (!isPaddedEmptyMath) return null;
+  return { from: from - 1, to: from + 1, insert: "", selection: from - 1 };
+}
+
+/**
+ * Pressing Enter inside an empty or space-padded equation (`$|$` or `$ | $`)
+ * expands it into a 3-line display equation block like VSCode:
+ * `$` on the first line, `<indent>\t|` on the second, `<indent>$` on the third.
+ */
+export function mathEnterEdit(
+  source: string,
+  from: number,
+  to: number,
+  spans: Span[],
+): DollarEdit | null {
+  if (from !== to || from <= 0 || from >= source.length) return null;
+  let openPos = from - 1;
+  while (openPos >= 0 && source[openPos] === " ") openPos -= 1;
+  if (openPos < 0 || source[openPos] !== "$" || isEscaped(source, openPos)) {
+    return null;
+  }
+  let closePos = from;
+  while (closePos < source.length && source[closePos] === " ") closePos += 1;
+  if (closePos >= source.length || source[closePos] !== "$") return null;
+
+  const isEmptyMath = spans.some(
+    (span) =>
+      span.kind === "math" &&
+      span.closed &&
+      span.from === openPos &&
+      span.to === closePos + 1,
+  );
+  if (!isEmptyMath) return null;
+
+  let lineStart = openPos;
+  while (lineStart > 0 && source[lineStart - 1] !== "\n") lineStart -= 1;
+  let indentEnd = lineStart;
+  while (
+    indentEnd < openPos &&
+    (source[indentEnd] === " " || source[indentEnd] === "\t")
+  ) {
+    indentEnd += 1;
+  }
+  const indent = source.slice(lineStart, indentEnd);
+  const insert = `\n${indent}\t\n${indent}`;
+  const selection = openPos + 1 + 1 + indent.length + 1;
+  return { from: openPos + 1, to: closePos, insert, selection };
 }
 
 /** What a symbol insertion needs: the Typst name and the glyph. */

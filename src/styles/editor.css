@@ -718,6 +718,168 @@ input.cm-tbl-cell:focus {
   border-radius: var(--radius-xs);
 }
 
+/* Source view Typst syntax theme (One Light / One Dark inspired, harmonised
+   with Papier light, dark, and system-dark surfaces). */
+.cm-editor {
+  tab-size: 2;
+  --ed-syn-com: #7c828d;
+  --ed-syn-kw: #a626a4;
+  --ed-syn-bool: #986801;
+  --ed-syn-fn: #3566d6;
+  --ed-syn-param: #c93b2b;
+  --ed-syn-var: #2f3540;
+  --ed-syn-str: #377c37;
+  --ed-syn-num: #986801;
+  --ed-syn-op: #01759e;
+  --ed-syn-punct: #767d87;
+  --ed-syn-lbl: #01759e;
+  --ed-syn-link: #2a4fbf;
+  --ed-syn-raw: #3b2f63;
+  --ed-syn-esc: #986801;
+  --ed-syn-mk: #878c94;
+  --ed-syn-heading: #b8332a;
+  --ed-syn-heading-mk: #c93b2b;
+  --ed-syn-math: #7c3aad;
+  --ed-syn-math-delim: #a626a4;
+}
+
+[data-theme="dark"] .cm-editor {
+  --ed-syn-com: #7f848e;
+  --ed-syn-kw: #c678dd;
+  --ed-syn-bool: #d19a66;
+  --ed-syn-fn: #61afef;
+  --ed-syn-param: #e06c75;
+  --ed-syn-var: #d7dae0;
+  --ed-syn-str: #98c379;
+  --ed-syn-num: #d19a66;
+  --ed-syn-op: #56b6c2;
+  --ed-syn-punct: #848b98;
+  --ed-syn-lbl: #56b6c2;
+  --ed-syn-link: #8aa6f2;
+  --ed-syn-raw: #d6d0ee;
+  --ed-syn-esc: #e5c07b;
+  --ed-syn-mk: #7f848e;
+  --ed-syn-heading: #e06c75;
+  --ed-syn-heading-mk: #e5c07b;
+  --ed-syn-math: #e5c07b;
+  --ed-syn-math-delim: #c678dd;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .cm-editor {
+    --ed-syn-com: #7f848e;
+    --ed-syn-kw: #c678dd;
+    --ed-syn-bool: #d19a66;
+    --ed-syn-fn: #61afef;
+    --ed-syn-param: #e06c75;
+    --ed-syn-var: #d7dae0;
+    --ed-syn-str: #98c379;
+    --ed-syn-num: #d19a66;
+    --ed-syn-op: #56b6c2;
+    --ed-syn-punct: #848b98;
+    --ed-syn-lbl: #56b6c2;
+    --ed-syn-link: #8aa6f2;
+    --ed-syn-raw: #d6d0ee;
+    --ed-syn-esc: #e5c07b;
+    --ed-syn-mk: #7f848e;
+    --ed-syn-heading: #e06c75;
+    --ed-syn-heading-mk: #e5c07b;
+    --ed-syn-math: #e5c07b;
+    --ed-syn-math-delim: #c678dd;
+  }
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-com {
+  color: var(--ed-syn-com);
+  font-style: italic;
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-kw {
+  color: var(--ed-syn-kw);
+  font-weight: 500;
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-bool {
+  color: var(--ed-syn-bool);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-fn {
+  color: var(--ed-syn-fn);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-param {
+  color: var(--ed-syn-param);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-var {
+  color: var(--ed-syn-var);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-str {
+  color: var(--ed-syn-str);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-num {
+  color: var(--ed-syn-num);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-op {
+  color: var(--ed-syn-op);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-punct {
+  color: var(--ed-syn-punct);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-lbl {
+  color: var(--ed-syn-lbl);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-link {
+  color: var(--ed-syn-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-raw {
+  color: var(--ed-syn-raw);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-esc {
+  color: var(--ed-syn-esc);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-mk {
+  color: var(--ed-syn-mk);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-heading-mk {
+  color: var(--ed-syn-heading-mk);
+  font-weight: 700;
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-heading {
+  color: var(--ed-syn-heading);
+  font-weight: 700;
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-strong {
+  font-weight: 700;
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-emph {
+  font-style: italic;
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-math {
+  color: var(--ed-syn-math);
+}
+
+.cm-editor:not(.cm-rendered) .cm-syn-math-delim {
+  color: var(--ed-syn-math-delim);
+  font-weight: 600;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cm-editor .cm-tooltip.cm-tooltip-autocomplete,
   .cm-editor .cm-tooltip.cm-completionInfo {

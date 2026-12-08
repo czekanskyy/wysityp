@@ -2914,4 +2914,115 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       }
     });
   });
+
+  describe("math $$ space/enter autopairing and source syntax highlighting", () => {
+    it("pads $$ with spaces on Space, collapses on Backspace, and expands to 3 indented lines on Enter", () => {
+      const { handle, host } = mountEditor("", {
+        rendered: false,
+        prefs: { ...EDITOR_PREF_DEFAULTS, autopair: true },
+      });
+      try {
+        // Use createEditorState + typeChar for $ then Space
+        let state = createEditorState("", {
+          rendered: false,
+          prefs: { ...EDITOR_PREF_DEFAULTS, autopair: true },
+        });
+        state = typeChar(state, "$");
+        expect(state.doc.toString()).toBe("$$");
+        expect(state.selection.main.head).toBe(1);
+
+        state = typeChar(state, " ");
+        expect(state.doc.toString()).toBe("$  $");
+        expect(state.selection.main.head).toBe(2);
+
+        // With autopair off, Space inside $$ only inserts one space
+        let offState = createEditorState("$$", {
+          rendered: false,
+          prefs: { ...EDITOR_PREF_DEFAULTS, autopair: false },
+        });
+        offState = offState.update({ selection: { anchor: 1 } }).state;
+        offState = typeChar(offState, " ");
+        expect(offState.doc.toString()).toBe("$ $");
+
+        // Real EditorView Enter and Backspace keymap behavior
+        const content = host.querySelector<HTMLElement>(".cm-content")!;
+        handle.setText("$  $");
+        handle.setSelection(2);
+        content.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Backspace",
+            code: "Backspace",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(handle.getText()).toBe("$$");
+        expect(handle.getState().selection.main.head).toBe(1);
+
+        // Enter inside $$ expands into $\n\t\n$ with caret right after \t
+        content.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            code: "Enter",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(handle.getText()).toBe("$\n\t\n$");
+        expect(handle.getState().selection.main.head).toBe(3);
+
+        // Enter inside indented '$  $' also expands cleanly preserving indent
+        handle.setText("  $  $");
+        handle.setSelection(4);
+        content.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            code: "Enter",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        expect(handle.getText()).toBe("  $\n  \t\n  $");
+        expect(handle.getState().selection.main.head).toBe(7);
+      } finally {
+        handle.destroy();
+        host.remove();
+      }
+    });
+
+    it("highlights Typst syntax tokens in source mode and clears them in rendered mode", () => {
+      const sample = [
+        "= Wykład 1",
+        "// komentarz",
+        '#set text(lang: "pl", size: 11pt)',
+        "#let f(x) = x + 1",
+        "$ sum_(i=1)^n x_i $",
+      ].join("\n");
+      const { handle, host } = mountEditor(sample, { rendered: false });
+      try {
+        expect(host.querySelector(".cm-syn-heading")).not.toBeNull();
+        expect(host.querySelector(".cm-syn-com")).not.toBeNull();
+        expect(host.querySelector(".cm-syn-kw")).not.toBeNull();
+        expect(host.querySelector(".cm-syn-fn")).not.toBeNull();
+        expect(host.querySelector(".cm-syn-param")).not.toBeNull();
+        expect(host.querySelector(".cm-syn-str")).not.toBeNull();
+        expect(host.querySelector(".cm-syn-num")).not.toBeNull();
+        expect(host.querySelector(".cm-syn-math-delim")).not.toBeNull();
+
+        // Switching to rendered mode removes source syntax marks cleanly.
+        handle.setRendered(true);
+        expect(host.querySelector(".cm-syn-kw")).toBeNull();
+        expect(host.querySelector(".cm-syn-fn")).toBeNull();
+        expect(host.querySelector(".cm-syn-math-delim")).toBeNull();
+
+        // Switching back to source/split restores them immediately.
+        handle.setRendered(false);
+        expect(host.querySelector(".cm-syn-kw")).not.toBeNull();
+        expect(host.querySelector(".cm-syn-fn")).not.toBeNull();
+      } finally {
+        handle.destroy();
+        host.remove();
+      }
+    });
+  });
 });
