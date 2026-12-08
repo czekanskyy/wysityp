@@ -456,7 +456,9 @@
       if (!session.floatShowVtb) return;
       hideTimer = setTimeout(() => {
         hideTimer = null;
-        if (document.querySelector(".menu, .pop") !== null) {
+        if (
+          rail?.querySelector('[aria-haspopup][aria-expanded="true"]') !== null
+        ) {
           showVtb(false);
           return;
         }
@@ -481,6 +483,7 @@
     rail?.addEventListener("mouseleave", onLeave);
     return () => {
       clearHide();
+      session.setFloatShow("vtb", false);
       ed.removeEventListener("mousemove", onMove);
       ed.removeEventListener("mouseleave", onLeave);
       rail?.removeEventListener("mouseenter", onEnterRail);
@@ -735,7 +738,9 @@
   >
     <ProblemsPanel
       {session}
-      {stageEl}
+      stageEl={session.uiStyle === "float"
+        ? (stageEl?.closest<HTMLElement>(".shell") ?? stageEl)
+        : stageEl}
       onDraggingChange={(next) => (problemsDragging = next)}
     />
     {#if session.statusBarOn}

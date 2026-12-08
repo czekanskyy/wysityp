@@ -223,6 +223,12 @@ button.menu-item.danger .menu-ic {
   animation: pop-in 0.14s ease-out;
 }
 
+.pop[popover] {
+  margin: 0;
+  inset: auto;
+  padding: 0;
+}
+
 .pop-arrow {
   position: absolute;
   top: -6px;
@@ -3501,8 +3507,18 @@ html[data-ui="float"] .sb-resize {
   margin: 0;
 }
 
-html[data-ui="float"] .sb-edge {
+html[data-ui="float"] .shell:not(.no-sb) > .sb-edge {
   display: none;
+}
+
+html[data-ui="float"] .shell.no-sb > .sb-edge {
+  left: 6px;
+  background: var(--glass-noise), var(--glass-bg);
+  border-color: var(--glass-line);
+  border-radius: var(--glass-r);
+  box-shadow: var(--card-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
 }
 
 html[data-ui="float"] .note-frame {
@@ -3600,7 +3616,9 @@ html[data-ui="float"]:not([data-vtb-auto]) .vtb {
 /* Hidden off-edge until pointer nears or keyboard focus / open menu / problems holds it open. */
 html[data-ui="float"][data-top-auto]
   .shell:not(.top-show)
-  header.top:not(:has(input:focus, :focus-visible, [aria-expanded="true"])) {
+  header.top:not(
+    :has(input:focus, :focus-visible, [aria-haspopup][aria-expanded="true"])
+  ) {
   transform: translateY(calc(-100% - 16px));
   opacity: 0;
   pointer-events: none;
@@ -3611,7 +3629,9 @@ html[data-ui="float"][data-top-auto]
 
 html[data-ui="float"][data-sb-auto]
   .shell:not(.sb-show)
-  > .sb:not(:has(input:focus, :focus-visible, [aria-expanded="true"])) {
+  > .sb:not(
+    :has(input:focus, :focus-visible, [aria-haspopup][aria-expanded="true"])
+  ) {
   transform: translateX(calc(-100% - 16px));
   opacity: 0;
   pointer-events: none;
@@ -3633,7 +3653,7 @@ html[data-ui="float"][data-status-auto]
 
 html[data-ui="float"][data-vtb-auto]
   .rail:not(.vtb-show)
-  .vtb:not(:has([aria-expanded="true"], :focus-visible)) {
+  .vtb:not(:has([aria-haspopup][aria-expanded="true"], :focus-visible)) {
   transform: translate(calc(100% + 18px), -50%);
   opacity: 0;
   pointer-events: none;
@@ -3704,7 +3724,7 @@ html[data-ui="float"] .shell:has(.dock.pb-open) .dock-hint {
 
 html[data-ui="float"][data-vtb-auto] .rail.vtb-show::after,
 html[data-ui="float"][data-vtb-auto]
-  .rail:has(.vtb [aria-expanded="true"])::after {
+  .rail:has(.vtb [aria-haspopup][aria-expanded="true"])::after {
   opacity: 0;
 }
 
@@ -3904,14 +3924,33 @@ html[data-ui="float"] .diag-box {
     box-shadow: var(--glass-shadow);
   }
 
+  html[data-ui="float"] .shell .sb-resize {
+    display: none;
+  }
+
   html[data-ui="float"] .shell.no-sb > .sb {
     box-shadow: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html[data-ui="float"] :is(header.top, .dock, .vtb, .problems, .shell > .sb) {
+  html[data-ui="float"]
+    :is(
+      header.top,
+      .dock,
+      .vtb,
+      .problems,
+      .shell > .sb,
+      .edge-hint,
+      .dock-hint
+    ) {
     transition-duration: 0.01s !important;
+    transition-delay: 0s !important;
+  }
+
+  html[data-ui="float"][data-vtb-auto] .rail::after {
+    transition-duration: 0.01s !important;
+    transition-delay: 0s !important;
   }
 
   html[data-ui="float"]

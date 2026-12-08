@@ -66,10 +66,33 @@
     return () => query.removeEventListener("change", update);
   });
 
+  const overlaySbOpen = $derived(
+    narrow &&
+      !session.sidebarCollapsed &&
+      !(
+        session.uiStyle === "float" &&
+        session.sbAutohide &&
+        !session.floatShowSb
+      ),
+  );
+
+  function dismissOverlaySidebar() {
+    if (session.uiStyle === "float" && session.sbAutohide) {
+      session.setFloatShow("sb", false);
+    } else if (!session.sidebarCollapsed) {
+      session.toggleSidebar();
+    }
+  }
+
   // Esc hides the overlay sidebar, after every layer above it (AC-41).
   $effect(() => {
-    if (!narrow || session.sidebarCollapsed) return;
-    return registerLayer("sidebar", () => session.toggleSidebar());
+    if (!overlaySbOpen) return;
+    return registerLayer("sidebar", () => dismissOverlaySidebar());
+  });
+
+  // Clear sidebar reveal flag whenever the sidebar is collapsed.
+  $effect(() => {
+    if (session.sidebarCollapsed) session.setFloatShow("sb", false);
   });
 
   // Esc leaves the start page for the open tabs, below the sidebar (AC-34).
@@ -133,6 +156,11 @@
           ? session.floatShowSb
           : session.floatShowDock;
 
+    const panelElement = (
+      panel: "top" | "sb" | "status",
+    ): HTMLElement | null =>
+      panel === "top" ? topEl : panel === "sb" ? sbEl : dockEl;
+
     const showPanel = (panel: "top" | "sb" | "status", on: boolean) => {
       clearPanelTimer(panel);
       if (on) {
@@ -142,8 +170,12 @@
       if (!isPanelShown(panel)) return;
       timers[panel] = setTimeout(() => {
         delete timers[panel];
-        // An open menu or popover keeps its panel out until dismissed.
-        if (document.querySelector(".menu, .pop") !== null) {
+        // An open menu or popover belonging to this panel keeps it out until dismissed.
+        if (
+          panelElement(panel)?.querySelector(
+            '[aria-haspopup][aria-expanded="true"]',
+          ) !== null
+        ) {
           showPanel(panel, false);
           return;
         }
@@ -217,6 +249,9 @@
       clearPanelTimer("top");
       clearPanelTimer("sb");
       clearPanelTimer("status");
+      session.setFloatShow("top", false);
+      session.setFloatShow("sb", false);
+      session.setFloatShow("status", false);
       shell.removeEventListener("mousemove", onMove);
       shell.removeEventListener("mouseleave", onLeave);
     };
@@ -377,7 +412,7 @@
   <main
     class="stage"
     onpointerdown={() => {
-      if (narrow && !session.sidebarCollapsed) session.toggleSidebar();
+      if (overlaySbOpen) dismissOverlaySidebar();
     }}
   >
     {#if !session.startVisible}

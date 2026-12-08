@@ -93,8 +93,18 @@
     }
   }
 
+  function showInTopLayer(element: HTMLElement) {
+    if (typeof element.showPopover !== "function") return;
+    if (!element.hasAttribute("popover")) {
+      element.setAttribute("popover", "manual");
+    }
+    if (!element.matches(":popover-open")) element.showPopover();
+  }
+
   $effect(() => {
     if (!popEl || !anchor) return;
+    const node = popEl;
+    showInTopLayer(node);
     place();
     let alive = true;
     const opener = anchor;
@@ -120,6 +130,12 @@
       unregister();
       document.removeEventListener("pointerdown", onPointer, true);
       window.removeEventListener("resize", onResize);
+      if (
+        typeof node.hidePopover === "function" &&
+        node.matches(":popover-open")
+      ) {
+        node.hidePopover();
+      }
     };
   });
 </script>

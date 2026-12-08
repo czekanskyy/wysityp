@@ -2870,7 +2870,10 @@ export class Session {
     else this.floatShowVtb = show;
   }
 
-  setPanelAutohide(panel: FloatPanelKind, autohide: boolean): Promise<void> {
+  async setPanelAutohide(
+    panel: FloatPanelKind,
+    autohide: boolean,
+  ): Promise<void> {
     const key =
       panel === "top"
         ? "top_autohide"
@@ -2880,8 +2883,10 @@ export class Session {
             ? "status_autohide"
             : "vtb_autohide";
     // Keep a freshly unpinned panel visible until the pointer leaves (spec 0020 AC-5).
-    this.setFloatShow(panel, autohide);
-    return this.setSetting({ key, value: autohide });
+    // When pinning, wait until the setting applies before clearing floatShow so the panel never flickers out.
+    if (autohide) this.setFloatShow(panel, true);
+    await this.setSetting({ key, value: autohide });
+    if (!autohide) this.setFloatShow(panel, false);
   }
 
   togglePanelPin(panel: FloatPanelKind): Promise<void> {

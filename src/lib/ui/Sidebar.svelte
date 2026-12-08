@@ -509,7 +509,7 @@
           type="button"
           class="ibtn sm pin float-only"
           aria-label={pinLabel ?? ""}
-          title={pinTip ?? pinLabel ?? ""}
+          title={pinTip || pinLabel || ""}
           aria-pressed={pinned ? "true" : "false"}
           onclick={onTogglePin}
         >
