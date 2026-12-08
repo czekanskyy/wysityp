@@ -7,6 +7,13 @@ import type { NotePageColor } from "./ui/types";
 export type AppTheme = "system" | "light" | "dark";
 export type AppAccent = "blue" | "teal" | "violet" | "amber" | "green";
 export type UiSize = "s" | "m" | "l";
+export type UiStyle = "fixed" | "float";
+export type AutohidePrefs = {
+  top: boolean;
+  sb: boolean;
+  status: boolean;
+  vtb: boolean;
+};
 
 export const ACCENTS: readonly AppAccent[] = [
   "blue",
@@ -29,6 +36,8 @@ export type StartupAppearance = {
   pageFollow: boolean;
   accent: AppAccent;
   uiSize: UiSize;
+  uiStyle?: UiStyle;
+  autohide?: AutohidePrefs;
   restoreTabs: boolean;
   sourceFont: string;
   renderFont: string;
@@ -43,6 +52,11 @@ export type SettingsView = {
   theme: AppTheme;
   accent: AppAccent;
   uiSize: UiSize;
+  uiStyle: UiStyle;
+  topAutohide: boolean;
+  sbAutohide: boolean;
+  statusAutohide: boolean;
+  vtbAutohide: boolean;
   pageColor: NotePageColor;
   pageFollow: boolean;
   shownPage: NotePageColor;
@@ -118,6 +132,26 @@ export function applyDocumentUiSize(size: UiSize) {
   const root = document.documentElement;
   if (size === "m") delete root.dataset.uiSize;
   else root.dataset.uiSize = size;
+}
+
+/** Fixed is the default style, leaving `data-ui` off `html`; float sets `data-ui="float"`. */
+export function applyDocumentUiStyle(style: UiStyle) {
+  const root = document.documentElement;
+  if (style === "float") root.dataset.ui = "float";
+  else delete root.dataset.ui;
+}
+
+/** Mirror the four autohide booleans to `data-*-auto` attributes on `html` (spec 0020). */
+export function applyDocumentAutohide(prefs: AutohidePrefs) {
+  const root = document.documentElement;
+  root.toggleAttribute("data-top-auto", prefs.top);
+  root.toggleAttribute("data-sb-auto", prefs.sb);
+  root.toggleAttribute("data-status-auto", prefs.status);
+  root.toggleAttribute("data-vtb-auto", prefs.vtb);
+}
+
+export function asUiStyle(value: string | null | undefined): UiStyle {
+  return value === "float" ? "float" : "fixed";
 }
 
 export function asTheme(value: string): AppTheme {

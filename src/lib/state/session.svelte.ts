@@ -41,13 +41,16 @@ import { api } from "../api";
 import { formatLinkMarkup, isValidLinkUrl, type LinkContext } from "../links";
 import {
   applyDocumentAccent,
+  applyDocumentAutohide,
   applyDocumentTheme,
   applyDocumentUiSize,
+  applyDocumentUiStyle,
   asAccent,
   asPageColor,
   asTheme,
   asToolbar,
   asUiSize,
+  asUiStyle,
   resolvedDark,
   shownPageColor,
   type AppAccent,
@@ -57,7 +60,9 @@ import {
   type StartupAppearance,
   type ToolbarMode,
   type UiSize,
+  type UiStyle,
 } from "../appearance";
+import type { FloatPanelKind } from "../floatLayout";
 import {
   createEditor,
   type EditorCaret,
@@ -271,6 +276,16 @@ export class Session {
   pageFollow = $state(false);
   accent = $state<AppAccent>("blue");
   uiSize = $state<UiSize>("m");
+  uiStyle = $state<UiStyle>("fixed");
+  topAutohide = $state(false);
+  sbAutohide = $state(false);
+  statusAutohide = $state(false);
+  vtbAutohide = $state(true);
+  /** Transient reveal flags for unpinned panels in float style (spec 0020). */
+  floatShowTop = $state(false);
+  floatShowSb = $state(false);
+  floatShowDock = $state(false);
+  floatShowVtb = $state(false);
   restoreTabs = $state(true);
   /** Whether Windows is in dark mode right now. `system` follows it live. */
   systemDark = $state(false);
@@ -514,6 +529,16 @@ export class Session {
     this.pageFollow = startup.pageFollow;
     this.accent = startup.accent;
     this.uiSize = startup.uiSize;
+    this.uiStyle =
+      startup.uiStyle ?? asUiStyle(startup.settings?.ui_style ?? "fixed");
+    this.topAutohide =
+      startup.autohide?.top ?? startup.settings?.top_autohide ?? false;
+    this.sbAutohide =
+      startup.autohide?.sb ?? startup.settings?.sb_autohide ?? false;
+    this.statusAutohide =
+      startup.autohide?.status ?? startup.settings?.status_autohide ?? false;
+    this.vtbAutohide =
+      startup.autohide?.vtb ?? startup.settings?.vtb_autohide ?? true;
     this.restoreTabs = startup.restoreTabs;
     this.settings = startup.settings;
     this.viewMode = viewFromSetting(startup.settings?.view);
@@ -547,6 +572,11 @@ export class Session {
       theme: this.theme,
       accent: this.accent,
       uiSize: this.uiSize,
+      uiStyle: this.uiStyle,
+      topAutohide: this.topAutohide,
+      sbAutohide: this.sbAutohide,
+      statusAutohide: this.statusAutohide,
+      vtbAutohide: this.vtbAutohide,
       pageColor: this.storedPageColor,
       pageFollow: this.pageFollow,
       shownPage: this.pageColor,
@@ -2795,6 +2825,77 @@ export class Session {
     return this.writeSettings(() => api.setSetting(change));
   }
 
+  /** Labels and state for the float-mode pin button on each panel (spec 0020). */
+  pinInfo(panel: FloatPanelKind): {
+    pinned: boolean;
+    label: string;
+    tip: string;
+  } {
+    const autohide =
+      panel === "top"
+        ? this.topAutohide
+        : panel === "sb"
+          ? this.sbAutohide
+          : panel === "status"
+            ? this.statusAutohide
+            : this.vtbAutohide;
+    const pinned = !autohide;
+    const what =
+      panel === "top"
+        ? m.pin_what_top()
+        : panel === "sb"
+          ? m.pin_what_sb()
+          : panel === "status"
+            ? m.pin_what_status()
+            : m.pin_what_vtb();
+    return {
+      pinned,
+      label: m.pin_panel({ what }),
+      tip: pinned ? m.pin_unpin_tip({ what }) : m.pin_pin_tip({ what }),
+    };
+  }
+
+  setUiStyle(next: UiStyle): Promise<void> {
+    return this.setSetting({ key: "ui_style", value: next });
+  }
+
+  toggleUiStyle(): Promise<void> {
+    return this.setUiStyle(this.uiStyle === "float" ? "fixed" : "float");
+  }
+
+  setFloatShow(panel: FloatPanelKind, show: boolean): void {
+    if (panel === "top") this.floatShowTop = show;
+    else if (panel === "sb") this.floatShowSb = show;
+    else if (panel === "status") this.floatShowDock = show;
+    else this.floatShowVtb = show;
+  }
+
+  setPanelAutohide(panel: FloatPanelKind, autohide: boolean): Promise<void> {
+    const key =
+      panel === "top"
+        ? "top_autohide"
+        : panel === "sb"
+          ? "sb_autohide"
+          : panel === "status"
+            ? "status_autohide"
+            : "vtb_autohide";
+    // Keep a freshly unpinned panel visible until the pointer leaves (spec 0020 AC-5).
+    this.setFloatShow(panel, autohide);
+    return this.setSetting({ key, value: autohide });
+  }
+
+  togglePanelPin(panel: FloatPanelKind): Promise<void> {
+    const currentAutohide =
+      panel === "top"
+        ? this.topAutohide
+        : panel === "sb"
+          ? this.sbAutohide
+          : panel === "status"
+            ? this.statusAutohide
+            : this.vtbAutohide;
+    return this.setPanelAutohide(panel, !currentAutohide);
+  }
+
   /** Sends the full override map, unknown ids included, so Rust keeps them. */
   setKeys(next: Record<string, string>): Promise<void> {
     return this.writeSettings(() => api.setKeys(next));
@@ -3024,6 +3125,9 @@ export class Session {
       case "toggle-problems":
         this.toggleProblems();
         return false;
+      case "toggle-ui-style":
+        void this.toggleUiStyle();
+        return false;
       case "show-start":
         this.toggleStart();
         return false;
@@ -3225,12 +3329,30 @@ export class Session {
     this.pageFollow = saved.page_follow;
     this.accent = asAccent(saved.accent);
     this.uiSize = asUiSize(saved.ui_size);
+    this.uiStyle = asUiStyle(saved.ui_style);
+    this.topAutohide = saved.top_autohide;
+    this.sbAutohide = saved.sb_autohide;
+    this.statusAutohide = saved.status_autohide;
+    this.vtbAutohide = saved.vtb_autohide;
     this.restoreTabs = saved.restore_tabs;
     this.sourceFont = saved.source_font || DEFAULT_SOURCE_FONT;
     this.renderFont = saved.render_font || DEFAULT_RENDER_FONT;
     applyDocumentTheme(this.theme);
     applyDocumentAccent(this.accent);
     applyDocumentUiSize(this.uiSize);
+    applyDocumentUiStyle(this.uiStyle);
+    applyDocumentAutohide({
+      top: this.topAutohide,
+      sb: this.sbAutohide,
+      status: this.statusAutohide,
+      vtb: this.vtbAutohide,
+    });
+    if (this.uiStyle !== "float") {
+      this.floatShowTop = false;
+      this.floatShowSb = false;
+      this.floatShowDock = false;
+      this.floatShowVtb = false;
+    }
     this.editor?.setFonts({
       source: this.sourceFont,
       render: this.renderFont,

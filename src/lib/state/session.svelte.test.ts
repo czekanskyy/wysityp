@@ -6001,4 +6001,70 @@ describe("duplicate and show in explorer (spec 0019)", () => {
     await session.revealInExplorer("Analiza/wyklad.typ");
     expect(session.toasts.at(-1)?.type).toBe("err");
   });
+
+  // covers: spec 0020 AC-1, AC-3, AC-5
+  it("toggles float UI style from command palette and keeps freshly unpinned panels visible", async () => {
+    const base = settings();
+    const session = await start(base);
+    expect(session.commands.some((cmd) => cmd.id === "toggle-ui-style")).toBe(
+      true,
+    );
+
+    // Toggle fixed -> float via command palette action.
+    api.setSetting.mockResolvedValueOnce({ ...base, ui_style: "float" });
+    session.perform("toggle-ui-style");
+    await settle();
+    expect(api.setSetting).toHaveBeenCalledWith({
+      key: "ui_style",
+      value: "float",
+    });
+    expect(session.uiStyle).toBe("float");
+    expect(document.documentElement.dataset.ui).toBe("float");
+
+    // Unpinning top panel sets top_autohide = true and keeps floatShowTop = true until pointer leave.
+    api.setSetting.mockResolvedValueOnce({
+      ...base,
+      ui_style: "float",
+      top_autohide: true,
+    });
+    await session.togglePanelPin("top");
+    expect(api.setSetting).toHaveBeenCalledWith({
+      key: "top_autohide",
+      value: true,
+    });
+    expect(session.topAutohide).toBe(true);
+    expect(session.floatShowTop).toBe(true);
+    expect(document.documentElement.hasAttribute("data-top-auto")).toBe(true);
+    expect(session.pinInfo("top").pinned).toBe(false);
+
+    // Pinning vtb sets vtb_autohide = false and clears floatShowVtb.
+    session.setFloatShow("vtb", true);
+    api.setSetting.mockResolvedValueOnce({
+      ...base,
+      ui_style: "float",
+      top_autohide: true,
+      vtb_autohide: false,
+    });
+    await session.togglePanelPin("vtb");
+    expect(api.setSetting).toHaveBeenCalledWith({
+      key: "vtb_autohide",
+      value: false,
+    });
+    expect(session.vtbAutohide).toBe(false);
+    expect(session.floatShowVtb).toBe(false);
+    expect(document.documentElement.hasAttribute("data-vtb-auto")).toBe(false);
+    expect(session.pinInfo("vtb").pinned).toBe(true);
+
+    // Switching back to fixed removes data-ui and resets transient reveal flags.
+    api.setSetting.mockResolvedValueOnce({
+      ...base,
+      ui_style: "fixed",
+      top_autohide: true,
+      vtb_autohide: false,
+    });
+    await session.toggleUiStyle();
+    expect(session.uiStyle).toBe("fixed");
+    expect(document.documentElement.dataset.ui).toBeUndefined();
+    expect(session.floatShowTop).toBe(false);
+  });
 });

@@ -33,6 +33,7 @@ export function actionCopy(): ActionCopy {
     previous_tab: m.previous_tab(),
     toggle_sidebar: m.toggle_sidebar(),
     toggle_problems: m.toggle_problems(),
+    toggle_ui_style: m.toggle_ui_style(),
     sb_start: m.sb_start(),
     menu_close_folder: m.menu_close_folder(),
     view_page: m.view_page(),

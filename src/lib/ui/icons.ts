@@ -397,6 +397,22 @@ export const icons = {
     path("M4 4h.01"),
     path("M20 20h.01"),
   ],
+  // Przypięty panel (spec 0020)
+  pin: [
+    path("M12 17v5"),
+    path(
+      "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z",
+    ),
+  ],
+  // Odpięty panel (spec 0020)
+  pinOff: [
+    path("M12 17v5"),
+    path("M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"),
+    path("m2 2 20 20"),
+    path(
+      "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11",
+    ),
+  ],
 } as const satisfies Record<string, readonly IconPart[]>;
 
 export type IconId = keyof typeof icons;

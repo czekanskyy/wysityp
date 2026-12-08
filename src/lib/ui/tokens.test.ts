@@ -118,6 +118,8 @@ const iconIds = [
   "fitPage",
   "surround",
   "corner",
+  "pin",
+  "pinOff",
 ];
 
 describe("papier tokens", () => {

@@ -11,12 +11,15 @@ import "./styles/settings.css";
 import "./styles/shell.css";
 import {
   applyDocumentAccent,
+  applyDocumentAutohide,
   applyDocumentTheme,
   applyDocumentUiSize,
+  applyDocumentUiStyle,
   asAccent,
   asPageColor,
   asTheme,
   asUiSize,
+  asUiStyle,
   type StartupAppearance,
 } from "./lib/appearance";
 import { DEFAULT_RENDER_FONT, DEFAULT_SOURCE_FONT } from "./lib/fonts";
@@ -35,6 +38,13 @@ async function start() {
       pageFollow: settings.page_follow,
       accent: asAccent(settings.accent),
       uiSize: asUiSize(settings.ui_size),
+      uiStyle: asUiStyle(settings.ui_style),
+      autohide: {
+        top: settings.top_autohide,
+        sb: settings.sb_autohide,
+        status: settings.status_autohide,
+        vtb: settings.vtb_autohide,
+      },
       restoreTabs: settings.restore_tabs,
       sourceFont: settings.source_font || DEFAULT_SOURCE_FONT,
       renderFont: settings.render_font || DEFAULT_RENDER_FONT,
@@ -44,6 +54,10 @@ async function start() {
     applyDocumentTheme(startup.theme);
     applyDocumentAccent(startup.accent);
     applyDocumentUiSize(startup.uiSize);
+    applyDocumentUiStyle(startup.uiStyle ?? "fixed");
+    applyDocumentAutohide(
+      startup.autohide ?? { top: false, sb: false, status: false, vtb: true },
+    );
   } catch (error) {
     startup = {
       theme: "system",

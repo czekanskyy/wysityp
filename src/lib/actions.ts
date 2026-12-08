@@ -33,6 +33,7 @@ export type LabelKey =
   | "previous_tab"
   | "toggle_sidebar"
   | "toggle_problems"
+  | "toggle_ui_style"
   | "sb_start"
   | "view_page"
   | "view_source_mode"
@@ -248,6 +249,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     group: "view",
     icon: "warning",
     key: "Ctrl+J",
+  },
+  {
+    id: "toggle-ui-style",
+    labelKey: "toggle_ui_style",
+    group: "view",
+    icon: "palette",
+    keyless: true,
   },
   {
     // The start page has no chord. The sidebar button and the palette run it.

@@ -2,20 +2,37 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyDocumentAccent,
+  applyDocumentAutohide,
   applyDocumentTheme,
   applyDocumentUiSize,
+  applyDocumentUiStyle,
   asAccent,
   asPageColor,
   asTheme,
   asUiSize,
+  asUiStyle,
   resolvedDark,
   shownPageColor,
 } from "./appearance";
 
-type Root = { dataset: Record<string, string | undefined> };
+type Root = {
+  dataset: Record<string, string | undefined>;
+  attrs: Set<string>;
+  toggleAttribute(name: string, force?: boolean): boolean;
+};
 
 function withDocument(run: (root: Root) => void) {
-  const root: Root = { dataset: {} };
+  const attrs = new Set<string>();
+  const root: Root = {
+    dataset: {},
+    attrs,
+    toggleAttribute(name: string, force?: boolean) {
+      const next = force === undefined ? !attrs.has(name) : force;
+      if (next) attrs.add(name);
+      else attrs.delete(name);
+      return next;
+    },
+  };
   const previous = globalThis.document;
   globalThis.document = { documentElement: root } as unknown as Document;
   try {
@@ -140,5 +157,48 @@ describe("page_follow (spec 0010)", () => {
     expect(shownPageColor("oled", true, false)).toBe("white");
     expect(shownPageColor("beige", false, true)).toBe("beige");
     expect(shownPageColor("oled", false, false)).toBe("oled");
+  });
+});
+
+describe("ui_style and autohide DOM reflection (spec 0020)", () => {
+  // covers: spec 0020 AC-1
+  it("mirrors ui_style to data-ui='float' and removes it for fixed", () => {
+    withDocument((root) => {
+      applyDocumentUiStyle("float");
+      expect(root.dataset.ui).toBe("float");
+      applyDocumentUiStyle("fixed");
+      expect(root.dataset.ui).toBeUndefined();
+    });
+    expect(asUiStyle("float")).toBe("float");
+    expect(asUiStyle("fixed")).toBe("fixed");
+    expect(asUiStyle("unknown")).toBe("fixed");
+    expect(asUiStyle(undefined)).toBe("fixed");
+  });
+
+  // covers: spec 0020 AC-1
+  it("mirrors all four autohide booleans to data-*-auto attributes on html", () => {
+    withDocument((root) => {
+      applyDocumentAutohide({
+        top: true,
+        sb: false,
+        status: true,
+        vtb: true,
+      });
+      expect(root.attrs.has("data-top-auto")).toBe(true);
+      expect(root.attrs.has("data-sb-auto")).toBe(false);
+      expect(root.attrs.has("data-status-auto")).toBe(true);
+      expect(root.attrs.has("data-vtb-auto")).toBe(true);
+
+      applyDocumentAutohide({
+        top: false,
+        sb: true,
+        status: false,
+        vtb: false,
+      });
+      expect(root.attrs.has("data-top-auto")).toBe(false);
+      expect(root.attrs.has("data-sb-auto")).toBe(true);
+      expect(root.attrs.has("data-status-auto")).toBe(false);
+      expect(root.attrs.has("data-vtb-auto")).toBe(false);
+    });
   });
 });
