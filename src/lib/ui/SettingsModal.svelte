@@ -279,6 +279,15 @@
     if (next !== undefined && next !== view.accent) onAccent(next);
   }
 
+  const UI_STYLES = ["fixed", "float"] as const;
+
+  function onUiStyleKey(event: KeyboardEvent) {
+    const next = step(event, UI_STYLES, view.uiStyle);
+    if (next !== undefined && next !== view.uiStyle) {
+      onSetting({ key: "ui_style", value: next });
+    }
+  }
+
   function onPageKey(event: KeyboardEvent) {
     const next = step(event, PAGE_IDS, view.shownPage);
     if (next !== undefined) choosePage(next);
@@ -649,6 +658,112 @@
                   >{part.text}</code
                 >{:else}{part.text}{/if}{/each}
           </p>
+        </section>
+        <section class="st-sec" aria-labelledby="st-ui-style">
+          <h3 id="st-ui-style">{copy.uiStyleHeading}</h3>
+          <div
+            class="uis"
+            role="radiogroup"
+            aria-labelledby="st-ui-style"
+            tabindex="-1"
+            onkeydown={onUiStyleKey}
+          >
+            <button
+              type="button"
+              class="ui-opt"
+              role="radio"
+              aria-checked={view.uiStyle === "fixed"}
+              tabindex={view.uiStyle === "fixed" ? 0 : -1}
+              onclick={() => {
+                if (view.uiStyle !== "fixed") {
+                  onSetting({ key: "ui_style", value: "fixed" });
+                }
+              }}
+            >
+              <span class="ui-pv fixed" aria-hidden="true"
+                ><i class="t"></i><i class="sd"></i><i class="pg"></i><i
+                  class="vb"
+                ></i><i class="st"></i></span
+              >
+              <span class="nm">{copy.uiStyleFixed}</span>
+              <small>{copy.uiStyleFixedSub}</small>
+            </button>
+            <button
+              type="button"
+              class="ui-opt"
+              role="radio"
+              aria-checked={view.uiStyle === "float"}
+              tabindex={view.uiStyle === "float" ? 0 : -1}
+              onclick={() => {
+                if (view.uiStyle !== "float") {
+                  onSetting({ key: "ui_style", value: "float" });
+                }
+              }}
+            >
+              <span class="ui-pv float" aria-hidden="true"
+                ><i class="t"></i><i class="sd"></i><i class="pg"></i><i
+                  class="vb"
+                ></i><i class="st"></i></span
+              >
+              <span class="nm">{copy.uiStyleFloat}</span>
+              <small>{copy.uiStyleFloatSub}</small>
+            </button>
+          </div>
+          {#if view.uiStyle === "float"}
+            <p class="st-note">{copy.autohideLead}</p>
+            <div class="cd">
+              <div class="r">
+                <div class="t">
+                  <b>{copy.topAutohide}</b>
+                  <small id="st-top-auto-hint">{copy.topAutohideHint}</small>
+                </div>
+                {@render switchButton(
+                  view.topAutohide,
+                  copy.topAutohide,
+                  (next) => onSetting({ key: "top_autohide", value: next }),
+                  "st-top-auto-hint",
+                )}
+              </div>
+              <div class="r">
+                <div class="t">
+                  <b>{copy.sbAutohide}</b>
+                  <small id="st-sb-auto-hint">{copy.sbAutohideHint}</small>
+                </div>
+                {@render switchButton(
+                  view.sbAutohide,
+                  copy.sbAutohide,
+                  (next) => onSetting({ key: "sb_autohide", value: next }),
+                  "st-sb-auto-hint",
+                )}
+              </div>
+              <div class="r">
+                <div class="t">
+                  <b>{copy.statusAutohide}</b>
+                  <small id="st-status-auto-hint"
+                    >{copy.statusAutohideHint}</small
+                  >
+                </div>
+                {@render switchButton(
+                  view.statusAutohide,
+                  copy.statusAutohide,
+                  (next) => onSetting({ key: "status_autohide", value: next }),
+                  "st-status-auto-hint",
+                )}
+              </div>
+              <div class="r">
+                <div class="t">
+                  <b>{copy.vtbAutohide}</b>
+                  <small id="st-vtb-auto-hint">{copy.vtbAutohideHint}</small>
+                </div>
+                {@render switchButton(
+                  view.vtbAutohide,
+                  copy.vtbAutohide,
+                  (next) => onSetting({ key: "vtb_autohide", value: next }),
+                  "st-vtb-auto-hint",
+                )}
+              </div>
+            </div>
+          {/if}
         </section>
         <section class="st-sec" aria-labelledby="st-layout">
           <h3 id="st-layout">{copy.layoutHeading}</h3>

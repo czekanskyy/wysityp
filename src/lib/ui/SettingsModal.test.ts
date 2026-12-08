@@ -39,6 +39,11 @@ function baseView(): SettingsView {
     theme: "system",
     accent: "blue",
     uiSize: "m",
+    uiStyle: "fixed",
+    topAutohide: false,
+    sbAutohide: false,
+    statusAutohide: false,
+    vtbAutohide: true,
     pageColor: "beige",
     pageFollow: false,
     shownPage: "beige",
@@ -1642,5 +1647,73 @@ describe("the live preview", () => {
     expect(
       document.querySelector(".src-prev")?.getAttribute("aria-hidden"),
     ).toBe("true");
+  });
+
+  // covers: spec 0020 AC-2
+  it("shows illustrated fixed/float interface style cards and reveals autohide switches in float mode", async () => {
+    const { props } = await openModal();
+    await goTo("Wygląd");
+    const radios = [
+      ...document.querySelectorAll<HTMLButtonElement>(".uis button.ui-opt"),
+    ];
+    expect(radios).toHaveLength(2);
+    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(radios[1]!.getAttribute("aria-checked")).toBe("false");
+    expect(radios[0]!.querySelector(".ui-pv.fixed")).not.toBeNull();
+    expect(radios[1]!.querySelector(".ui-pv.float")).not.toBeNull();
+
+    // Autohide switches stay hidden while uiStyle is "fixed".
+    expect(document.querySelector("#st-top-auto-hint")).toBeNull();
+
+    // Selecting "float" persists ui_style: "float" via onSetting.
+    radios[1]!.click();
+    await settle();
+    expect(props.onSetting).toHaveBeenCalledWith({
+      key: "ui_style",
+      value: "float",
+    });
+
+    // Once uiStyle updates to "float", all four autohide switches appear and toggle cleanly.
+    props.view.uiStyle = "float";
+    await settle();
+    expect(document.querySelector("#st-top-auto-hint")).not.toBeNull();
+    expect(document.querySelector("#st-sb-auto-hint")).not.toBeNull();
+    expect(document.querySelector("#st-status-auto-hint")).not.toBeNull();
+    expect(document.querySelector("#st-vtb-auto-hint")).not.toBeNull();
+
+    const switches = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[aria-labelledby="st-ui-style"] button[role="switch"]',
+      ),
+    ];
+    expect(switches).toHaveLength(4);
+    expect(switches.map((s) => s.getAttribute("aria-checked"))).toEqual([
+      "false",
+      "false",
+      "false",
+      "true",
+    ]);
+
+    switches[0]!.click();
+    switches[1]!.click();
+    switches[2]!.click();
+    switches[3]!.click();
+    await settle();
+    expect(props.onSetting).toHaveBeenCalledWith({
+      key: "top_autohide",
+      value: true,
+    });
+    expect(props.onSetting).toHaveBeenCalledWith({
+      key: "sb_autohide",
+      value: true,
+    });
+    expect(props.onSetting).toHaveBeenCalledWith({
+      key: "status_autohide",
+      value: true,
+    });
+    expect(props.onSetting).toHaveBeenCalledWith({
+      key: "vtb_autohide",
+      value: false,
+    });
   });
 });

@@ -1144,3 +1144,167 @@ button.krec:focus-visible {
   white-space: nowrap;
   color: var(--color-text);
 }
+
+/* Interface style cards with mini window drawings (spec 0020) */
+.uis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ui-opt {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ui-opt:hover {
+  border-color: var(--color-border-strong);
+}
+
+.ui-opt:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-focus-ring);
+}
+
+.ui-opt[aria-checked="true"] {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+
+.ui-opt .nm {
+  margin-top: 5px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.ui-opt small {
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
+.ui-pv {
+  position: relative;
+  height: 92px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
+}
+
+.ui-pv i {
+  position: absolute;
+  display: block;
+}
+
+.ui-pv .t {
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 12px;
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ui-pv .sd {
+  left: 0;
+  top: 12px;
+  bottom: 0;
+  width: 22%;
+  background: var(--color-bg);
+  border-right: 1px solid var(--color-border);
+}
+
+.ui-pv .pg {
+  left: 40%;
+  top: 20px;
+  width: 34%;
+  bottom: -8px;
+  border-radius: 2px;
+  background: var(--page-bg, var(--page-white-bg, #ffffff));
+  box-shadow: 0 0 0 1px var(--page-border, var(--page-white-border, #e5e5e5));
+}
+
+.ui-pv.fixed .sd {
+  bottom: 11px;
+}
+
+.ui-pv.fixed .vb {
+  right: 0;
+  top: 12px;
+  bottom: 11px;
+  width: 10px;
+  background: var(--color-bg);
+  border-left: 1px solid var(--color-border);
+}
+
+.ui-pv.fixed .st {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 11px;
+  background: var(--color-bg);
+  border-top: 1px solid var(--color-border);
+}
+
+.ui-pv.float {
+  background:
+    radial-gradient(
+      110% 80% at 0% 0%,
+      color-mix(in srgb, var(--color-accent) 16%, transparent),
+      transparent 62%
+    ),
+    var(--color-surface-sunken);
+}
+
+.ui-pv.float :is(.t, .sd, .vb, .st) {
+  border: 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--color-surface-raised) 82%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-text) 12%, transparent),
+    0 2px 5px rgb(0 0 0 / 0.14);
+}
+
+.ui-pv.float .t {
+  left: calc(22% + 6px);
+  right: 4px;
+  top: 4px;
+  height: 12px;
+}
+
+.ui-pv.float .sd {
+  left: 4px;
+  top: 4px;
+  bottom: 4px;
+  width: calc(22% - 2px);
+}
+
+.ui-pv.float .pg {
+  top: 24px;
+}
+
+.ui-pv.float .vb {
+  right: 8px;
+  top: 34px;
+  width: 7px;
+  height: 26px;
+}
+
+.ui-pv.float .st {
+  left: calc(22% + 6px);
+  right: 4px;
+  bottom: 4px;
+  height: 9px;
+}
