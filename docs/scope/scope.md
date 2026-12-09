@@ -41,6 +41,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 15 | Markdown import | Release 6 | planned |
 | 16 | LaTeX import | Release 6 | planned |
 | 17 | Public Windows release | Release 7 | planned |
+| 31 | AI assistant panel and MCP server | Release 8 | planned |
 
 ## Foundations
 
@@ -393,6 +394,24 @@ Package WYSITyp so other students can install it on Windows with no fuss, learn 
 **Done when:** a student who has never seen the project can install it from a public release under the MIT licence, take a first lecture note from the help alone, and update later without risking a single note.
 - [ ] Design it (spec): `/architect public Windows release`
 
+## Release 8: An assistant beside the note
+
+### 31. AI assistant panel and MCP server · planned
+An opt in AI assistant that helps you fix, polish, complete, reorganise, and explain the open note, with every change shown as a diff you apply or reject. First a chat panel in the app (the approved design, `design/prototype/HANDOFF.md`, section 11) on any OpenAI compatible server (free Gemini, OpenRouter, local Ollama), then Claude with an API key, then a ChatGPT plan once its sign in rules are confirmed. Then a local MCP server so Claude Desktop can work on the open note on a Claude plan. Off by default; keys live only in the Windows Credential Manager.
+**Done when:** a student can turn the assistant on with a free key or a local model, ask about the open note, apply or reject each proposed change as a diff (undo with `Ctrl+Z`), and, with the MCP switch on, have Claude Desktop propose edits that land in the same panel, while nothing leaves the computer with the assistant off.
+**Spec:** [0022. AI assistant panel and MCP server](../specs/0022-ai-assistant/index.md)
+- [x] Design it (spec): `/architect AI assistant panel and MCP server`
+- [ ] Build it: `/develop AI assistant panel and MCP server`
+  - [ ] Settings keys, Credential Manager secrets, the network gate, and the OpenAI compatible adapter, plus the `AGENTS.md` and spec 0001 update (AC-1 to AC-4, AC-32)
+  - [ ] Panel and conversation: setup state, quick actions, streaming, safe Markdown, code cards, chips, session chats, `Ctrl+L`, Settings › Asystent AI (AC-5 to AC-13, AC-31, AC-33)
+  - [ ] Edit tools and diff cards with the isolated compile check, binding, apply all, direct mode, **Zapytaj** and **Napraw** (AC-14 to AC-21)
+  - [ ] Other notes on request with consent cards (AC-22)
+  - [ ] Anthropic provider (AC-23)
+  - [ ] Sign in with ChatGPT, only after its contract is confirmed (AC-24)
+  - [ ] MCP server: named pipe, `wysityp-mcp` sidecar, pairing, proposals with status, `.mcpb` bundle (AC-25 to AC-30)
+- [ ] Verify it: `/check verify AI assistant panel and MCP server`
+- [ ] Test it: `/test AI assistant panel and MCP server`
+
 ## Deferred
 
 Kept on purpose, so the plan stays honest about what waits.
@@ -400,7 +419,7 @@ Kept on purpose, so the plan stays honest about what waits.
 - **Mac and Linux versions**: Windows comes first, and foundation choices stay friendly to them.
 - **Cloud sync and accounts**: students sync their folder with tools they already trust.
 - **Live work together on one note**: group study help that waits until the offline core is loved.
-- **AI drafting, explaining and rewriting**: the suggestions in Release 2 complete what you type; writing for you is a later question.
+- **AI writing whole notes for you**: the assistant in feature 31 edits, explains, and fills gaps in your note; drafting notes from nothing stays a later question.
 - **Living geometry in the style of GeoGebra**: Release 3 draws figures; dragging points with live constraints is a bigger promise for later.
 - **Free drawing with a pen**: quick ink waits behind precise diagrams.
 - **Help with sentences beyond spelling**: grammar and style help in Polish and English waits behind spell checking.
@@ -411,7 +430,7 @@ Kept on purpose, so the plan stays honest about what waits.
 - **Symbol picker, table grid, and shapes**: they wait with math editing, tables, and visual geometry.
 - **Backups in settings**: packages, shortcut editing, privacy, and about moved to feature 24. Backups are not in the approved design and still wait.
 - **Delete to the Recycle Bin** (from spec 0010): delete is permanent today. The settings switch to skip the delete question waits until a deleted note can come back.
-- **Settings with no behaviour yet** (from spec 0010): `spellcheck`, `ui_style`, and the autohide keys are stored and checked, but get no control until their feature ships. `toolbar`, `status_bar`, and `preview_tabs` get their controls in feature 25. The AI assistant section is not built.
+- **Settings with no behaviour yet** (from spec 0010): `spellcheck`, `ui_style`, and the autohide keys are stored and checked, but get no control until their feature ships. `toolbar`, `status_bar`, and `preview_tabs` get their controls in feature 25. The AI assistant section arrives with feature 31.
 
 ## Legend
 
