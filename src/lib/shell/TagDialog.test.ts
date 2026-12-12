@@ -38,7 +38,9 @@ function setup(metadata: MetadataSnapshot = META, open = true) {
     accessibleNotePaths: ["a.typ", "b.typ"],
     labels: { dialogClose: "Zamknij", cancel: "Anuluj" },
     closeTagDialog: vi.fn(),
-    setNoteTags: vi.fn(async () => {}),
+    setNoteTags: vi.fn<(path: string, tags: string[]) => Promise<void>>(
+      async () => {},
+    ),
     createAndAssignTag: vi.fn(async () => true),
     upsertTagDef: vi.fn(async () => {}),
     deleteTagDef: vi.fn(async () => {}),
@@ -121,15 +123,52 @@ describe("TagDialog", () => {
   it("toggles a tag on and off and removes an active chip", async () => {
     const session = setup();
     toggle("Egzamin").click();
+    await settle();
     expect(session.setNoteTags).toHaveBeenLastCalledWith("a.typ", [
       "Analiza",
       "Egzamin",
     ]);
     toggle("Analiza").click();
+    await settle();
     expect(session.setNoteTags).toHaveBeenLastCalledWith("a.typ", []);
     removeChip("Analiza")!.click();
     await settle();
     expect(session.setNoteTags).toHaveBeenLastCalledWith("a.typ", []);
+  });
+
+  // covers: AC-14, review finding: two quick clicks never drop the first change
+  it("runs quick tag toggles one after another from the latest tags", async () => {
+    const session = setup();
+    session.setNoteTags.mockImplementation(
+      async (path: string, tags: string[]) => {
+        session.metadata = {
+          ...session.metadata,
+          tags: { ...session.metadata.tags, [path]: tags },
+        };
+      },
+    );
+    toggle("Egzamin").click();
+    toggle("Fizyka").click();
+    await settle();
+    await settle();
+    expect(session.setNoteTags).toHaveBeenCalledTimes(2);
+    expect(session.setNoteTags).toHaveBeenLastCalledWith("a.typ", [
+      "Analiza",
+      "Egzamin",
+      "Fizyka",
+    ]);
+  });
+
+  // covers: AC-14, review finding: a metadata refresh keeps what you typed
+  it("keeps the typed name when metadata refreshes while open", () => {
+    const session = setup();
+    type("Nowy");
+    session.metadata = {
+      ...session.metadata,
+      tag_defs: { ...session.metadata.tag_defs, Inny: "green" },
+    };
+    flushSync();
+    expect(input().value).toBe("Nowy");
   });
 
   // covers: AC-14

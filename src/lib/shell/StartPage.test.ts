@@ -366,6 +366,16 @@ describe("StartPage tag filter (spec 0021)", () => {
     expect(card?.outerHTML).toContain("--ic-green");
   });
 
+  // covers: AC-16, review finding: a filter whose tag lost its last note can still be cleared
+  it("keeps All on screen while a filter is set even with no tag in use", async () => {
+    const session = tagged({ startTags: [], startTagFilter: "Analiza" });
+    expect(chips().map((el) => el.textContent?.trim())).toEqual(["Wszystkie"]);
+    chips()[0]!.click();
+    await settle();
+    expect(session.setStartTagFilter).toHaveBeenLastCalledWith(null);
+    expect(document.querySelector(".home-tags")).toBeNull();
+  });
+
   // covers: AC-16
   it("hides the chip row when no workspace tag is in use", () => {
     tagged({ startTags: [] });

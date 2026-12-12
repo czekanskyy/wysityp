@@ -3291,8 +3291,11 @@ export class Session {
     } else {
       await this.openNote(path);
     }
-    const tab = this.active;
-    if (!tab) return;
+    // Jump only when the requested note really opened: after a failed open
+    // the active tab is some other note, and its caret must stay put.
+    const openedIdx = this.findNote(path);
+    const tab = openedIdx >= 0 ? this.tabs[openedIdx] : undefined;
+    if (!tab || this.active?.id !== tab.id) return;
     const text = this.editorTextOf(tab.id) ?? tab.text;
     const offset = offsetFromLineCol(text, line, col);
     await this.jumpToTabOffset(tab.id, offset, offset, true);

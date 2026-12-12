@@ -82,7 +82,9 @@
             : copy.recent}
         </h2>
       </div>
-      {#if (session.startTags?.length ?? 0) > 0}
+      <!-- A set filter keeps the row, so a tag that lost its last note can
+      still be cleared with "All". -->
+      {#if (session.startTags?.length ?? 0) > 0 || session.startTagFilter}
         <div class="home-tags" role="group" aria-label={copy.tagsLabel ?? ""}>
           <button
             type="button"

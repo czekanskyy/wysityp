@@ -6549,6 +6549,19 @@ describe("palette modes, note icons, and tags (spec 0021)", () => {
       stage.unmount();
     });
 
+    // covers: AC-9, review finding: a failed open never moves the caret in another note
+    it("leaves the active note's caret alone when the hit's note fails to open", async () => {
+      const { session, stage } = await inFolder();
+      const before = session.active?.key;
+      const setSelection = vi.spyOn(session.editor!, "setSelection");
+      api.openNote.mockRejectedValueOnce(new Error("gone"));
+      await session.jumpToPaletteSearchHit("missing.typ", 2, 3);
+      await settle();
+      expect(session.active?.key).toBe(before);
+      expect(setSelection).not.toHaveBeenCalled();
+      stage.unmount();
+    });
+
     // covers: AC-9
     it("asks Rust with the trimmed query and the 6 / 60 caps, then merges dirty buffers", async () => {
       const { session, stage } = await inFolder();

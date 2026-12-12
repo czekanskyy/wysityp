@@ -17,6 +17,7 @@
   import Icon from "../ui/Icon.svelte";
   import Tag from "../ui/Tag.svelte";
   import type { TagColor } from "../ui/types";
+  import { untrack } from "svelte";
 
   let { session }: { session: Session } = $props();
 
@@ -54,15 +55,33 @@
     pendingDeleteTag ? globalTagCountOf(session.metadata, pendingDeleteTag) : 0,
   );
 
-  // Reset local state whenever the dialog opens for a note.
+  // Reset local state whenever the dialog opens for a note. Only the
+  // target is tracked: a metadata refresh while the dialog is open must
+  // not wipe what the student is typing or a pending confirmation.
+  const targetPath = $derived(target?.path ?? null);
   $effect(() => {
-    if (open) {
+    if (targetPath === null) return;
+    untrack(() => {
       query = "";
       recolorTag = null;
       pendingDeleteTag = null;
       newColor = nextUnusedTagColor(session.metadata.tag_defs);
-    }
+    });
   });
+
+  // Tag changes send the whole list, so run them one after another and
+  // compute each list from the latest metadata: two quick clicks then
+  // never drop the first change.
+  let tagWrites: Promise<unknown> = Promise.resolve();
+  function queueTagWrite(nextTags: () => string[] | null): Promise<void> {
+    const run = tagWrites.then(async () => {
+      if (!target || readOnly) return;
+      const next = nextTags();
+      if (next) await session.setNoteTags(target.path, next);
+    });
+    tagWrites = run.catch(() => {});
+    return run;
+  }
 
   function tagColorLabel(color: TagColor): string {
     void session.locale;
@@ -92,17 +111,19 @@
   async function toggleTag(name: string) {
     if (!target || readOnly) return;
     const lower = name.toLowerCase();
-    const next = hasTag(name)
-      ? noteTags.filter((item) => item.toLowerCase() !== lower)
-      : [...noteTags, name];
-    await session.setNoteTags(target.path, next);
+    await queueTagWrite(() =>
+      hasTag(name)
+        ? noteTags.filter((item) => item.toLowerCase() !== lower)
+        : [...noteTags, name],
+    );
   }
 
   async function removeTag(name: string) {
     if (!target || readOnly) return;
     const lower = name.toLowerCase();
-    const next = noteTags.filter((item) => item.toLowerCase() !== lower);
-    await session.setNoteTags(target.path, next);
+    await queueTagWrite(() =>
+      noteTags.filter((item) => item.toLowerCase() !== lower),
+    );
   }
 
   async function createTag() {
