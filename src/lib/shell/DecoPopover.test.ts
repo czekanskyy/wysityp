@@ -15,6 +15,7 @@ import {
   installBrowserGaps,
   reactive,
   render,
+  settle,
   type Mounted,
 } from "../ui/testSupport.svelte";
 import DecoPopover from "./DecoPopover.svelte";
@@ -47,7 +48,18 @@ function setup(
     decoTarget: target ? ({ ...target, anchor } as Target) : null,
     metadata,
     locale: "pl",
-    setItemDeco: vi.fn(async () => {}),
+    // Like the real store: the reply carries the new snapshot.
+    setItemDeco: vi.fn(
+      async (path: string, icon: string | null, color: string | null) => {
+        const deco = Object.fromEntries(
+          Object.entries(session.metadata.deco).filter(
+            ([key]) => key.toLowerCase() !== path.toLowerCase(),
+          ),
+        );
+        if (icon || color) deco[path] = { icon, color };
+        session.metadata = { ...session.metadata, deco };
+      },
+    ),
     closeDecoPicker: vi.fn(),
   });
   mounted = render(DecoPopover, { session: session as unknown as Session });
@@ -70,6 +82,15 @@ const checked = (items: HTMLButtonElement[]) =>
     .map((el) => el.getAttribute("aria-label"));
 const reset = () =>
   [...document.querySelectorAll<HTMLButtonElement>("button.deco-reset")][0]!;
+
+const pickIcon = (label: string) =>
+  icons()
+    .find((el) => el.getAttribute("aria-label") === label)!
+    .click();
+const pickColor = (label: string) =>
+  colors()
+    .find((el) => el.getAttribute("aria-label") === label)!
+    .click();
 
 describe("DecoPopover", () => {
   // covers: AC-13
@@ -101,7 +122,7 @@ describe("DecoPopover", () => {
   });
 
   // covers: AC-13
-  it("keeps the colour when an icon is picked and the icon when a colour is picked", () => {
+  it("keeps the colour when an icon is picked and the icon when a colour is picked", async () => {
     const session = setup(
       { path: "a.typ", name: "a.typ", isDir: false },
       {
@@ -112,27 +133,26 @@ describe("DecoPopover", () => {
     expect(checked(icons())).toEqual([m.deco_icon_sigma()]);
     expect(checked(colors())).toEqual([m.deco_color_teal()]);
 
-    icons()
-      .find((el) => el.getAttribute("aria-label") === m.deco_icon_star())!
-      .click();
+    pickIcon(m.deco_icon_star());
+    await settle();
     expect(session.setItemDeco).toHaveBeenLastCalledWith(
       "a.typ",
       "star",
       "teal",
     );
 
-    colors()
-      .find((el) => el.getAttribute("aria-label") === m.deco_color_pink())!
-      .click();
+    pickColor(m.deco_color_pink());
+    await settle();
     expect(session.setItemDeco).toHaveBeenLastCalledWith(
       "a.typ",
-      "sigma",
+      "star",
       "pink",
     );
   });
 
-  // covers: AC-13
-  it("stores null when the default icon or default colour is picked, and resets both", () => {
+  // covers: AC-13, review finding: a quick colour then icon click keeps both
+  it("keeps a colour picked just before an icon whose write waits its turn", async () => {
+    let release: () => void = () => {};
     const session = setup(
       { path: "a.typ", name: "a.typ", isDir: false },
       {
@@ -140,23 +160,61 @@ describe("DecoPopover", () => {
         deco: { "a.typ": { icon: "sigma", color: "teal" } },
       },
     );
-    icons()
-      .find((el) => el.getAttribute("aria-label") === m.deco_icon_file())!
-      .click();
-    expect(session.setItemDeco).toHaveBeenLastCalledWith("a.typ", null, "teal");
-
-    colors()
-      .find((el) => el.getAttribute("aria-label") === m.deco_color_default())!
-      .click();
+    const store = session.setItemDeco.getMockImplementation()!;
+    session.setItemDeco.mockImplementationOnce(
+      (path: string, icon: string | null, color: string | null) =>
+        new Promise<void>((resolve) => {
+          release = () => void store(path, icon, color).then(resolve);
+        }),
+    );
+    pickColor(m.deco_color_pink());
+    pickIcon(m.deco_icon_star());
+    await settle();
+    expect(session.setItemDeco).toHaveBeenCalledTimes(1);
+    release();
+    await settle();
+    await settle();
+    expect(session.setItemDeco).toHaveBeenCalledTimes(2);
     expect(session.setItemDeco).toHaveBeenLastCalledWith(
       "a.typ",
-      "sigma",
-      null,
+      "star",
+      "pink",
     );
+  });
 
+  // covers: AC-13
+  it("stores null when the default icon or default colour is picked", async () => {
+    const session = setup(
+      { path: "a.typ", name: "a.typ", isDir: false },
+      {
+        ...EMPTY_METADATA,
+        deco: { "a.typ": { icon: "sigma", color: "teal" } },
+      },
+    );
+    pickIcon(m.deco_icon_file());
+    await settle();
+    expect(session.setItemDeco).toHaveBeenLastCalledWith("a.typ", null, "teal");
+
+    pickColor(m.deco_color_default());
+    await settle();
+    expect(session.setItemDeco).toHaveBeenLastCalledWith("a.typ", null, null);
+    expect(reset().disabled).toBe(true);
+  });
+
+  // covers: AC-13
+  it("resets both the icon and the colour", async () => {
+    const session = setup(
+      { path: "a.typ", name: "a.typ", isDir: false },
+      {
+        ...EMPTY_METADATA,
+        deco: { "a.typ": { icon: "sigma", color: "teal" } },
+      },
+    );
     expect(reset().disabled).toBe(false);
     reset().click();
+    await settle();
     expect(session.setItemDeco).toHaveBeenLastCalledWith("a.typ", null, null);
+    expect(checked(icons())).toEqual([m.deco_icon_file()]);
   });
 
   // covers: AC-1, AC-13

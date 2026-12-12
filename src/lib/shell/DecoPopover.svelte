@@ -99,23 +99,52 @@
     }
   }
 
+  // Writes run one after another, and each reads the item's icon and colour
+  // only when its turn comes, so a colour click followed quickly by an icon
+  // click keeps both (the second write never carries the stale colour).
+  let decoWrites: Promise<void> = Promise.resolve();
+
+  function queueDeco(
+    path: string,
+    next: (now: { icon: string | null; color: string | null }) => {
+      icon: string | null;
+      color: string | null;
+    },
+  ): Promise<void> {
+    const run = decoWrites.then(async () => {
+      if (session.metadata.read_only) return;
+      const deco = lookupDeco(session.metadata, path);
+      const wanted = next({
+        icon: deco?.icon ?? null,
+        color: deco?.color ?? null,
+      });
+      await session.setItemDeco(path, wanted.icon, wanted.color);
+    });
+    decoWrites = run.catch(() => {});
+    return run;
+  }
+
   function pickColor(color: ItemColorId) {
     if (!target || readOnly) return;
     const nextColor = color || null;
-    const nextIcon = current?.icon ?? null;
-    void session.setItemDeco(target.path, nextIcon, nextColor);
+    void queueDeco(target.path, (now) => ({
+      icon: now.icon,
+      color: nextColor,
+    }));
   }
 
   function pickIcon(iconId: string) {
     if (!target || readOnly) return;
     const nextIcon = iconId === defaultIcon ? null : iconId;
-    const nextColor = current?.color ?? null;
-    void session.setItemDeco(target.path, nextIcon, nextColor);
+    void queueDeco(target.path, (now) => ({
+      icon: nextIcon,
+      color: now.color,
+    }));
   }
 
   function reset() {
     if (!target || readOnly || isDefault) return;
-    void session.setItemDeco(target.path, null, null);
+    void queueDeco(target.path, () => ({ icon: null, color: null }));
   }
 </script>
 
