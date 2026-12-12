@@ -468,3 +468,497 @@ describe("editor contrast", () => {
     expect(shell).toContain("@media (max-width: 760px)");
   });
 });
+
+// Spec 0004 AC-1 to AC-4: the token and focus rules as the built CSS states
+// them. A small rule reader keeps each check to one rule and its media block,
+// so a token missing from one theme or a focus rule that loses the cascade is
+// caught without snapshotting whole files.
+type CssRule = {
+  file: string;
+  order: number;
+  media: string | null;
+  selectors: string[];
+  body: string;
+};
+
+function readRules(file: string): CssRule[] {
+  const css = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+  const rules: CssRule[] = [];
+  const walk = (text: string, media: string | null) => {
+    let at = 0;
+    while (at < text.length) {
+      const open = text.indexOf("{", at);
+      if (open < 0) return;
+      const prelude = text.slice(at, open).trim();
+      let depth = 1;
+      let end = open + 1;
+      while (end < text.length && depth > 0) {
+        if (text[end] === "{") depth += 1;
+        else if (text[end] === "}") depth -= 1;
+        end += 1;
+      }
+      const inner = text.slice(open + 1, end - 1);
+      if (prelude.startsWith("@media") || prelude.startsWith("@supports")) {
+        walk(inner, prelude);
+      } else if (!prelude.startsWith("@")) {
+        rules.push({
+          file,
+          order: 0,
+          media,
+          selectors: prelude.split(",").map((part) => part.trim()),
+          body: inner,
+        });
+      }
+      at = end;
+    }
+  };
+  walk(css.replace(/\/\*[\s\S]*?\*\//g, ""), null);
+  return rules;
+}
+
+/** Every stylesheet main.ts loads, in the order it loads them. */
+const cascadeFiles = [
+  "styles/tokens.css",
+  "styles/base.css",
+  "styles/fonts.css",
+  "app.css",
+  "styles/ui.css",
+  "styles/editor.css",
+  "styles/settings.css",
+  "styles/shell.css",
+];
+
+const cascade: CssRule[] = cascadeFiles
+  .flatMap((file) => readRules(file))
+  .map((rule, order) => ({ ...rule, order }));
+
+function customProps(body: string): Map<string, string> {
+  return new Map(
+    [...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((match) => [
+      match[1]!,
+      match[2]!.trim(),
+    ]),
+  );
+}
+
+function ruleFor(
+  file: string,
+  selectors: readonly string[],
+  media: string | null,
+): CssRule {
+  const found = cascade.find(
+    (rule) =>
+      rule.file === file &&
+      rule.media === media &&
+      rule.selectors.join(",") === selectors.join(","),
+  );
+  if (!found) throw new Error(`no rule ${selectors.join(", ")} in ${file}`);
+  return found;
+}
+
+const themed = /^--(color|syntax|tag|shadow)-/;
+
+function themedProps(rule: CssRule): Map<string, string> {
+  return new Map(
+    [...customProps(rule.body)].filter(([name]) => themed.test(name)),
+  );
+}
+
+describe("light and dark tokens", () => {
+  const light = themedProps(
+    ruleFor("styles/tokens.css", [":root", '[data-theme="light"]'], null),
+  );
+  const dark = themedProps(
+    ruleFor("styles/tokens.css", ['[data-theme="dark"]'], null),
+  );
+  const systemDark = themedProps(
+    ruleFor(
+      "styles/base.css",
+      [":root:not([data-theme])"],
+      "@media (prefers-color-scheme: dark)",
+    ),
+  );
+
+  // covers: AC-1, a token missing from one theme paints that theme with the other's colour
+  it("defines every colour, syntax, tag, and shadow token in both the light and the dark theme", () => {
+    expect(light.size).toBeGreaterThan(50);
+    expect([...dark.keys()].sort()).toEqual([...light.keys()].sort());
+  });
+
+  // covers: AC-2, the Windows dark setting paints exactly the forced dark palette
+  it("repeats the forced dark values, name for name, in the system dark block", () => {
+    expect(Object.fromEntries(systemDark)).toEqual(Object.fromEntries(dark));
+  });
+
+  it("gives the dark theme its own values for the main surfaces", () => {
+    for (const name of [
+      "--color-bg",
+      "--color-surface",
+      "--color-text",
+      "--color-border",
+      "--color-focus-ring",
+    ]) {
+      expect(dark.get(name), name).not.toBe(light.get(name));
+    }
+  });
+
+  // covers: AC-2, color-scheme follows the theme so scrollbars and fields match
+  it("sets color-scheme to follow Windows, or to the forced theme", () => {
+    expect(ruleFor("styles/base.css", ["html"], null).body).toContain(
+      "color-scheme: light dark",
+    );
+    expect(
+      ruleFor("styles/base.css", ['html[data-theme="light"]'], null).body,
+    ).toContain("color-scheme: light;");
+    expect(
+      ruleFor("styles/base.css", ['html[data-theme="dark"]'], null).body,
+    ).toContain("color-scheme: dark;");
+  });
+
+  // covers: AC-4, stronger contrast is written after the theme blocks and wins in every theme
+  it("writes the stronger contrast block after both dark blocks and on every theme selector", () => {
+    const contrast = cascade.find(
+      (rule) => rule.media === "@media (prefers-contrast: more)",
+    )!;
+    expect(contrast.selectors).toEqual(
+      expect.arrayContaining([
+        ":root",
+        ":root:not([data-theme])",
+        '[data-theme="light"]',
+        '[data-theme="dark"]',
+      ]),
+    );
+    const props = customProps(contrast.body);
+    expect(props.get("--color-border")).toBe("var(--color-border-strong)");
+    expect(props.get("--color-text-muted")).toBe("var(--color-text)");
+    const darkBlocks = cascade.filter(
+      (rule) =>
+        rule.selectors.includes('[data-theme="dark"]') ||
+        (rule.media === "@media (prefers-color-scheme: dark)" &&
+          rule.selectors.includes(":root:not([data-theme])")),
+    );
+    for (const block of darkBlocks.filter((rule) => rule !== contrast)) {
+      if (!themedProps(block).has("--color-border")) continue;
+      expect(contrast.order).toBeGreaterThan(block.order);
+    }
+  });
+
+  it("loads the token file before the base file, as the cascade above assumes", () => {
+    const main = readFileSync(
+      new URL("../../main.ts", import.meta.url),
+      "utf8",
+    );
+    const order = cascadeFiles.map((file) => main.indexOf(`"./${file}"`));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+});
+
+describe("page colours", () => {
+  const colours = ["white", "beige", "graphite", "oled"] as const;
+  const sets = ruleFor("styles/tokens.css", [":root"], null);
+  const pageRoot = cascade.find(
+    (rule) =>
+      rule.file === "styles/tokens.css" &&
+      rule.selectors.join(",") === ":root" &&
+      rule.body.includes("--page-white-bg"),
+  )!;
+
+  // covers: AC-3, every page colour has the same set of page tokens
+  it("defines the same page tokens for white, beige, graphite, and OLED", () => {
+    expect(sets).toBeTruthy();
+    const names = [...customProps(pageRoot.body).keys()];
+    const suffixes = (colour: string) =>
+      names
+        .filter((name) => name.startsWith(`--page-${colour}-`))
+        .map((name) => name.slice(`--page-${colour}-`.length))
+        .sort();
+    const white = suffixes("white");
+    for (const required of ["bg", "text", "muted", "math", "code-bg"]) {
+      expect(white).toContain(required);
+    }
+    for (const colour of colours) {
+      expect(suffixes(colour), colour).toEqual(white);
+    }
+  });
+
+  // covers: AC-3, each data-page block points every alias at its own colour
+  it("points every --page alias at the chosen colour, with white as the default", () => {
+    const suffixes = [...customProps(pageRoot.body).keys()]
+      .filter((name) => name.startsWith("--page-white-"))
+      .map((name) => name.slice("--page-white-".length));
+    for (const colour of colours) {
+      const selectors =
+        colour === "white"
+          ? ['[data-page="white"]', ":root"]
+          : [`[data-page="${colour}"]`];
+      const aliases = customProps(
+        ruleFor("styles/tokens.css", selectors, null).body,
+      );
+      for (const suffix of suffixes) {
+        expect(aliases.get(`--page-${suffix}`), `${colour} ${suffix}`).toBe(
+          `var(--page-${colour}-${suffix})`,
+        );
+      }
+    }
+  });
+
+  it("keeps the page colours out of the theme blocks", () => {
+    for (const rule of cascade.filter((item) =>
+      item.selectors.some((selector) => selector.includes("data-theme")),
+    )) {
+      expect(rule.body).not.toMatch(/--page-/);
+    }
+  });
+});
+
+describe("motion", () => {
+  // covers: AC-4, reduced motion zeroes every motion token and stops the card
+  it("sets every motion token to 0ms and stops the card under reduced motion", () => {
+    const declared = [
+      ...customProps(
+        cascade.find(
+          (rule) =>
+            rule.file === "styles/base.css" &&
+            rule.media === null &&
+            rule.body.includes("--motion-fast"),
+        )!.body,
+      ).keys(),
+    ].filter((name) => name.startsWith("--motion-"));
+    expect(declared).toEqual(
+      expect.arrayContaining([
+        "--motion-fast",
+        "--motion-pop",
+        "--motion-slow",
+      ]),
+    );
+    const reduced = cascade.filter(
+      (rule) => rule.media === "@media (prefers-reduced-motion: reduce)",
+    );
+    const zeroed = customProps(
+      reduced.find(
+        (rule) =>
+          rule.file === "styles/base.css" && rule.selectors.includes(":root"),
+      )!.body,
+    );
+    for (const name of declared) {
+      expect(zeroed.get(name), name).toBe("0ms");
+    }
+    const everything = reduced.find((rule) => rule.selectors.includes("*"))!;
+    expect(everything.body).toMatch(/transition-duration:\s*1ms !important/);
+    expect(everything.body).toMatch(/animation-duration:\s*1ms !important/);
+    const cardHover = reduced.find((rule) =>
+      rule.selectors.includes(".card:hover"),
+    );
+    expect(cardHover?.body).toContain("transform: none");
+  });
+
+  // covers: AC-4 and the gap table, no spinner animation and no chevron transition
+  it("adds no spinner keyframes and no chevron transition", () => {
+    for (const file of cascadeFiles) {
+      const css = readFileSync(
+        new URL(`../../${file}`, import.meta.url),
+        "utf8",
+      );
+      expect(css, file).not.toMatch(/@keyframes\s+spin/);
+    }
+    const chevrons = cascade.filter(
+      (rule) =>
+        rule.file === "app.css" &&
+        rule.selectors.some((selector) => selector.includes(".chevron")),
+    );
+    for (const rule of chevrons) {
+      expect(rule.body).not.toContain("transition");
+    }
+  });
+});
+
+/** [ids, classes and attributes and pseudo classes, elements] */
+function specificity(selector: string): [number, number, number] {
+  let rest = selector;
+  let extra: [number, number, number] = [0, 0, 0];
+  rest = rest.replace(/:where\([^()]*\)/g, "");
+  rest = rest.replace(/:(not|is|has)\(([^()]*)\)/g, (_all, _name, inner) => {
+    const best = (inner as string)
+      .split(",")
+      .map((part) => specificity(part.trim()))
+      .sort((a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2])[0]!;
+    extra = [extra[0] + best[0], extra[1] + best[1], extra[2] + best[2]];
+    return "";
+  });
+  const attrs = rest.match(/\[[^\]]*\]/g)?.length ?? 0;
+  rest = rest.replace(/\[[^\]]*\]/g, "");
+  const ids = rest.match(/#[\w-]+/g)?.length ?? 0;
+  const classes = rest.match(/\.[\w-]+/g)?.length ?? 0;
+  const pseudoElements = rest.match(/::[\w-]+/g)?.length ?? 0;
+  rest = rest.replace(/::[\w-]+/g, "");
+  const pseudoClasses = rest.match(/:[\w-]+/g)?.length ?? 0;
+  const elements = rest
+    .split(/[\s>+~]+/)
+    .filter((compound) => /^[a-zA-Z]/.test(compound)).length;
+  return [
+    ids + extra[0],
+    classes + attrs + pseudoClasses + extra[1],
+    elements + pseudoElements + extra[2],
+  ];
+}
+
+/** The element and classes of the last compound, the part that picks the element. */
+function subject(selector: string): { element: string; classes: string[] } {
+  const last =
+    selector
+      .replace(/\[[^\]]*\]/g, "")
+      .split(/[\s>+~]+/)
+      .pop() ?? "";
+  return {
+    element: /^[a-zA-Z][\w-]*/.exec(last)?.[0] ?? "",
+    classes: [...last.matchAll(/\.([\w-]+)/g)].map((match) => match[1]!),
+  };
+}
+
+const forcedOutlines = cascade
+  .filter(
+    (rule) =>
+      rule.media === "@media (forced-colors: active)" &&
+      /outline:\s*2px solid CanvasText/.test(rule.body),
+  )
+  .flatMap((rule) =>
+    rule.selectors.map((selector) => ({ selector, order: rule.order })),
+  );
+
+function outlineRemovals(): {
+  selector: string;
+  order: number;
+  file: string;
+}[] {
+  return cascade
+    .filter(
+      (rule) =>
+        rule.media !== "@media (forced-colors: active)" &&
+        /(^|[;\s])outline:\s*(none|0)\s*(;|$)/.test(rule.body),
+    )
+    .flatMap((rule) =>
+      rule.selectors.map((selector) => ({
+        selector,
+        order: rule.order,
+        file: rule.file,
+      })),
+    );
+}
+
+/** True when a forced colours outline rule beats `removal` on the same element. */
+function systemOutlineWins(removal: { selector: string; order: number }) {
+  const target = subject(removal.selector);
+  return forcedOutlines.some((forced) => {
+    const key = subject(forced.selector);
+    if (key.element && key.element !== target.element) return false;
+    if (!key.classes.every((name) => target.classes.includes(name))) {
+      return false;
+    }
+    const a = specificity(forced.selector);
+    const b = specificity(removal.selector);
+    const compare = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+    return compare > 0 || (compare === 0 && forced.order > removal.order);
+  });
+}
+
+describe("focus rings", () => {
+  // covers: AC-4, raw controls in app.css draw two rings and drop the browser ring
+  it("draws the two ring focus on raw buttons, selects, and inputs", () => {
+    const rule = ruleFor(
+      "app.css",
+      ["button:focus-visible", "select:focus-visible", "input:focus-visible"],
+      null,
+    );
+    expect(rule.body).toContain("outline: none");
+    expect(rule.body.replace(/\s+/g, " ")).toContain(
+      "box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-focus-ring)",
+    );
+  });
+
+  // covers: AC-4, tree rows and menu items use the inner ring
+  it("draws an inner ring on menu items and tree rows", () => {
+    const rule = ruleFor(
+      "styles/ui.css",
+      ["button.menu-item:focus-visible", "nav.sidebar .tree-row:focus-visible"],
+      null,
+    );
+    expect(rule.body).toContain(
+      "box-shadow: inset 0 0 0 2px var(--color-focus-ring)",
+    );
+  });
+
+  // covers: AC-4 and the gap table, every named shared control gets a system outline
+  it("gives each control the spec names a CanvasText outline under forced colours", () => {
+    const named = [
+      "html button:focus-visible",
+      "html select:focus-visible",
+      "html input:focus-visible",
+      "html nav.sidebar .tree-row:focus-visible",
+      "html button.menu-item:focus-visible",
+      "html .palette-option:focus-visible",
+      "html button.section-title:focus-visible",
+      "html button.tag-main:focus-visible",
+      "html button.card:focus-visible",
+      "html button.card-title-btn:focus-visible",
+      "html input.sidebar-search:focus-visible",
+    ];
+    const selectors = forcedOutlines.map((forced) => forced.selector);
+    for (const selector of named) {
+      expect(selectors, selector).toContain(selector);
+    }
+  });
+
+  // covers: AC-4, no shared control rule takes the system outline away again.
+  // Forced colours drops box-shadow, so a lost outline means no focus at all.
+  it("keeps the system outline on raw controls, menu items, palette rows, tree rows, and the sidebar search", () => {
+    const shared =
+      /(^|\.)(menu-item|palette-option|tree-row|sidebar-search|section-title|tag-main|tag-remove|card|card-title-btn|btn|ibtn|seg-option|menu-trigger)\b/;
+    const removals = outlineRemovals().filter(
+      (removal) =>
+        removal.file === "app.css" ||
+        removal.file === "styles/ui.css" ||
+        shared.test(
+          subject(removal.selector)
+            .classes.map((c) => `.${c}`)
+            .join(""),
+        ),
+    );
+    expect(removals.length).toBeGreaterThan(4);
+    const lost = removals
+      .filter((removal) => !systemOutlineWins(removal))
+      .map((removal) => `${removal.file}: ${removal.selector}`);
+    expect(lost).toEqual([]);
+  });
+
+  // Bug: shell.css `.sb button.root-btn:focus-visible` and
+  // `.sb button.res:focus-visible` set `outline: none` at specificity
+  // (0,3,1). The only forced colours rule for a plain button is
+  // `html button:focus-visible` at (0,1,2), so under a Windows contrast theme
+  // the Sidebar root row and every search hit row lose their outline, and the
+  // inset box-shadow they use instead is dropped by forced colours.
+  it.fails(
+    "keeps the system outline on the sidebar root row and search hits",
+    () => {
+      for (const selector of [
+        ".sb button.root-btn:focus-visible",
+        ".sb button.res:focus-visible",
+      ]) {
+        const removal = outlineRemovals().find(
+          (item) => item.selector === selector,
+        );
+        expect(removal, selector).toBeDefined();
+        expect(systemOutlineWins(removal!), selector).toBe(true);
+      }
+    },
+  );
+
+  it("reads specificity the way the cascade does", () => {
+    expect(specificity("html button:focus-visible")).toEqual([0, 1, 2]);
+    expect(specificity(".sb button.root-btn:focus-visible")).toEqual([0, 3, 1]);
+    expect(specificity('.palette-option[aria-selected="true"]')).toEqual([
+      0, 2, 0,
+    ]);
+    expect(specificity("button:not(:disabled)")).toEqual([0, 1, 1]);
+  });
+});

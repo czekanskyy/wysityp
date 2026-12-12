@@ -623,3 +623,167 @@ describe("CommandPalette universal edges (spec 0021)", () => {
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
   });
 });
+
+// Spec 0004: the palette is a native dialog the caller opens. Each open starts
+// with an empty query on the first command, arrows move the active row, Enter
+// runs it, and a closed palette listens for nothing.
+describe("CommandPalette basics", () => {
+  const commands = [
+    { id: "new", label: "Nowa notatka", group: "Plik" },
+    { id: "open", label: "Otwórz folder", group: "Plik" },
+    { id: "export", label: "Eksportuj do PDF", group: "Eksport" },
+    { id: "source", label: "Źródło", group: "Widok" },
+  ];
+
+  function mountPalette(open: boolean) {
+    const onOpenChange = vi.fn();
+    const onRun = vi.fn();
+    const props = reactive<Props>({
+      commands,
+      label: "Paleta poleceń",
+      placeholder: "Szukaj…",
+      emptyText: "Brak wyników",
+      hints: ["↑↓ wybierz", "Enter uruchom"],
+      open,
+      onOpenChange,
+      onRun,
+    });
+    mounted = render(CommandPalette, props);
+    return { props, onOpenChange, onRun };
+  }
+
+  function input(): HTMLInputElement {
+    return document.querySelector<HTMLInputElement>(".palette-input")!;
+  }
+
+  function dialog(): HTMLDialogElement {
+    return document.querySelector<HTMLDialogElement>("dialog.palette")!;
+  }
+
+  function typeQuery(text: string) {
+    input().value = text;
+    input().dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function options(): HTMLElement[] {
+    return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+  }
+
+  function activeLabel(): string {
+    const id = input().getAttribute("aria-activedescendant") ?? "";
+    return document.getElementById(id)?.textContent?.trim() ?? "";
+  }
+
+  // covers: AC-5 API table, an empty query shows every command in array order with group headings
+  it("lists every command in order with a heading each time the group changes", async () => {
+    mountPalette(true);
+    await settle();
+    expect(dialog().open).toBe(true);
+    expect(options().map((option) => option.textContent?.trim())).toEqual([
+      "Nowa notatka",
+      "Otwórz folder",
+      "Eksportuj do PDF",
+      "Źródło",
+    ]);
+    const headings = [...document.querySelectorAll(".palette-group")].map(
+      (node) => node.textContent?.trim(),
+    );
+    expect(headings).toEqual(["Plik", "Eksport", "Widok"]);
+    expect(activeLabel()).toBe("Nowa notatka");
+    expect(
+      [...document.querySelectorAll(".palette-foot span")].map(
+        (node) => node.textContent,
+      ),
+    ).toEqual(["↑↓ wybierz", "Enter uruchom"]);
+  });
+
+  // covers: fold rule, Polish marks fold both ways in the query
+  it("finds a command with or without Polish marks and shows the empty text otherwise", async () => {
+    mountPalette(true);
+    await settle();
+    typeQuery("zrodlo");
+    await settle();
+    expect(options().map((option) => option.textContent?.trim())).toEqual([
+      "Źródło",
+    ]);
+    typeQuery("OTWÓRZ");
+    await settle();
+    expect(options()[0]?.textContent?.trim()).toBe("Otwórz folder");
+    typeQuery("qqqq");
+    await settle();
+    expect(options()).toHaveLength(0);
+    expect(document.querySelector(".palette-empty")?.textContent).toBe(
+      "Brak wyników",
+    );
+    expect(input().hasAttribute("aria-activedescendant")).toBe(false);
+  });
+
+  // covers: keyboard, Up and Down move the active command, Enter runs it and closes
+  it("moves the active command with the arrows, wrapping, and runs it on Enter", async () => {
+    const { onRun, onOpenChange } = mountPalette(true);
+    await settle();
+    key(dialog(), "ArrowDown");
+    await settle();
+    expect(activeLabel()).toBe("Otwórz folder");
+    key(dialog(), "ArrowUp");
+    key(dialog(), "ArrowUp");
+    await settle();
+    expect(activeLabel()).toBe("Źródło");
+    key(dialog(), "Enter");
+    expect(onRun).toHaveBeenCalledExactlyOnceWith("source");
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  // covers: state transitions, a query change moves the active row to the first match
+  it("puts the active row back on the first match when the query changes", async () => {
+    mountPalette(true);
+    await settle();
+    key(dialog(), "ArrowDown");
+    key(dialog(), "ArrowDown");
+    await settle();
+    typeQuery("o");
+    await settle();
+    expect(activeLabel()).toBe(options()[0]?.textContent?.trim());
+  });
+
+  // covers: state transitions, each open starts with an empty query on the first command
+  it("clears the query and the active row each time it opens again", async () => {
+    const { props } = mountPalette(true);
+    await settle();
+    typeQuery("pdf");
+    await settle();
+    key(dialog(), "ArrowDown");
+    props.open = false;
+    await settle();
+    expect(dialog().open).toBe(false);
+    props.open = true;
+    await settle();
+    expect(input().value).toBe("");
+    expect(options()).toHaveLength(commands.length);
+    expect(activeLabel()).toBe("Nowa notatka");
+  });
+
+  // covers: keyboard, Escape closes through the caller
+  it("asks the caller to close on Escape", async () => {
+    const { onOpenChange, onRun } = mountPalette(true);
+    await settle();
+    key(window, "Escape");
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(onRun).not.toHaveBeenCalled();
+  });
+
+  // covers: auth stand in, a closed palette registers no shortcut and writes no storage
+  it("stays closed, ignores Ctrl+K and Escape, and writes nothing to localStorage while open is false", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const { onOpenChange, onRun } = mountPalette(false);
+    await settle();
+    key(window, "k", { ctrlKey: true });
+    key(window, "Escape");
+    await settle();
+    expect(dialog().open).toBe(false);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(onRun).not.toHaveBeenCalled();
+    expect(setItem).not.toHaveBeenCalled();
+    setItem.mockRestore();
+  });
+});

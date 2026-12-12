@@ -86,7 +86,7 @@ Bring Papier, the visual language in `design/claude-design`, into the app as tok
   - [x] Note page and cover, covers AC-3, AC-5, AC-7
   - [x] Sidebar, toolbar, and command palette components, not mounted on the live screens, covers AC-5
 - [ ] Verify it: `/check verify design system and UI foundation`
-- [ ] Test it: `/test design system and UI foundation`
+- [x] Test it: `/test design system and UI foundation`
 
 ## Release 1: The thinnest usable whole
 

@@ -361,3 +361,128 @@ describe("point mode lifecycle, async entries, and clamping", () => {
     expect(menuEl()).toBeNull();
   });
 });
+
+// Spec 0004, menu state transitions and keyboard: a trigger menu focuses its
+// first enabled item, runs an item on Enter or click and closes, and gives
+// focus back to the trigger.
+describe("trigger menu keyboard and focus", () => {
+  function trigger(): HTMLButtonElement {
+    return document.querySelector<HTMLButtonElement>("button[aria-haspopup]")!;
+  }
+
+  function items(): HTMLButtonElement[] {
+    return [
+      ...document.querySelectorAll<HTMLButtonElement>("button.menu-item"),
+    ];
+  }
+
+  // covers: AC-5 state transitions, opening focuses the first enabled item
+  it("opens on the trigger, marks it expanded, and focuses the first enabled item", async () => {
+    const run = vi.fn();
+    mounted = render(Menu, {
+      label: "Więcej",
+      entries: [
+        { label: "Niedostępne", disabled: true, onclick: vi.fn() },
+        { separator: true },
+        { label: "Zmień nazwę", onclick: run },
+      ],
+    });
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    trigger().click();
+    await settle();
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    expect(menuEl()?.getAttribute("aria-label")).toBe("Więcej");
+    expect(document.activeElement?.textContent?.trim()).toBe("Zmień nazwę");
+    expect(items()[0]?.disabled).toBe(true);
+    key(window, "Escape");
+    await settle();
+  });
+
+  // covers: AC-5 API table, all entries disabled: the menu does not open
+  it("stays closed with focus on the trigger when every entry is disabled", async () => {
+    mounted = render(Menu, {
+      label: "Więcej",
+      entries: [
+        { label: "Jeden", disabled: true, onclick: vi.fn() },
+        { label: "Dwa", disabled: true, onclick: vi.fn() },
+      ],
+    });
+    trigger().focus();
+    trigger().click();
+    await settle();
+    expect(menuEl()).toBeNull();
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  // covers: keyboard, Enter and click run the item and close
+  it("runs a clicked item once, closes, and returns focus to the trigger", async () => {
+    const rename = vi.fn();
+    const remove = vi.fn();
+    mounted = render(Menu, {
+      label: "Więcej",
+      entries: [
+        { label: "Zmień nazwę", onclick: rename },
+        { label: "Usuń", danger: true, onclick: remove },
+      ],
+    });
+    trigger().click();
+    await settle();
+    key(menuEl()!, "ArrowDown");
+    expect(document.activeElement?.textContent?.trim()).toBe("Usuń");
+    (document.activeElement as HTMLButtonElement).click();
+    await settle();
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(rename).not.toHaveBeenCalled();
+    expect(menuEl()).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  // covers: keyboard, Escape closes and returns focus to the trigger
+  it("closes on Escape and returns focus to the trigger without running anything", async () => {
+    const run = vi.fn();
+    mounted = render(Menu, {
+      label: "Więcej",
+      entries: [{ label: "Zmień nazwę", onclick: run }],
+    });
+    trigger().click();
+    await settle();
+    expect(menuEl()).not.toBeNull();
+    key(window, "Escape");
+    await settle();
+    expect(menuEl()).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  // covers: state transitions, a click outside closes
+  it("closes on a pointer press outside the menu", async () => {
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    mounted = render(Menu, {
+      label: "Więcej",
+      entries: [{ label: "Zmień nazwę", onclick: vi.fn() }],
+    });
+    trigger().click();
+    await settle();
+    outside.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await settle();
+    expect(menuEl()).toBeNull();
+    outside.remove();
+  });
+
+  // covers: AC-6, a menu item label is one line with its title
+  it("repeats each item label in its title and keeps markup as text", async () => {
+    const label = "Przenieś do folderu <b>Semestr 3</b> z wykładami";
+    mounted = render(Menu, {
+      label: "Więcej",
+      entries: [{ label, onclick: vi.fn() }],
+    });
+    trigger().click();
+    await settle();
+    expect(items()[0]?.title).toBe(label);
+    expect(items()[0]?.querySelector("b")).toBeNull();
+    key(window, "Escape");
+    await settle();
+  });
+});
