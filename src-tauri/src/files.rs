@@ -1128,11 +1128,20 @@ pub fn rename_entry(root: &Path, from: &str, to: &str) -> AppResult<String> {
     {
         return Err(AppError::InvalidName(from_display));
     }
-    if source_is_dir && is_same_or_inside(&from_display, &to_display) {
+    // `Ćwiczenia` to `ćwiczenia` only changes the case of one name; it is not
+    // a move into itself, though the two compare equal without case.
+    let case_only = from_display.to_lowercase() == to_display.to_lowercase();
+    if source_is_dir && !case_only && is_same_or_inside(&from_display, &to_display) {
         return Err(AppError::MoveIntoSelf(to_display));
     }
     validate_destination(&to_display, source_is_dir)?;
     let destination = resolve_inside_root(root, &to_display)?;
+    // The resolved path keeps the casing already on disk, which would make a
+    // case only rename a silent no-op, so name the new casing explicitly.
+    let destination = match (case_only, to_display.rsplit('/').next()) {
+        (true, Some(name)) => source.with_file_name(name),
+        _ => destination,
+    };
     if destination.exists() {
         let same = canonical_root(&destination).ok() == canonical_root(&source).ok()
             && canonical_root(&source).is_ok();
@@ -2539,6 +2548,40 @@ mod tests {
         assert!(create_folder(dir.path(), "", "..").is_err());
         assert!(create_folder(dir.path(), "", "CON").is_err());
         assert!(dir.path().join("lab").is_dir());
+    }
+
+    // covers: feature 13 rename, a folder whose name only changes case
+    #[test]
+    fn renames_a_folder_when_only_the_case_of_its_name_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        create_folder(dir.path(), "", "Ćwiczenia").unwrap();
+        create_note(dir.path(), "Ćwiczenia", "zadania.typ").unwrap();
+        let renamed = rename_entry(dir.path(), "Ćwiczenia", "ćwiczenia").unwrap();
+        assert_eq!(renamed, "ćwiczenia");
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(names, vec!["ćwiczenia".to_string()]);
+        assert!(dir.path().join("ćwiczenia/zadania.typ").is_file());
+        // A note whose name only changes case is renamed too.
+        create_note(dir.path(), "ćwiczenia", "Lista.typ").unwrap();
+        let note = rename_entry(dir.path(), "ćwiczenia/Lista.typ", "ćwiczenia/lista.typ").unwrap();
+        assert_eq!(note, "ćwiczenia/lista.typ");
+        let mut inside: Vec<String> = std::fs::read_dir(dir.path().join("ćwiczenia"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        inside.sort();
+        assert_eq!(
+            inside,
+            vec!["lista.typ".to_string(), "zadania.typ".to_string()]
+        );
+        // A real move into itself is still refused.
+        assert!(matches!(
+            rename_entry(dir.path(), "ćwiczenia", "ćwiczenia/inner"),
+            Err(AppError::MoveIntoSelf(_))
+        ));
     }
 
     #[test]
