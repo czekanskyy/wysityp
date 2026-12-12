@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { m } from "../../paraglide/messages.js";
   import Icon from "../ui/Icon.svelte";
   import { countWords } from "../statusbar";
   import type { Session } from "../state/session.svelte";
@@ -15,6 +16,13 @@
   const counts = $derived(session.diagnosticCounts);
   const saveWord = $derived(copy[save]);
   const pbKeys = $derived(session.shortcutFor("toggle-problems"));
+  const gotoKeys = $derived(session.shortcutFor("go-to-line"));
+  const caretTip = $derived.by(() => {
+    void session.locale;
+    return gotoKeys.length > 0
+      ? m.sb_caret_goto_tip({ shortcut: gotoKeys.join("+") })
+      : m.action_go_to_line();
+  });
   const problemsTitle = $derived.by(() => {
     const base = session.problemsOpen ? copy.pbCollapse : copy.pbExpand;
     return pbKeys.length > 0 ? `${base} (${pbKeys.join("+")})` : base;
@@ -61,7 +69,15 @@
     </button>
   {/if}
   <span class="gap"></span>
-  <span class="si">{copy.caret(session.caret.line, session.caret.column)}</span>
+  <button
+    type="button"
+    class="si si-btn"
+    title={caretTip}
+    disabled={!tab}
+    onclick={() => session.openPaletteMode(":")}
+  >
+    {copy.caret(session.caret.line, session.caret.column)}
+  </button>
   <span class="si">{copy.words(words)}</span>
   <span class="si">{copy.typst(session.settings?.typst_version ?? "")}</span>
   <button

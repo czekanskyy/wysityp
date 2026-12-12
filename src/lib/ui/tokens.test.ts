@@ -120,6 +120,26 @@ const iconIds = [
   "corner",
   "pin",
   "pinOff",
+  "book",
+  "bookmark",
+  "sigma",
+  "func",
+  "grid",
+  "atom",
+  "flask",
+  "chart",
+  "globe",
+  "bulb",
+  "star",
+  "heart",
+  "flag",
+  "calendar",
+  "cap",
+  "tag",
+  "command",
+  "lineNum",
+  "sparkle",
+  "terminal",
 ];
 
 describe("papier tokens", () => {
@@ -385,5 +405,66 @@ describe("editor contrast", () => {
       /^button\.img-row:hover \{([^}]*)\}/m.exec(shell)?.[1] ?? "";
     expect(imgHoverRule).toContain("background: var(--color-hover)");
     expect(shell).not.toContain("--color-surface-hover");
+  });
+
+  // covers: spec 0021 AC-17
+  it("defines --ic-* icon colour tokens across light, dark, and system-dark with >= 4.5:1 contrast", () => {
+    const icNames = [
+      "--ic-red",
+      "--ic-orange",
+      "--ic-amber",
+      "--ic-green",
+      "--ic-teal",
+      "--ic-blue",
+      "--ic-violet",
+      "--ic-pink",
+    ];
+    const relLum = (hex: string): number => {
+      const n = Number.parseInt(hex.slice(1), 16);
+      const chan = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * chan[0]! + 0.7152 * chan[1]! + 0.0722 * chan[2]!;
+    };
+    const contrast = (a: string, b: string): number => {
+      const la = relLum(a);
+      const lb = relLum(b);
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    };
+
+    const lightBlock =
+      /:root,\s*\[data-theme="light"\]\s*\{([^}]*)\}/.exec(tokens)?.[1] ?? "";
+    const darkBlock =
+      /\[data-theme="dark"\]\s*\{([^}]*)\}/.exec(tokens)?.[1] ?? "";
+    const sysDarkBlock =
+      /:root:not\(\[data-theme\]\)\s*\{([^}]*)\}/.exec(base)?.[1] ?? "";
+
+    for (const name of icNames) {
+      const lightVal = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(
+        lightBlock,
+      )?.[1];
+      const darkVal = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(
+        darkBlock,
+      )?.[1];
+      const sysVal = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(
+        sysDarkBlock,
+      )?.[1];
+      expect(lightVal, `${name} light`).toBeTruthy();
+      expect(darkVal, `${name} dark`).toBeTruthy();
+      expect(sysVal, `${name} system-dark`).toBe(darkVal);
+      // Contrast against light sidebar bg (#f6f4ef) and dark raised surface (#27292c).
+      expect(
+        contrast(lightVal!, "#f6f4ef"),
+        `${name} light contrast`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrast(darkVal!, "#27292c"),
+        `${name} dark contrast`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+
+    expect(shell).toContain(".topbar .wt-tag");
+    expect(shell).toContain("@media (max-width: 760px)");
   });
 });

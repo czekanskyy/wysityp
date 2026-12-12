@@ -25,6 +25,8 @@ export type LabelKey =
   | "tab_close"
   | "tabs_reopen"
   | "export_pdf"
+  | "action_manage_tags"
+  | "action_go_to_line"
   | "undo"
   | "redo"
   | "trigger_suggest"
@@ -191,6 +193,12 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     key: "Ctrl+Shift+E",
   },
   {
+    id: "manage-tags",
+    labelKey: "action_manage_tags",
+    group: "file",
+    icon: "tag",
+  },
+  {
     id: "undo",
     labelKey: "undo",
     group: "edit",
@@ -299,6 +307,13 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     group: "view",
     icon: "note",
     key: "Ctrl+P",
+  },
+  {
+    id: "go-to-line",
+    labelKey: "action_go_to_line",
+    group: "view",
+    icon: "lineNum",
+    key: "Ctrl+G",
   },
   {
     id: "show-palette",

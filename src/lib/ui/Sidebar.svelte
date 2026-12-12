@@ -397,13 +397,17 @@
         </button>
       {/if}
     </span>
-    <span class="kind">
+    <span
+      class={["kind", { colored: Boolean(item.iconColor) }]}
+      style:--ic={item.iconColor ? `var(--ic-${item.iconColor})` : undefined}
+    >
       <Icon
-        id={item.kind === "folder"
-          ? item.expanded
-            ? "openFolder"
-            : "folder"
-          : "note"}
+        id={item.icon ??
+          (item.kind === "folder"
+            ? item.expanded
+              ? "openFolder"
+              : "folder"
+            : "note")}
         size="sm"
       />
     </span>

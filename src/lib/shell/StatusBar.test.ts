@@ -2,6 +2,7 @@
 import { flushSync } from "svelte";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { m } from "../../paraglide/messages.js";
 import { wordForm } from "../statusbar";
 import type { Session } from "../state/session.svelte";
 import {
@@ -321,5 +322,41 @@ describe("word count timing", () => {
     mounted?.unmount();
     mounted = null;
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("StatusBar go to line (spec 0021)", () => {
+  const caretButton = () =>
+    [...document.querySelectorAll<HTMLButtonElement>("button.si-btn")].find(
+      (el) => el.textContent?.includes("Wiersz"),
+    )!;
+
+  // covers: AC-11
+  it("opens : mode from the caret readout and names the shortcut in its tip", () => {
+    const openPaletteMode = vi.fn();
+    fake({
+      caret: { line: 12, column: 4 },
+      openPaletteMode,
+      shortcutFor: vi.fn((id: string) =>
+        id === "go-to-line" ? ["Ctrl", "G"] : [],
+      ),
+    });
+    const button = caretButton();
+    expect(button.textContent?.trim()).toBe("Wiersz 12, kolumna 4");
+    expect(button.title).toBe(m.sb_caret_goto_tip({ shortcut: "Ctrl+G" }));
+    button.click();
+    expect(openPaletteMode).toHaveBeenCalledWith(":");
+  });
+
+  // covers: AC-11
+  it("falls back to the action name with no shortcut and is disabled with no tab", () => {
+    const session = fake({
+      openPaletteMode: vi.fn(),
+      shortcutFor: vi.fn(() => []),
+    });
+    expect(caretButton().title).toBe(m.action_go_to_line());
+    session.active = null;
+    flushSync();
+    expect(caretButton().disabled).toBe(true);
   });
 });

@@ -2,7 +2,7 @@
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Settings } from "../../bindings";
+import type { MetadataSnapshot, Settings, TreeNode } from "../../bindings";
 import type { StartupAppearance } from "../appearance";
 import { initLocale } from "../locale";
 
@@ -58,6 +58,14 @@ const hoisted = vi.hoisted(() => ({
     pickNoteImage: vi.fn(),
     readNoteImage: vi.fn(),
     searchNotes: vi.fn(),
+    getMetadata: vi.fn(),
+    setItemDeco: vi.fn(),
+    setNoteTags: vi.fn(),
+    upsertTagDef: vi.fn(),
+    createAndAssignTag: vi.fn(),
+    deleteTagDef: vi.fn(),
+    createTitledNote: vi.fn(),
+    searchNotesPalette: vi.fn(),
   },
   close: {
     handler: null as null | ((event: { preventDefault(): void }) => unknown),
@@ -81,6 +89,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 
 import App from "../../App.svelte";
 import { closeTopLayer, openLayerCount } from "../layers";
+import { EMPTY_METADATA } from "../metadata";
 import { isAbsoluteKey } from "../tabs";
 import NoteStage from "../shell/NoteStage.svelte";
 import { installBrowserGaps, render } from "../ui/testSupport.svelte";
@@ -233,6 +242,7 @@ beforeEach(() => {
   api.removeDictionaryWord.mockResolvedValue([]);
   api.listRecentSymbols.mockResolvedValue([]);
   api.recordRecentSymbol.mockImplementation(async (name: string) => [name]);
+  api.getMetadata.mockResolvedValue(EMPTY_METADATA);
   hoisted.close.handler = null;
   hoisted.close.destroy.mockReset();
   fakeSystemTheme(false);
@@ -1196,13 +1206,20 @@ describe("the folder, Luźne pliki, and Szkice (spec 0011)", () => {
       if (text === typed) expect(String(target)).toMatch(/a\.typ$/);
       expect(String(target)).not.toMatch(/b\.typ$/);
     }
-    // Both tabs now show under Luźne pliki, with no menu.
+    // Both tabs now show under Luźne pliki, non-renamable, with compact icon/tag menu (spec 0021 AC-13).
     expect(session.sidebarRoots.map((root) => root.id)).toEqual(["loose"]);
     const loose = session.sidebarItems.filter(
       (item) => item.sectionId === "loose",
     );
     expect(loose.map((item) => item.label)).toEqual(["a.typ", "b.typ"]);
-    expect(loose.every((item) => !item.menu && !item.renamable)).toBe(true);
+    expect(loose.every((item) => !item.renamable)).toBe(true);
+    expect(
+      loose.every(
+        (item) =>
+          item.menu?.map((e) => ("label" in e ? e.label : "sep")).join(",") ===
+          "Zmień ikonę i kolor…,Tagi…",
+      ),
+    ).toBe(true);
     stage.unmount();
   });
 
@@ -1235,7 +1252,12 @@ describe("the folder, Luźne pliki, and Szkice (spec 0011)", () => {
     const row = session.sidebarItems.find(
       (item) => item.sectionId === "drafts",
     );
-    expect(row?.menu).toBeUndefined();
+    expect(row?.renamable).toBeUndefined();
+    expect(row?.metaPath).toBe(path);
+    expect(row?.menu?.map((e) => ("label" in e ? e.label : "sep"))).toEqual([
+      "Zmień ikonę i kolor…",
+      "Tagi…",
+    ]);
     await session.openSidebarRow(row?.id ?? "");
     await settle();
     expect(session.active?.kind).toBe("draft");
@@ -5937,6 +5959,7 @@ describe("duplicate and show in explorer (spec 0019)", () => {
     );
     expect(folderLabels).toEqual([
       "Zmień nazwę",
+      "Zmień ikonę i kolor…",
       "Pokaż w Eksploratorze",
       "sep",
       "Usuń",
@@ -5944,6 +5967,8 @@ describe("duplicate and show in explorer (spec 0019)", () => {
     expect(noteLabels).toEqual([
       "Zmień nazwę",
       "Duplikuj",
+      "Zmień ikonę i kolor…",
+      "Tagi…",
       "Pokaż w Eksploratorze",
       "sep",
       "Usuń",
@@ -6066,5 +6091,528 @@ describe("duplicate and show in explorer (spec 0019)", () => {
     expect(session.uiStyle).toBe("fixed");
     expect(document.documentElement.dataset.ui).toBeUndefined();
     expect(session.floatShowTop).toBe(false);
+  });
+});
+
+describe("palette modes, note icons, and tags (spec 0021)", () => {
+  const ROOT = "C:\\Notes\\";
+  const file = (name: string, text: string) => ({
+    path: `${ROOT}${name}`,
+    text,
+    fingerprint: { size: text.length, modified: 1 },
+    draft: false,
+    template: false,
+  });
+  const noteNode = (path: string) => ({
+    name: path.split("/").pop() ?? path,
+    path,
+    kind: "note" as const,
+    children: [],
+  });
+  const folderNode = (
+    path: string,
+    children: ReturnType<typeof noteNode>[],
+  ) => ({
+    name: path.split("/").pop() ?? path,
+    path,
+    kind: "folder" as const,
+    children,
+  });
+  const snapshot = (
+    over: Partial<MetadataSnapshot> = {},
+  ): MetadataSnapshot => ({
+    ...EMPTY_METADATA,
+    ...over,
+  });
+  /** A promise the test resolves by hand, to order replies. */
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  /** Folder C:\Notes open with a.typ (CRLF note) and b.typ in tabs, stage mounted. */
+  async function inFolder(
+    tree: TreeNode[] = [noteNode("a.typ"), noteNode("b.typ")],
+  ) {
+    const range = Range.prototype as Partial<Range>;
+    range.getClientRects ??= () => [] as unknown as DOMRectList;
+    range.getBoundingClientRect ??= () => new DOMRect();
+    api.restoreSession.mockResolvedValue({
+      files: [
+        file("a.typ", "= Wstęp\r\ntekst\r\n== Analiza\r\nkoniec\r\n"),
+        file("b.typ", "= B\n"),
+      ],
+      active: `${ROOT}a.typ`,
+    });
+    api.saveNote.mockResolvedValue(null);
+    api.noteChangedOnDisk.mockResolvedValue(false);
+    api.renderNote.mockRejectedValue(new Error("no render in tests"));
+    api.releaseWorkspacePaths.mockImplementation(async (keys: string[]) =>
+      keys.map((key) => (key.includes(":") ? key : `${ROOT}${key}`)),
+    );
+    api.adoptOpenPaths.mockImplementation(async (keys: string[]) =>
+      keys.map((key) => (key.startsWith(ROOT) ? key.slice(ROOT.length) : key)),
+    );
+    api.openWorkspace.mockResolvedValue({ root_name: "Notes", notes: [] });
+    api.listTree.mockResolvedValue(tree);
+    api.closeWorkspace.mockResolvedValue(undefined);
+    const session = await start(settings({ autosave: false }));
+    const stage = render(NoteStage, { session });
+    await settle();
+    await session.openFolder();
+    await settle();
+    return { session, stage };
+  }
+
+  describe("opening and switching palette modes (AC-6)", () => {
+    // covers: AC-6
+    it("switches mode in place when another mode is asked for and closes on the same mode", async () => {
+      const session = await start();
+      session.openPaletteMode("", null);
+      expect([session.paletteOpen, session.paletteMode]).toEqual([true, ""]);
+
+      session.openPaletteMode(">", null);
+      expect([session.paletteOpen, session.paletteMode]).toEqual([true, ">"]);
+
+      session.openPaletteMode(">", null);
+      expect(session.paletteOpen).toBe(false);
+    });
+
+    // covers: AC-6, AC-12, AC-15
+    it("keeps a tag filter only in # mode and treats another tag as a different mode", async () => {
+      const session = await start();
+      session.openPaletteMode("#", "Analiza");
+      expect(session.paletteTagFilter).toBe("Analiza");
+
+      session.openPaletteMode("#", "Egzamin");
+      expect([session.paletteOpen, session.paletteTagFilter]).toEqual([
+        true,
+        "Egzamin",
+      ]);
+
+      session.openPaletteMode(":", "Egzamin");
+      expect([session.paletteMode, session.paletteTagFilter]).toEqual([
+        ":",
+        null,
+      ]);
+    });
+
+    // covers: AC-6, AC-8
+    it("maps go-to-note, the command palette, and go-to-line actions onto their modes", async () => {
+      const session = await start();
+      expect(session.perform("go-to-note")).toBe(true);
+      expect(session.paletteMode).toBe("");
+      expect(session.perform("show-palette")).toBe(true);
+      expect(session.paletteMode).toBe(">");
+      expect(session.perform("go-to-line")).toBe(true);
+      expect(session.paletteMode).toBe(":");
+      // Pressing the same shortcut again closes it.
+      expect(session.perform("go-to-line")).toBe(false);
+      expect(session.paletteOpen).toBe(false);
+      // The older openPalette entry point still lands on the same modes.
+      session.openPalette("commands");
+      expect(session.paletteMode).toBe(">");
+    });
+
+    // covers: AC-6, AC-13
+    it("closes an open icon picker when the palette opens", async () => {
+      const session = await start();
+      session.openDecoPicker("a.typ", "a.typ", false);
+      expect(session.decoTarget?.path).toBe("a.typ");
+      session.openPaletteMode("", null);
+      expect(session.decoTarget).toBeNull();
+    });
+  });
+
+  describe("the metadata snapshot (AC-1, AC-13, AC-14)", () => {
+    // covers: AC-1
+    it("loads metadata at start and keeps only the newest of overlapping refreshes", async () => {
+      const session = await start();
+      expect(api.getMetadata).toHaveBeenCalled();
+
+      const first = deferred<MetadataSnapshot>();
+      const second = deferred<MetadataSnapshot>();
+      api.getMetadata
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      const a = session.refreshMetadata();
+      const b = session.refreshMetadata();
+      second.resolve(snapshot({ tag_defs: { Nowy: "blue" } }));
+      await b;
+      first.resolve(snapshot({ tag_defs: { Stary: "red" } }));
+      await a;
+      expect(Object.keys(session.metadata.tag_defs)).toEqual(["Nowy"]);
+    });
+
+    // covers: AC-1, AC-13
+    it("lets a write reply win over a refresh that was already in flight", async () => {
+      const session = await start();
+      const slow = deferred<MetadataSnapshot>();
+      api.getMetadata.mockReturnValueOnce(slow.promise);
+      api.setItemDeco.mockResolvedValue(
+        snapshot({ deco: { "a.typ": { icon: "star", color: "pink" } } }),
+      );
+      const refresh = session.refreshMetadata();
+      await session.setItemDeco("a.typ", "star", "pink");
+      slow.resolve(EMPTY_METADATA);
+      await refresh;
+      expect(session.metadata.deco["a.typ"]).toEqual({
+        icon: "star",
+        color: "pink",
+      });
+      expect(api.setItemDeco).toHaveBeenCalledWith("a.typ", "star", "pink");
+    });
+
+    // covers: AC-1
+    it("keeps the last snapshot when a refresh fails", async () => {
+      const session = await start();
+      api.getMetadata.mockResolvedValueOnce(
+        snapshot({ tag_defs: { A: "blue" } }),
+      );
+      await session.refreshMetadata();
+      api.getMetadata.mockRejectedValueOnce(new Error("metadata-corrupt"));
+      await session.refreshMetadata();
+      expect(session.metadata.tag_defs).toEqual({ A: "blue" });
+      expect(session.toasts).toEqual([]);
+    });
+
+    // covers: AC-1
+    it("shows the quarantine toast once, not on every quarantined reply", async () => {
+      const session = await start();
+      api.upsertTagDef.mockResolvedValue(
+        snapshot({ quarantined: true, tag_defs: { A: "blue" } }),
+      );
+      await session.upsertTagDef("A", "blue");
+      await session.upsertTagDef("A", "blue");
+      const infos = session.toasts.filter((toast) => toast.type === "info");
+      expect(infos).toHaveLength(1);
+      expect(infos[0]?.text.length).toBeGreaterThan(0);
+    });
+
+    // covers: AC-5, AC-14
+    it("shows an error toast and keeps the snapshot when a write is refused", async () => {
+      const session = await start();
+      api.getMetadata.mockResolvedValueOnce(
+        snapshot({ tag_defs: { A: "blue" } }),
+      );
+      await session.refreshMetadata();
+      api.setNoteTags.mockRejectedValueOnce(new Error("too many tags"));
+      await session.setNoteTags("a.typ", ["A"]);
+      expect(session.metadata.tag_defs).toEqual({ A: "blue" });
+      expect(session.toasts.at(-1)?.type).toBe("err");
+
+      api.createAndAssignTag.mockRejectedValueOnce(new Error("bad tag name"));
+      expect(await session.createAndAssignTag("a.typ", "", "blue")).toBe(false);
+      api.createAndAssignTag.mockResolvedValueOnce(
+        snapshot({ tag_defs: { B: "green" }, tags: { "a.typ": ["B"] } }),
+      );
+      expect(await session.createAndAssignTag("a.typ", "B", "green")).toBe(
+        true,
+      );
+      expect(session.metadata.tags["a.typ"]).toEqual(["B"]);
+    });
+
+    // covers: AC-14
+    it("removes one tag case insensitively and sends the rest in order", async () => {
+      const session = await start();
+      api.getMetadata.mockResolvedValueOnce(
+        snapshot({ tags: { "a.typ": ["Analiza", "Egzamin", "Fizyka"] } }),
+      );
+      await session.refreshMetadata();
+      api.setNoteTags.mockResolvedValue(EMPTY_METADATA);
+      await session.removeNoteTag("A.TYP", "egzamin");
+      expect(api.setNoteTags).toHaveBeenCalledWith("A.TYP", [
+        "Analiza",
+        "Fizyka",
+      ]);
+    });
+
+    // covers: AC-12, AC-14, AC-16
+    it("clears the Start page and palette tag filters that point at a deleted tag", async () => {
+      const session = await start();
+      api.deleteTagDef.mockResolvedValue(EMPTY_METADATA);
+      session.setStartTagFilter("Analiza");
+      session.openPaletteMode("#", "Analiza");
+      await session.deleteTagDef("ANALIZA");
+      expect(session.startTagFilter).toBeNull();
+      expect(session.paletteTagFilter).toBeNull();
+
+      session.setStartTagFilter("Fizyka");
+      await session.deleteTagDef("Analiza");
+      expect(session.startTagFilter).toBe("Fizyka");
+    });
+  });
+
+  describe("tab icons, the icon picker, and the tags dialog (AC-13, AC-14)", () => {
+    // covers: AC-13
+    it("shows the stored icon and colour on a tab, matched case insensitively", async () => {
+      const { session, stage } = await inFolder();
+      api.getMetadata.mockResolvedValueOnce(
+        snapshot({ deco: { "A.TYP": { icon: "sigma", color: "teal" } } }),
+      );
+      await session.refreshMetadata();
+      const tab = session.tabs.find((t) => t.key === "a.typ")!;
+      expect(session.tabIcon(tab)).toBe("sigma");
+      expect(session.tabIconColor(tab)).toBe("teal");
+      const other = session.tabs.find((t) => t.key === "b.typ")!;
+      expect([session.tabIcon(other), session.tabIconColor(other)]).toEqual([
+        "note",
+        "",
+      ]);
+      stage.unmount();
+    });
+
+    // covers: AC-13, AC-14
+    it("opens the icon picker and tags dialog for a note tab with its path and label", async () => {
+      const { session, stage } = await inFolder();
+      const tab = session.tabs.find((t) => t.key === "a.typ")!;
+      session.openDecoForTab(tab.id);
+      expect(session.decoTarget).toMatchObject({ path: "a.typ", isDir: false });
+
+      session.openPaletteMode("", null);
+      expect(session.perform("manage-tags")).toBe(true);
+      expect(session.tagDialogTarget?.path).toBe("a.typ");
+      expect(session.paletteOpen).toBe(false);
+      expect(session.decoTarget).toBeNull();
+
+      session.closeTagDialog();
+      expect(session.tagDialogTarget).toBeNull();
+      stage.unmount();
+    });
+
+    // covers: AC-14
+    it("does not open the tags dialog on the Start page or with no tab", async () => {
+      const session = await start();
+      expect(session.perform("manage-tags")).toBe(false);
+      expect(session.tagDialogTarget).toBeNull();
+      session.openDecoForTab(999);
+      expect(session.decoTarget).toBeNull();
+    });
+  });
+
+  describe("the Start page tag filter (AC-16)", () => {
+    const tree = [
+      folderNode("Analiza", [
+        noteNode("Analiza/w1.typ"),
+        noteNode("Analiza/w2.typ"),
+      ]),
+      noteNode("a.typ"),
+      noteNode("b.typ"),
+    ];
+    const tagged = snapshot({
+      tag_defs: { Egzamin: "red", Fizyka: "teal", Puste: "gray" },
+      tags: {
+        "Analiza/w2.typ": ["Egzamin"],
+        // Rust always sends the defined spelling of a tag (project_snapshot).
+        "a.typ": ["Egzamin", "Fizyka"],
+        "C:/Other/x.typ": ["Fizyka"],
+      },
+      deco: { "Analiza/w2.typ": { icon: "flask", color: "green" } },
+    });
+
+    // covers: AC-16
+    it("lists only tags used by workspace notes and filters every tagged workspace note", async () => {
+      api.listRecentNotes.mockResolvedValue(["b.typ"]);
+      const { session, stage } = await inFolder(tree);
+      api.getMetadata.mockResolvedValueOnce(tagged);
+      await session.refreshMetadata();
+
+      expect(session.startTags).toEqual([
+        { name: "Egzamin", color: "red", count: 2 },
+        { name: "Fizyka", color: "teal", count: 1 },
+      ]);
+      expect(session.startRecents.map((r) => r.path)).toEqual(["b.typ"]);
+
+      session.setStartTagFilter("EGZAMIN");
+      const filtered = session.startRecents;
+      expect(filtered.map((r) => r.path)).toEqual(["Analiza/w2.typ", "a.typ"]);
+      expect(filtered[0]).toMatchObject({ icon: "flask", iconColor: "green" });
+
+      session.setStartTagFilter(null);
+      expect(session.startRecents.map((r) => r.path)).toEqual(["b.typ"]);
+      stage.unmount();
+    });
+
+    // covers: AC-12, AC-16
+    it("shows a tag on the Start page from # mode and resets the filter when the folder closes", async () => {
+      const { session, stage } = await inFolder(tree);
+      api.getMetadata.mockResolvedValueOnce(tagged);
+      await session.refreshMetadata();
+      expect(session.startVisible).toBe(false);
+
+      session.showTagOnStart("Fizyka");
+      expect(session.startTagFilter).toBe("Fizyka");
+      expect(session.startVisible).toBe(true);
+
+      await session.closeFolder();
+      await settle();
+      expect(session.startTagFilter).toBeNull();
+      expect(session.startTags).toEqual([]);
+      // With no folder open, showing a tag on Start does nothing.
+      session.showTagOnStart("Fizyka");
+      expect(session.startTagFilter).toBeNull();
+      stage.unmount();
+    });
+  });
+
+  describe("the universal palette config (AC-7, AC-10, AC-11, AC-12)", () => {
+    // covers: AC-10, AC-11
+    it("reads headings and the line count from the active tab buffer", async () => {
+      const { session, stage } = await inFolder();
+      const config = session.universalPalette;
+      expect(config.hasActiveNote).toBe(true);
+      expect(config.hasWorkspace).toBe(true);
+      expect(config.headings.map((h) => [h.level, h.text, h.line])).toEqual([
+        [1, "Wstęp", 1],
+        [2, "Analiza", 3],
+      ]);
+      expect(config.totalLines).toBe(5);
+      stage.unmount();
+    });
+
+    // covers: AC-7, AC-10
+    it("has no active note, headings, or workspace on the welcome page", async () => {
+      const session = await start();
+      const config = session.universalPalette;
+      expect(config.hasActiveNote).toBe(false);
+      expect(config.hasWorkspace).toBe(false);
+      expect(config.hasSearchScope).toBe(false);
+      expect(config.headings).toEqual([]);
+      expect(config.totalLines).toBe(1);
+    });
+
+    // covers: AC-12
+    it("counts tags in scope and in the workspace, and lists notes carrying a tag", async () => {
+      const { session, stage } = await inFolder();
+      api.getMetadata.mockResolvedValueOnce(
+        snapshot({
+          tag_defs: { Analiza: "blue", Puste: "gray" },
+          tags: { "a.typ": ["Analiza"], "C:/Drafts/x.typ": ["Analiza"] },
+        }),
+      );
+      await session.refreshMetadata();
+      const config = session.universalPalette;
+      expect(config.tags).toEqual([
+        { name: "Analiza", color: "blue", count: 1, workspaceCount: 1 },
+        { name: "Puste", color: "gray", count: 0, workspaceCount: 0 },
+      ]);
+      expect(config.notesForTag("analiza").map((n) => n.path)).toEqual([
+        "a.typ",
+      ]);
+      expect(config.notesForTag("Puste")).toEqual([]);
+      stage.unmount();
+    });
+
+    // covers: AC-6
+    it("switches mode through onModeChange and drops the tag outside # mode", async () => {
+      const session = await start();
+      session.openPaletteMode("", null);
+      session.universalPalette.onModeChange("#", "Analiza");
+      expect([session.paletteMode, session.paletteTagFilter]).toEqual([
+        "#",
+        "Analiza",
+      ]);
+      session.universalPalette.onModeChange("", "Analiza");
+      expect([session.paletteMode, session.paletteTagFilter]).toEqual([
+        "",
+        null,
+      ]);
+    });
+  });
+
+  describe("jumping, searching, and quick create (AC-7, AC-9, AC-11)", () => {
+    // covers: AC-11
+    it("jumps the caret to line:col in a CRLF note without landing between \\r and \\n", async () => {
+      const { session, stage } = await inFolder();
+      const setSelection = vi.spyOn(session.editor!, "setSelection");
+      await session.jumpToLine(3, 4);
+      // The tab holds "= Wstęp\ntekst\n== Analiza\n..." (LF). Line 3 starts at 14.
+      expect(setSelection).toHaveBeenLastCalledWith(17, 17);
+      await session.jumpToLine(2, 99);
+      expect(setSelection).toHaveBeenLastCalledWith(13, 13);
+      stage.unmount();
+    });
+
+    // covers: AC-9
+    it("jumps to a search hit in another open tab and focuses that tab", async () => {
+      const { session, stage } = await inFolder();
+      await session.jumpToPaletteSearchHit("B.TYP", 1, 3);
+      await settle();
+      expect(session.active?.key).toBe("b.typ");
+      // The tab switch can hand the jump to a freshly mounted editor, so read
+      // the caret from whichever editor is live now.
+      const caret = session.editor!.getState().selection.main;
+      expect([caret.anchor, caret.head]).toEqual([2, 2]);
+      stage.unmount();
+    });
+
+    // covers: AC-9
+    it("asks Rust with the trimmed query and the 6 / 60 caps, then merges dirty buffers", async () => {
+      const { session, stage } = await inFolder();
+      api.searchNotesPalette.mockResolvedValue([
+        { path: "a.typ", line: 9, col: 1, snippet: "stara całka" },
+        { path: "c.typ", line: 1, col: 1, snippet: "całka c" },
+      ]);
+      session.editor!.insertText("całka ");
+      flushSync();
+      const hits = await session.searchPaletteFiles("  całka ");
+      expect(api.searchNotesPalette).toHaveBeenCalledWith("całka", 6, 60);
+      expect(hits.map((h) => [h.path, h.line])).toEqual([
+        ["a.typ", 1],
+        ["c.typ", 1],
+      ]);
+      stage.unmount();
+    });
+
+    // covers: AC-9
+    it("does not call Rust for a blank query, with no folder, or after a failed search", async () => {
+      const session = await start();
+      expect(await session.searchPaletteFiles("   ")).toEqual([]);
+      expect(await session.searchPaletteFiles("całka")).toEqual([]);
+      expect(api.searchNotesPalette).not.toHaveBeenCalled();
+
+      const { session: open, stage } = await inFolder();
+      api.searchNotesPalette.mockRejectedValueOnce(new Error("io"));
+      const hits = await open.searchPaletteFiles("tekst");
+      expect(hits.map((h) => [h.path, h.line])).toEqual([]);
+      stage.unmount();
+    });
+
+    // covers: AC-7
+    it("creates a titled note in the selected folder and opens it", async () => {
+      const tree = [
+        folderNode("Analiza", [noteNode("Analiza/w1.typ")]),
+        noteNode("a.typ"),
+      ];
+      const { session, stage } = await inFolder(tree);
+      session.chooseFolder("Analiza");
+      api.createTitledNote.mockResolvedValue({
+        path: "Analiza/calka.typ",
+        text: "= Całka\n",
+      });
+      await session.createTitledNoteFromPalette("Całka");
+      await settle();
+      expect(api.createTitledNote).toHaveBeenCalledWith("Analiza", "Całka");
+      expect(session.active?.key).toBe("Analiza/calka.typ");
+      expect(session.active?.text).toBe("= Całka\n");
+      stage.unmount();
+    });
+
+    // covers: AC-7
+    it("refuses quick create with no folder and reports a failed create", async () => {
+      const session = await start();
+      await session.createTitledNoteFromPalette("Całka");
+      expect(api.createTitledNote).not.toHaveBeenCalled();
+
+      const { session: open, stage } = await inFolder();
+      api.createTitledNote.mockRejectedValueOnce(new Error("names exhausted"));
+      await open.createTitledNoteFromPalette("x");
+      await settle();
+      expect(open.toasts.at(-1)?.type).toBe("err");
+      stage.unmount();
+    });
   });
 });

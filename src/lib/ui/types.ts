@@ -78,11 +78,17 @@ export type SidebarRoot = {
 
 export type SidebarItem = {
   id: string;
+  /** Explicit metadata key (workspace-relative or canonical path), separate from UI row id. */
+  metaPath?: string;
   /** The root this row belongs to. */
   sectionId: string;
   label: string;
   level: number;
   kind: "folder" | "note";
+  /** Custom or default icon for the row. */
+  icon?: IconId;
+  /** Optional item colour token suffix (e.g. "blue"), or "" for default. */
+  iconColor?: string;
   expanded?: boolean;
   /** A folder chosen as the place for new notes. */
   selected?: boolean;

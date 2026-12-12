@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 
 import type { Session } from "../state/session.svelte";
 import {
@@ -249,5 +257,118 @@ describe("Welcome", () => {
     expect(rows[0]?.querySelector(".p")?.textContent).toBe("C:\\Semestr 3");
     rows[0]?.click();
     expect(session.openRecentFolder).toHaveBeenCalledWith(0, "Semestr 3");
+  });
+});
+
+describe("StartPage tag filter (spec 0021)", () => {
+  const tagCopy = {
+    tagAll: "Wszystkie",
+    tagsLabel: "Filtruj po tagu",
+    tagFiltered: (name: string) => `Notatki z tagiem #${name}`,
+    tagEmpty: (name: string) => `Brak notatek z tagiem #${name}`,
+  };
+  type TagSession = ReturnType<typeof fake> & {
+    startTagFilter: string | null;
+    setStartTagFilter: Mock<(name: string | null) => void>;
+  };
+  function tagged(over: Record<string, unknown> = {}) {
+    const session: TagSession = fake({
+      startTags: [
+        { name: "Analiza", color: "blue", count: 2 },
+        { name: "Egzamin", color: "red", count: 1 },
+      ],
+      startTagFilter: null as string | null,
+      setStartTagFilter: vi.fn((name: string | null) => {
+        session.startTagFilter = name;
+      }),
+      ...over,
+    }) as TagSession;
+    session.startCopy = { ...session.startCopy, ...tagCopy };
+    mounted = render(StartPage, { session: asSession(session) });
+    return session;
+  }
+  const chips = () => [
+    ...document.querySelectorAll<HTMLButtonElement>(".home-tags button"),
+  ];
+  const pressed = () =>
+    chips()
+      .filter((el) => el.getAttribute("aria-pressed") === "true")
+      .map((el) => el.textContent?.trim());
+
+  // covers: AC-16
+  it("draws All plus one chip per used tag, with All pressed", () => {
+    tagged();
+    const group = document.querySelector(".home-tags");
+    expect(group?.getAttribute("role")).toBe("group");
+    expect(group?.getAttribute("aria-label")).toBe("Filtruj po tagu");
+    expect(chips().map((el) => el.textContent?.trim())).toEqual([
+      "Wszystkie",
+      "Analiza",
+      "Egzamin",
+    ]);
+    expect(chips()[1]?.classList.contains("blue")).toBe(true);
+    expect(pressed()).toEqual(["Wszystkie"]);
+    expect(document.querySelector("#home-recent")?.textContent?.trim()).toBe(
+      "Ostatnio otwierane",
+    );
+  });
+
+  // covers: AC-16
+  it("filters by a chip, toggles it off again, and goes back through All", async () => {
+    const session = tagged();
+    chips()[2]!.click();
+    await settle();
+    expect(session.setStartTagFilter).toHaveBeenLastCalledWith("Egzamin");
+    expect(pressed()).toEqual(["Egzamin"]);
+    expect(document.querySelector("#home-recent")?.textContent?.trim()).toBe(
+      "Notatki z tagiem #Egzamin",
+    );
+    chips()[2]!.click();
+    await settle();
+    expect(session.setStartTagFilter).toHaveBeenLastCalledWith(null);
+
+    chips()[1]!.click();
+    await settle();
+    chips()[0]!.click();
+    await settle();
+    expect(session.setStartTagFilter).toHaveBeenLastCalledWith(null);
+    expect(pressed()).toEqual(["Wszystkie"]);
+  });
+
+  // covers: AC-16
+  it("says so when no note carries the chosen tag, and hides a recent error while filtering", () => {
+    tagged({
+      startTagFilter: "Analiza",
+      startRecents: [],
+      recentError: "Nie udało się wczytać ostatnich",
+    });
+    expect(document.querySelector(".empty")?.textContent).toBe(
+      "Brak notatek z tagiem #Analiza",
+    );
+  });
+
+  // covers: AC-13, AC-16
+  it("shows a note's own icon colour on a filtered card", () => {
+    tagged({
+      startTagFilter: "Analiza",
+      startRecents: [
+        {
+          path: "w2.typ",
+          name: "w2.typ",
+          where: "Notes\\w2.typ",
+          icon: "flask",
+          iconColor: "green",
+        },
+      ],
+    });
+    const card = document.querySelector(".grid2 .card");
+    expect(card).not.toBeNull();
+    expect(card?.outerHTML).toContain("--ic-green");
+  });
+
+  // covers: AC-16
+  it("hides the chip row when no workspace tag is in use", () => {
+    tagged({ startTags: [] });
+    expect(document.querySelector(".home-tags")).toBeNull();
   });
 });

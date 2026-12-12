@@ -1,5 +1,13 @@
 export type IconPath = { kind: "path"; d: string };
 export type IconCircle = { kind: "circle"; cx: string; cy: string; r: string };
+export type IconEllipse = {
+  kind: "ellipse";
+  cx: string;
+  cy: string;
+  rx: string;
+  ry: string;
+  transform?: string;
+};
 export type IconRect = {
   kind: "rect";
   x: string;
@@ -9,7 +17,7 @@ export type IconRect = {
   rx?: string;
   strokeDasharray?: string;
 };
-export type IconPart = IconPath | IconCircle | IconRect;
+export type IconPart = IconPath | IconCircle | IconEllipse | IconRect;
 
 function path(d: string): IconPath {
   return { kind: "path", d };
@@ -17,6 +25,16 @@ function path(d: string): IconPath {
 
 function circle(cx: string, cy: string, r: string): IconCircle {
   return { kind: "circle", cx, cy, r };
+}
+
+function ellipse(
+  cx: string,
+  cy: string,
+  rx: string,
+  ry: string,
+  transform?: string,
+): IconEllipse {
+  return { kind: "ellipse", cx, cy, rx, ry, transform };
 }
 
 function rect(
@@ -412,6 +430,96 @@ export const icons = {
     path(
       "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11",
     ),
+  ],
+  // Ikony notatek, folderów i trybów palety (spec 0021)
+  book: [
+    path("M12 6.5C10.5 5 8 4.5 4 4.5v13c4 0 6.5.5 8 2"),
+    path("M12 6.5c1.5-1.5 4-2 8-2v13c-4 0-6.5.5-8 2"),
+    path("M12 6.5v13"),
+  ],
+  bookmark: [path("M6.5 4h11v16.5L12 16.5l-5.5 4z")],
+  sigma: [path("M17.5 6V4.5h-11l6 7.5-6 7.5h11V18")],
+  func: [
+    path("M16 4.5c-2.6 0-3.3 1.4-3.7 3.6L10.6 16c-.5 2.2-1.1 3.5-3.6 3.5"),
+    path("M8.5 10h7"),
+  ],
+  grid: [rect("4", "4", "16", "16", "2"), path("M4 12h16"), path("M12 4v16")],
+  atom: [
+    circle("12", "12", "1.2"),
+    ellipse("12", "12", "9", "3.6"),
+    ellipse("12", "12", "9", "3.6", "rotate(60 12 12)"),
+    ellipse("12", "12", "9", "3.6", "rotate(120 12 12)"),
+  ],
+  flask: [
+    path("M9.5 3.5h5"),
+    path(
+      "M10.5 3.5v5.2L5.2 18a1.6 1.6 0 0 0 1.4 2.5h10.8a1.6 1.6 0 0 0 1.4-2.5l-5.3-9.3V3.5",
+    ),
+    path("M7.6 14h8.8"),
+  ],
+  chart: [path("M4 4v16h16"), path("m7.5 15 4-5 3 3 5-6")],
+  globe: [
+    circle("12", "12", "8.5"),
+    path("M3.5 12h17"),
+    path(
+      "M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z",
+    ),
+  ],
+  bulb: [
+    path("M9.5 18h5"),
+    path("M10.5 21h3"),
+    path(
+      "M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z",
+    ),
+  ],
+  star: [
+    path("m12 3.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z"),
+  ],
+  heart: [
+    path(
+      "M12 19.5s-7.5-4.5-7.5-10A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.5c0 5.5-7.5 10-7.5 10z",
+    ),
+  ],
+  flag: [path("M5.5 21V4"), path("M5.5 4.5h12l-2.5 4 2.5 4h-12")],
+  calendar: [
+    rect("4", "5", "16", "15", "2"),
+    path("M4 10h16"),
+    path("M8.5 3v4"),
+    path("M15.5 3v4"),
+  ],
+  cap: [
+    path("m2.5 9.5 9.5-5 9.5 5-9.5 5z"),
+    path("M6.5 11.6V16c1.5 1.5 3.5 2.3 5.5 2.3s4-.8 5.5-2.3v-4.4"),
+    path("M21.5 9.5v5"),
+  ],
+  tag: [
+    path("M3.5 12.5V5a1.5 1.5 0 0 1 1.5-1.5h7.5L21 12l-8.5 8.5z"),
+    circle("8", "8", "1.25"),
+  ],
+  command: [
+    path("M9 6v12M15 6v12M6 9h12M6 15h12"),
+    path(
+      "M9 9H7.5A1.5 1.5 0 1 1 9 7.5zM15 9h1.5A1.5 1.5 0 1 0 15 7.5zM9 15H7.5A1.5 1.5 0 1 0 9 16.5zM15 15h1.5a1.5 1.5 0 1 1-1.5 1.5z",
+    ),
+  ],
+  lineNum: [
+    path("M4 6h3v12"),
+    path("M4 18h6"),
+    path("M14 8h6"),
+    path("M14 12h6"),
+    path("M14 16h4"),
+  ],
+  sparkle: [
+    path(
+      "M12 3.5 13.9 10.1 20.5 12 13.9 13.9 12 20.5 10.1 13.9 3.5 12 10.1 10.1Z",
+    ),
+    path("M19 3v3"),
+    path("M17.5 4.5h3"),
+  ],
+  terminal: [
+    rect("3", "4", "18", "16", "2"),
+    path("m7 9 3 3-3 3"),
+    path("M13 15h4"),
   ],
 } as const satisfies Record<string, readonly IconPart[]>;
 

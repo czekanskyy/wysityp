@@ -75,8 +75,38 @@
     {/if}
 
     <section aria-labelledby="home-recent">
-      <div class="sec-h"><h2 id="home-recent">{copy.recent}</h2></div>
-      {#if session.recentError}
+      <div class="sec-h">
+        <h2 id="home-recent">
+          {session.startTagFilter && copy.tagFiltered
+            ? copy.tagFiltered(session.startTagFilter)
+            : copy.recent}
+        </h2>
+      </div>
+      {#if (session.startTags?.length ?? 0) > 0}
+        <div class="home-tags" role="group" aria-label={copy.tagsLabel ?? ""}>
+          <button
+            type="button"
+            class={["tag", "gray", { pressed: !session.startTagFilter }]}
+            aria-pressed={!session.startTagFilter ? "true" : "false"}
+            onclick={() => session.setStartTagFilter(null)}
+          >
+            <span class="tag-text one-line">{copy.tagAll}</span>
+          </button>
+          {#each session.startTags ?? [] as item (item.name)}
+            {@const active = session.startTagFilter === item.name}
+            <button
+              type="button"
+              class={["tag", item.color, { pressed: active }]}
+              aria-pressed={active ? "true" : "false"}
+              onclick={() =>
+                session.setStartTagFilter(active ? null : item.name)}
+            >
+              <span class="tag-text one-line">{item.name}</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#if session.recentError && !session.startTagFilter}
         <p class="empty">{session.recentError}</p>
       {:else if session.startRecents.length > 0}
         <div class="grid2">
@@ -84,7 +114,8 @@
             <Card
               title={item.name}
               meta={item.where}
-              icon="note"
+              icon={item.icon ?? "note"}
+              iconColor={item.iconColor}
               onclick={() => void session.openNote(item.path)}
             >
               {#snippet actions()}
@@ -97,6 +128,8 @@
             </Card>
           {/each}
         </div>
+      {:else if session.startTagFilter && copy.tagEmpty}
+        <p class="empty">{copy.tagEmpty(session.startTagFilter)}</p>
       {:else if session.recentPending}
         <p class="empty">{copy.loading}</p>
       {:else}

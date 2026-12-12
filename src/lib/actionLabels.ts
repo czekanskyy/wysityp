@@ -25,6 +25,8 @@ export function actionCopy(): ActionCopy {
     tab_close: m.tab_close(),
     tabs_reopen: m.tabs_reopen(),
     export_pdf: m.export_pdf(),
+    action_manage_tags: m.action_manage_tags(),
+    action_go_to_line: m.action_go_to_line(),
     undo: m.undo(),
     redo: m.redo(),
     trigger_suggest: m.trigger_suggest(),

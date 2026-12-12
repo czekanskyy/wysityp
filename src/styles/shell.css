@@ -3967,3 +3967,487 @@ html[data-ui="float"] .diag-box {
     animation-duration: 0.01s !important;
   }
 }
+
+/* ---------- Palette modes, note icons, and tags (spec 0021) ---------- */
+.tree-row .kind.colored,
+.tab .kind.colored,
+.pal-opt-ic.colored,
+.pal-grp-ic.colored {
+  color: var(--ic);
+}
+
+.tab .kind {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--color-text-faint);
+}
+
+.tab.active .kind:not(.colored) {
+  color: var(--color-text-muted);
+}
+
+.card-badge.colored {
+  color: var(--ic);
+  background: color-mix(in srgb, var(--ic) 14%, var(--color-surface));
+}
+
+.top-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+}
+
+.top-tags .wt-tag {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 9rem;
+}
+
+button.tag-add {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+button.tag-add:hover {
+  border-style: solid;
+  border-color: var(--color-accent);
+  color: var(--color-accent-text);
+  background: var(--color-accent-soft);
+}
+
+@media (max-width: 760px) {
+  .topbar .wt-tag {
+    display: none;
+  }
+}
+
+.home-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.home-tags button.tag {
+  border: 0;
+  cursor: pointer;
+}
+
+.status button.si-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 2px 5px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.status button.si-btn:hover:not(:disabled) {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.status button.si-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Deco popover */
+.pop.deco-pop {
+  width: 244px;
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.deco-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.deco-head strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+button.deco-reset {
+  flex: none;
+  border: 0;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-accent-text);
+  cursor: pointer;
+}
+
+button.deco-reset:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+button.deco-reset:disabled {
+  color: var(--color-text-faint);
+  cursor: default;
+}
+
+.deco-ro {
+  margin: 0;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.deco-colors {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 0;
+}
+
+button.deco-c {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  position: relative;
+}
+
+button.deco-c.def {
+  background: var(--color-surface-sunken);
+  border-color: var(--color-border-strong);
+}
+
+button.deco-c.def::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  background: linear-gradient(
+    -45deg,
+    transparent 44%,
+    var(--color-text-muted) 45%,
+    var(--color-text-muted) 55%,
+    transparent 56%
+  );
+  border-radius: 50%;
+}
+
+button.deco-c.on {
+  box-shadow:
+    0 0 0 2px var(--color-surface-raised),
+    0 0 0 3.5px var(--color-focus-ring);
+}
+
+.deco-icons {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3px;
+}
+
+button.deco-i {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+button.deco-i.colored {
+  color: var(--ic);
+}
+
+button.deco-i:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+button.deco-i.on {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+}
+
+/* Tag dialog */
+dialog.dlg.tag-dlg {
+  width: min(29rem, calc((100vw - 32px) / var(--ui-zoom, 1)));
+}
+
+.tg-ro {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  font-size: 12px;
+}
+
+.tg-section {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.tg-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.tg-active {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tg-muted {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.tg-create-box {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.tg-new-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.tg-swatches,
+.tg-recolor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tg-recolor {
+  padding: 6px 8px 4px 32px;
+}
+
+button.tg-sw {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+button.tg-sw.on {
+  box-shadow:
+    0 0 0 2px var(--color-surface-raised),
+    0 0 0 3.5px var(--color-focus-ring);
+}
+
+.tg-list {
+  display: grid;
+  gap: 2px;
+  max-height: 15rem;
+  overflow: auto;
+}
+
+.tg-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: var(--radius-sm);
+}
+
+.tg-row:hover {
+  background: var(--color-hover);
+}
+
+button.tg-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: start;
+}
+
+.tg-check {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-xs);
+  color: var(--color-on-accent);
+  background: var(--color-surface-raised);
+}
+
+button.tg-toggle.checked .tg-check {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.tg-cnt {
+  flex: none;
+  font-size: 11px;
+  color: var(--color-text-faint);
+  min-width: 1.2rem;
+  text-align: end;
+}
+
+button.tg-dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+button.tg-dot:hover:not(:disabled) {
+  transform: scale(1.15);
+}
+
+/* Five-mode command palette extras */
+.pal-ic {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+button.pal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+button.pal-chip:hover {
+  filter: brightness(0.95);
+}
+
+.pal-chip-prefix {
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+}
+
+.palette-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pal-grp-ic {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+
+.pal-grp-meta {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pal-opt-ic {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.pal-badge {
+  flex: none;
+  min-width: 1.5rem;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.palette-option[aria-selected="true"] .pal-badge {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: inherit;
+}
+
+.pal-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.pal-grow {
+  flex: 1;
+}
+
+.pal-meta {
+  flex: 0 1 auto;
+  max-width: 14rem;
+  font-size: 12px;
+  color: var(--color-text-faint);
+}
+
+.palette-option[aria-selected="true"] .pal-meta {
+  color: inherit;
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.tg-dot:hover:not(:disabled) {
+    transform: none;
+  }
+}

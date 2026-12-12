@@ -7,10 +7,12 @@
   import Sidebar from "./lib/ui/Sidebar.svelte";
 
   import ImageDialog from "./lib/shell/ImageDialog.svelte";
+  import DecoPopover from "./lib/shell/DecoPopover.svelte";
   import LinkDialog from "./lib/shell/LinkDialog.svelte";
   import NewNoteDialog from "./lib/shell/NewNoteDialog.svelte";
   import SymbolDialog from "./lib/shell/SymbolDialog.svelte";
   import TableDialog from "./lib/shell/TableDialog.svelte";
+  import TagDialog from "./lib/shell/TagDialog.svelte";
   import NoteStage from "./lib/shell/NoteStage.svelte";
   import ShortcutSheet from "./lib/shell/ShortcutSheet.svelte";
   import StartPage from "./lib/shell/StartPage.svelte";
@@ -176,6 +178,7 @@
         delete timers[panel];
         // An open menu or popover belonging to this panel keeps it out until dismissed.
         if (
+          (panel === "sb" && session.decoTarget !== null) ||
           panelElement(panel)?.querySelector(
             '[aria-haspopup][aria-expanded="true"]',
           ) !== null
@@ -433,6 +436,8 @@
   <LinkDialog {session} />
   <ImageDialog {session} />
   <TableDialog {session} />
+  <DecoPopover {session} />
+  <TagDialog {session} />
   <ConfirmDialog
     open={session.pendingDelete !== ""}
     danger
@@ -443,29 +448,20 @@
     onconfirm={() => void session.confirmDelete()}
     oncancel={() => session.closeDelete()}
   />
-  {#if session.palette !== "closed"}
-    {#key session.palette}
-      <CommandPalette
-        commands={session.palette === "notes"
-          ? session.goCommands
-          : session.commands}
-        label={session.palette === "notes"
-          ? session.actionCopy.go.label
-          : session.actionCopy.palette.label}
-        placeholder={session.palette === "notes"
-          ? session.actionCopy.go.placeholder
-          : session.actionCopy.palette.placeholder}
-        emptyText={session.palette === "notes"
-          ? session.actionCopy.go.empty
-          : session.actionCopy.palette.empty}
-        hints={session.actionCopy.palette.hints}
-        open={true}
-        onOpenChange={(open) => {
-          if (!open) session.closePalette();
-        }}
-        onRun={(id) => session.perform(id)}
-      />
-    {/key}
+  {#if session.paletteOpen}
+    <CommandPalette
+      commands={session.commands}
+      label={session.actionCopy.palette.label}
+      placeholder={session.actionCopy.palette.placeholder}
+      emptyText={session.actionCopy.palette.empty}
+      hints={session.actionCopy.palette.hints}
+      open={true}
+      universal={session.universalPalette}
+      onOpenChange={(open) => {
+        if (!open) session.closePalette();
+      }}
+      onRun={(id) => session.perform(id)}
+    />
   {/if}
   <ShortcutSheet
     rows={session.shortcutEntries}

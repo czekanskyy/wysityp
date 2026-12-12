@@ -12,6 +12,14 @@
       <path d={part.d} />
     {:else if part.kind === "circle"}
       <circle cx={part.cx} cy={part.cy} r={part.r} />
+    {:else if part.kind === "ellipse"}
+      <ellipse
+        cx={part.cx}
+        cy={part.cy}
+        rx={part.rx}
+        ry={part.ry}
+        transform={part.transform}
+      />
     {:else}
       <rect
         x={part.x}

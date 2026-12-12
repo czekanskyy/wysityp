@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { flushSync } from "svelte";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { openLayerCount } from "../layers";
@@ -11,6 +12,7 @@ import {
   settle,
   type Mounted,
 } from "../ui/testSupport.svelte";
+import { icons } from "../ui/icons";
 import TabStrip from "./TabStrip.svelte";
 
 let mounted: Mounted | null = null;
@@ -645,5 +647,56 @@ describe("drag to reorder", () => {
     await settle();
     expect(tabEls()[0]!.classList.contains("dragging")).toBe(false);
     expect(tabEls().some((el) => el.className.includes("drop-"))).toBe(false);
+  });
+});
+
+describe("tab icons (spec 0021)", () => {
+  const firstD = (id: keyof typeof icons) => {
+    const part = icons[id][0];
+    return part && part.kind === "path" ? part.d : "";
+  };
+  const kindOf = (index: number) =>
+    tabEls()[index]!.querySelector<HTMLElement>(".kind")!;
+
+  // covers: AC-13
+  it("draws each tab's chosen icon and colour from the session", () => {
+    setup([tab(1), tab(2)], {
+      tabIcon: (t: FakeTab) => (t.id === 1 ? "sigma" : "note"),
+      tabIconColor: (t: FakeTab) => (t.id === 1 ? "teal" : ""),
+    });
+    const first = kindOf(0);
+    expect(first.getAttribute("aria-hidden")).toBe("true");
+    expect(first.classList.contains("colored")).toBe(true);
+    expect(first.style.getPropertyValue("--ic")).toBe("var(--ic-teal)");
+    expect(first.querySelector("path")?.getAttribute("d")).toBe(
+      firstD("sigma"),
+    );
+
+    const second = kindOf(1);
+    expect(second.classList.contains("colored")).toBe(false);
+    expect(second.style.getPropertyValue("--ic")).toBe("");
+    expect(second.querySelector("path")?.getAttribute("d")).toBe(
+      firstD("note"),
+    );
+  });
+
+  // covers: AC-13
+  it("follows a metadata change without a remount", () => {
+    const session = setup([tab(1)], {
+      deco: "" as string,
+      tabIcon(this: { deco: string }) {
+        return this.deco ? "star" : "note";
+      },
+      tabIconColor(this: { deco: string }) {
+        return this.deco;
+      },
+    });
+    expect(kindOf(0).classList.contains("colored")).toBe(false);
+    (session as unknown as { deco: string }).deco = "pink";
+    flushSync();
+    expect(kindOf(0).classList.contains("colored")).toBe(true);
+    expect(kindOf(0).querySelector("path")?.getAttribute("d")).toBe(
+      firstD("star"),
+    );
   });
 });

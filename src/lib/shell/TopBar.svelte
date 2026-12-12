@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { m } from "../../paraglide/messages.js";
+  import { lookupTags, tagColorOf } from "../metadata";
   import Icon from "../ui/Icon.svelte";
+  import Tag from "../ui/Tag.svelte";
   import { crumbParts, type TabModel } from "../tabs";
   import type { Session } from "../state/session.svelte";
 
@@ -7,6 +10,11 @@
 
   const copy = $derived(session.tabsCopy);
   const parts = $derived(crumbParts(tab, session.rootName));
+  const taggable = $derived(tab.kind !== "template");
+  const noteTags = $derived(
+    taggable && session.metadata ? lookupTags(session.metadata, tab.key) : [],
+  );
+  const readOnly = $derived(session.metadata?.read_only ?? false);
 </script>
 
 <div class="topbar">
@@ -36,6 +44,37 @@
     <span class="cur" aria-current="page">{session.tabLabel(tab)}</span>
   </nav>
   <div class="top-end">
+    {#if taggable}
+      <div class="top-tags">
+        {#each noteTags as name (name)}
+          <span class="wt-tag" title={m.tag_filter_tip({ name })}>
+            {#if readOnly}
+              <Tag
+                label={name}
+                color={tagColorOf(session.metadata, name)}
+                onclick={() => session.openPaletteMode("#", name)}
+              />
+            {:else}
+              <Tag
+                label={name}
+                color={tagColorOf(session.metadata, name)}
+                onclick={() => session.openPaletteMode("#", name)}
+                onremove={() => void session.removeNoteTag(tab.key, name)}
+                removeLabel={m.tag_remove({ name })}
+              />
+            {/if}
+          </span>
+        {/each}
+        <button
+          type="button"
+          class="tag-add"
+          title={m.tag_add_tip()}
+          onclick={() => session.openTagDialog(tab.key, session.tabLabel(tab))}
+        >
+          {m.tag_add_btn()}
+        </button>
+      </div>
+    {/if}
     <button
       type="button"
       class="btn ghost sm"

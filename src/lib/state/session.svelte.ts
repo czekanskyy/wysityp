@@ -6,10 +6,12 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   DraftEntry,
   FileRefs,
+  MetadataSnapshot,
   NoteImageBytes,
   NoteImageEntry,
   NoteRefs,
   PackageInfo,
+  PaletteSearchHit,
   RecentFolder,
   RenderDiagnostic,
   SearchHit,
@@ -82,6 +84,34 @@ import { prefsFromSettings } from "../editorPrefs";
 import { pdfPaper, settingFromView, viewFromSetting } from "../editorSettings";
 import { DEFAULT_RENDER_FONT, DEFAULT_SOURCE_FONT } from "../fonts";
 import { applyLocale, currentLocale, type AppLocale } from "../locale";
+import {
+  allWorkspaceNotePaths,
+  decoColorOf,
+  decoUiIconOf,
+  EMPTY_METADATA,
+  lookupTags,
+  normalizeMetaKey,
+  scopedTagCounts,
+  sortedDefinedTags,
+  tagColorOf,
+  usedScopedTags,
+} from "../metadata";
+import {
+  countLines,
+  extractHeadings,
+  mergePaletteSearchHits,
+  offsetFromLineCol,
+  type BufferSearchSource,
+  type PaletteHeading,
+  type PaletteMode,
+} from "../palette";
+import { parentDirTrail } from "../search";
+import type {
+  PaletteNoteEntry,
+  PaletteTagEntry,
+  UniversalPaletteConfig,
+} from "../ui/CommandPalette.svelte";
+import type { IconId } from "../ui/icons";
 import { settingsCopy } from "../settingsLabels";
 import {
   autosaveWaitMs,
@@ -207,7 +237,13 @@ export type NewChoice = {
 };
 
 /** A recent note of the open folder, as a start page card (AC-35). */
-export type StartRecent = { path: string; name: string; where: string };
+export type StartRecent = {
+  path: string;
+  name: string;
+  where: string;
+  icon: IconId;
+  iconColor: string;
+};
 
 /** A template as a start page card. */
 export type StartTemplate = {
@@ -299,7 +335,41 @@ export class Session {
   recordingKeys = $state(false);
   /** The shortcuts in force: defaults plus the valid `keys` overrides. */
   readonly bindings = $derived(bindingsFor(this.settings?.keys));
-  palette = $state<"closed" | "commands" | "notes">("closed");
+  paletteOpen = $state(false);
+  paletteMode = $state<PaletteMode>("");
+  paletteTagFilter = $state<string | null>(null);
+  get palette(): "closed" | "commands" | "notes" {
+    if (!this.paletteOpen) return "closed";
+    return this.paletteMode === ">" ? "commands" : "notes";
+  }
+  set palette(value: "closed" | "commands" | "notes") {
+    if (value === "closed") {
+      this.paletteOpen = false;
+    } else if (value === "commands") {
+      this.paletteMode = ">";
+      this.paletteTagFilter = null;
+      this.paletteOpen = true;
+    } else {
+      this.paletteMode = "";
+      this.paletteTagFilter = null;
+      this.paletteOpen = true;
+    }
+  }
+  /** Local metadata snapshot (icons, colours, tags) projected by Rust (spec 0021). */
+  metadata = $state.raw<MetadataSnapshot>(EMPTY_METADATA);
+  private metadataEpoch = 0;
+  private metadataQuarantineNotified = false;
+  /** Currently open icon/colour picker target, or null. */
+  decoTarget = $state<{
+    path: string;
+    name: string;
+    isDir: boolean;
+    anchor: HTMLElement | null;
+  } | null>(null);
+  /** Currently open tag manager dialog target, or null. */
+  tagDialogTarget = $state<{ path: string; name: string } | null>(null);
+  /** Active tag filter on the Start page, or null for Recent notes. */
+  startTagFilter = $state<string | null>(null);
   shortcutsOpen = $state(false);
   rootName = $state("");
   tree = $state.raw<TreeNode[]>([]);
@@ -951,12 +1021,41 @@ export class Session {
     return !this.active || this.startShown;
   }
 
-  /** Up to eight recent notes of this folder, for the start page cards. */
+  /** Tags used by workspace notes, for the Start page filter strip (spec 0021). */
+  get startTags() {
+    if (!this.rootName) return [];
+    const workspacePaths = allWorkspaceNotePaths(this.tree);
+    return usedScopedTags(this.metadata, workspacePaths, this.locale);
+  }
+
+  /** Set or clear the Start page tag filter. */
+  setStartTagFilter(tag: string | null): void {
+    this.startTagFilter = tag;
+  }
+
+  /** Jump to Start page filtered by `tag` (used by `#` palette mode). */
+  showTagOnStart(tag: string): void {
+    if (!this.rootName) return;
+    this.startTagFilter = tag;
+    this.startShown = true;
+  }
+
+  /** Recent notes of this folder, or all workspace notes matching `startTagFilter`. */
   get startRecents(): StartRecent[] {
-    return this.folderRecents.slice(0, START_RECENT_LIMIT).map((path) => ({
+    const filter = this.startTagFilter;
+    const paths = filter
+      ? allWorkspaceNotePaths(this.tree).filter((path) =>
+          lookupTags(this.metadata, path).some(
+            (t) => t.toLowerCase() === filter.toLowerCase(),
+          ),
+        )
+      : this.folderRecents.slice(0, START_RECENT_LIMIT);
+    return paths.map((path) => ({
       path,
       name: fileName(path),
       where: notePlace(path, this.rootName),
+      icon: decoUiIconOf(this.metadata, path, "note"),
+      iconColor: decoColorOf(this.metadata, path),
     }));
   }
 
@@ -999,6 +1098,10 @@ export class Session {
       back: m.home_back(),
       backTitle: m.home_back_title(),
       loading: m.recent_loading(),
+      tagsLabel: m.home_tags_label(),
+      tagAll: m.home_tag_all(),
+      tagFiltered: (tag: string) => m.home_tag_filtered({ tag }),
+      tagEmpty: (tag: string) => m.home_tag_empty({ tag }),
     };
   }
 
@@ -1165,20 +1268,24 @@ export class Session {
     this.toasts = removeToast(this.toasts, id);
   }
 
-  /** The rows of every root section, flat, in tree order (spec 0011, AC-7). */
+  /** The rows of every root section, flat, in tree order (spec 0011, AC-7; spec 0021, AC-13). */
   get sidebarItems(): SidebarItem[] {
     const rows: SidebarItem[] = [];
     const walk = (nodes: TreeNode[], level: number) => {
       for (const node of nodes) {
         const isFolder = node.kind === "folder";
         const expanded = isFolder && this.openFolders.includes(node.path);
+        const kind = isFolder ? "folder" : "note";
         rows.push({
           id: node.path,
+          metaPath: node.path,
           sectionId: "folder",
           label: node.name,
           title: node.path,
           level,
-          kind: isFolder ? "folder" : "note",
+          kind,
+          icon: decoUiIconOf(this.metadata, node.path, kind, expanded),
+          iconColor: decoColorOf(this.metadata, node.path),
           expanded: isFolder ? expanded : undefined,
           selected: isFolder && this.selectedFolder === node.path,
           current: !isFolder && this.tabIsCurrent(node.path),
@@ -1186,37 +1293,49 @@ export class Session {
           conflict: !isFolder && this.tabHasConflict(node.path),
           count: isFolder ? countNotes(node.children) : undefined,
           renamable: true,
-          ...this.entryMenu(node.path, node.name, isFolder ? "folder" : "note"),
+          ...this.entryMenu(node.path, node.name, kind),
         });
         if (isFolder && expanded) walk(node.children, level + 1);
       }
     };
     if (this.rootName) walk(this.tree, 1);
-    // Loose files and drafts only open: no menu, no F2 (AC-8).
+    // Loose files and drafts have no rename/delete in the tree (AC-8),
+    // but expose compact icon/colour & tags menus (spec 0021, AC-13).
     for (const tab of this.looseTabs) {
+      const rowId = `loose:${tab.id}`;
+      const name = fileName(tab.key);
       rows.push({
-        id: `loose:${tab.id}`,
+        id: rowId,
+        metaPath: tab.key,
         sectionId: "loose",
-        label: fileName(tab.key),
+        label: name,
         title: tab.key,
         level: 1,
         kind: "note",
+        icon: decoUiIconOf(this.metadata, tab.key, "note"),
+        iconColor: decoColorOf(this.metadata, tab.key),
         current: tab.id === this.activeId,
         unsaved: tab.dirty || tab.conflict || tab.savePhase !== "saved",
         conflict: tab.conflict,
+        ...this.compactNoteMenu(rowId, tab.key, name),
       });
     }
     for (const draft of this.drafts) {
+      const rowId = `draft:${draft.path}`;
       rows.push({
-        id: `draft:${draft.path}`,
+        id: rowId,
+        metaPath: draft.path,
         sectionId: "drafts",
         label: draft.name,
         title: draft.path,
         level: 1,
         kind: "note",
+        icon: decoUiIconOf(this.metadata, draft.path, "note"),
+        iconColor: decoColorOf(this.metadata, draft.path),
         current: this.tabIsCurrent(draft.path),
         unsaved: this.tabIsDirty(draft.path),
         conflict: this.tabHasConflict(draft.path),
+        ...this.compactNoteMenu(rowId, draft.path, draft.name),
       });
     }
     return rows;
@@ -2747,12 +2866,14 @@ export class Session {
       this.linkDialogOpen ||
       this.imageDialogOpen ||
       this.tableDialogOpen ||
+      this.tagDialogTarget !== null ||
       this.pendingDelete !== ""
     ) {
       return;
     }
     this.editor?.closeSuggest();
     this.closeSpellMenu(false);
+    this.closeDecoPicker();
     const active = document.activeElement;
     this.settingsTrigger =
       active instanceof HTMLElement && active !== document.body ? active : null;
@@ -2773,17 +2894,465 @@ export class Session {
   }
 
   openPalette(mode: "commands" | "notes"): void {
+    this.openPaletteMode(mode === "commands" ? ">" : "", null);
+  }
+
+  /**
+   * Open the universal palette in a specific mode (spec 0021, AC-6).
+   * Pressing the same mode shortcut while open closes it; pressing a different
+   * mode shortcut switches modes in place without closing.
+   */
+  openPaletteMode(mode: PaletteMode, tagFilter: string | null = null): void {
     this.editor?.closeSuggest();
     this.closeSpellMenu(false);
+    this.closeDecoPicker();
     this.shortcutsOpen = false;
-    this.palette = this.palette === mode ? "closed" : mode;
-    if (this.palette === "closed") this.returnFocus();
+    if (
+      this.paletteOpen &&
+      this.paletteMode === mode &&
+      this.paletteTagFilter === tagFilter
+    ) {
+      this.closePalette();
+      return;
+    }
+    this.paletteMode = mode;
+    this.paletteTagFilter = mode === "#" ? tagFilter : null;
+    this.paletteOpen = true;
   }
 
   closePalette(): void {
-    if (this.palette === "closed") return;
-    this.palette = "closed";
+    if (!this.paletteOpen) return;
+    this.paletteOpen = false;
     this.returnFocus();
+  }
+
+  /** Resolved custom or default icon for a tab. */
+  tabIcon(tab: TabModel): IconId {
+    if (tab.kind === "template") return "note";
+    return decoUiIconOf(this.metadata, tab.key, "note");
+  }
+
+  /** Resolved custom icon colour suffix for a tab, or "". */
+  tabIconColor(tab: TabModel): string {
+    if (tab.kind === "template") return "";
+    return decoColorOf(this.metadata, tab.key);
+  }
+
+  /** Every note path accessible in the current session (workspace + loose + drafts). */
+  get accessibleNotePaths(): string[] {
+    const out: string[] = [];
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const seen = new Set<string>();
+    const add = (path: string) => {
+      if (!path) return;
+      const key = normalizeMetaKey(path);
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(path);
+    };
+    if (this.rootName) {
+      for (const path of allWorkspaceNotePaths(this.tree)) add(path);
+    }
+    for (const tab of this.looseTabs) add(tab.key);
+    for (const draft of this.drafts) add(draft.path);
+    for (const tab of this.tabs) {
+      if (tab.kind !== "template") add(tab.key);
+    }
+    return out;
+  }
+
+  /** Build the deduplicated note list for the universal palette (open -> recent -> workspace -> drafts). */
+  private get paletteNotes(): PaletteNoteEntry[] {
+    const entries: PaletteNoteEntry[] = [];
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const seen = new Set<string>();
+    const add = (
+      id: string,
+      path: string,
+      label: string,
+      dir: string,
+      recent = false,
+    ) => {
+      if (!path) return;
+      const key = normalizeMetaKey(path);
+      if (seen.has(key)) return;
+      seen.add(key);
+      entries.push({
+        id,
+        path,
+        label,
+        dir,
+        icon: decoUiIconOf(this.metadata, path, "note"),
+        iconColor: decoColorOf(this.metadata, path),
+        recent,
+      });
+    };
+
+    for (const tab of this.tabs) {
+      if (tab.kind === "template") continue;
+      add(
+        `tab:${tab.id}`,
+        tab.key,
+        this.tabLabel(tab),
+        isAbsoluteKey(tab.key) ? "" : parentDirTrail(tab.key),
+        true,
+      );
+    }
+    for (const path of this.folderRecents) {
+      add(
+        `path:${encodeURIComponent(path)}`,
+        path,
+        fileName(path),
+        parentDirTrail(path),
+        true,
+      );
+    }
+    if (this.rootName) {
+      for (const note of folderNotes(this.tree)) {
+        add(
+          `path:${encodeURIComponent(note.path)}`,
+          note.path,
+          note.name || fileName(note.path),
+          parentDirTrail(note.path),
+        );
+      }
+    }
+    for (const draft of this.drafts) {
+      add(`draft:${draft.path}`, draft.path, draft.name, m.sb_drafts());
+    }
+    return entries;
+  }
+
+  /** Configuration passed to `CommandPalette` for five-mode universal operation. */
+  get universalPalette(): UniversalPaletteConfig {
+    void this.locale;
+    const activeTab = !this.startVisible ? this.active : undefined;
+    const activeText = activeTab
+      ? (this.editorTextOf(activeTab.id) ?? activeTab.text)
+      : "";
+    const notes = this.paletteNotes;
+    const scopeCounts = scopedTagCounts(
+      this.metadata,
+      this.accessibleNotePaths,
+    );
+    const wsCounts = this.rootName
+      ? scopedTagCounts(this.metadata, allWorkspaceNotePaths(this.tree))
+      : null;
+    const tags: PaletteTagEntry[] = sortedDefinedTags(
+      this.metadata,
+      this.locale,
+    ).map((name) => ({
+      name,
+      color: tagColorOf(this.metadata, name),
+      count: scopeCounts.get(name) ?? 0,
+      workspaceCount: wsCounts?.get(name) ?? 0,
+    }));
+
+    return {
+      mode: this.paletteMode,
+      tagFilter: this.paletteTagFilter,
+      onModeChange: (nextMode, nextTag = null) => {
+        this.paletteMode = nextMode;
+        this.paletteTagFilter = nextMode === "#" ? nextTag : null;
+      },
+      notes,
+      headings: activeTab ? extractHeadings(activeText) : [],
+      tags,
+      notesForTag: (tag) => {
+        const target = tag.toLowerCase();
+        return notes.filter((note) =>
+          lookupTags(this.metadata, note.path).some(
+            (t) => t.toLowerCase() === target,
+          ),
+        );
+      },
+      hasActiveNote: Boolean(activeTab),
+      hasWorkspace: Boolean(this.rootName),
+      hasSearchScope:
+        Boolean(this.rootName) ||
+        this.tabs.some((tab) => tab.kind !== "template"),
+      totalLines: activeTab ? countLines(activeText) : 1,
+      onOpenNote: (entry) => {
+        if (entry.id.startsWith("tab:")) {
+          const tabId = Number(entry.id.slice(4));
+          if (Number.isInteger(tabId)) void this.focusTab(tabId);
+        } else if (entry.id.startsWith("draft:")) {
+          void this.openSidebarRow(entry.id);
+        } else {
+          void this.openNote(entry.path);
+        }
+      },
+      onJumpHeading: (heading: PaletteHeading) => {
+        void this.jumpToLine(heading.line, 1);
+      },
+      onJumpLine: (line: number, col: number) => {
+        void this.jumpToLine(line, col);
+      },
+      onSearchFiles: (query: string) => this.searchPaletteFiles(query),
+      onJumpSearchHit: (path: string, line: number, col: number) => {
+        void this.jumpToPaletteSearchHit(path, line, col);
+      },
+      onCreateTitledNote: (title: string) => {
+        void this.createTitledNoteFromPalette(title);
+      },
+      onShowTagOnStart: (tag: string) => {
+        this.showTagOnStart(tag);
+      },
+    };
+  }
+
+  /** Refresh local metadata from Rust, discarding stale out-of-order replies. */
+  async refreshMetadata(): Promise<void> {
+    const seq = ++this.metadataEpoch;
+    try {
+      const snapshot = await api.getMetadata();
+      if (seq !== this.metadataEpoch) return;
+      this.applyMetadataSnapshot(snapshot, seq);
+    } catch {
+      // Leave the previous snapshot in place if disk read fails.
+    }
+  }
+
+  private applyMetadataSnapshot(
+    snapshot: MetadataSnapshot,
+    seq?: number,
+  ): void {
+    if (seq === undefined) this.metadataEpoch += 1;
+    this.metadata = snapshot;
+    if (snapshot.quarantined && !this.metadataQuarantineNotified) {
+      this.metadataQuarantineNotified = true;
+      this.notify("info", m.meta_quarantined_toast());
+    }
+  }
+
+  async setItemDeco(
+    path: string,
+    icon: string | null,
+    color: string | null,
+  ): Promise<void> {
+    try {
+      const snapshot = await api.setItemDeco(path, icon, color);
+      this.applyMetadataSnapshot(snapshot);
+    } catch (error) {
+      this.notify("err", this.commandStatus(error, m.meta_err_generic()));
+    }
+  }
+
+  async setNoteTags(path: string, tags: string[]): Promise<void> {
+    try {
+      const snapshot = await api.setNoteTags(path, tags);
+      this.applyMetadataSnapshot(snapshot);
+    } catch (error) {
+      this.notify("err", this.commandStatus(error, m.meta_err_generic()));
+    }
+  }
+
+  async removeNoteTag(path: string, tag: string): Promise<void> {
+    const lower = tag.toLowerCase();
+    const next = lookupTags(this.metadata, path).filter(
+      (item) => item.toLowerCase() !== lower,
+    );
+    await this.setNoteTags(path, next);
+  }
+
+  async upsertTagDef(name: string, color: string): Promise<void> {
+    try {
+      const snapshot = await api.upsertTagDef(name, color);
+      this.applyMetadataSnapshot(snapshot);
+    } catch (error) {
+      this.notify("err", this.commandStatus(error, m.meta_err_generic()));
+    }
+  }
+
+  async createAndAssignTag(
+    path: string,
+    name: string,
+    color: string,
+  ): Promise<boolean> {
+    try {
+      const snapshot = await api.createAndAssignTag(path, name, color);
+      this.applyMetadataSnapshot(snapshot);
+      return true;
+    } catch (error) {
+      this.notify("err", this.commandStatus(error, m.meta_err_generic()));
+      return false;
+    }
+  }
+
+  async deleteTagDef(name: string): Promise<void> {
+    try {
+      const snapshot = await api.deleteTagDef(name);
+      this.applyMetadataSnapshot(snapshot);
+      if (
+        this.startTagFilter &&
+        this.startTagFilter.toLowerCase() === name.toLowerCase()
+      ) {
+        this.startTagFilter = null;
+      }
+      if (
+        this.paletteTagFilter &&
+        this.paletteTagFilter.toLowerCase() === name.toLowerCase()
+      ) {
+        this.paletteTagFilter = null;
+      }
+    } catch (error) {
+      this.notify("err", this.commandStatus(error, m.meta_err_generic()));
+    }
+  }
+
+  openDecoPicker(
+    path: string,
+    name: string,
+    isDir: boolean,
+    rowId?: string,
+  ): void {
+    this.editor?.closeSuggest();
+    this.closeSpellMenu(false);
+    let anchor: HTMLElement | null = null;
+    if (typeof document !== "undefined") {
+      if (rowId) {
+        anchor = document.querySelector<HTMLElement>(
+          `.tree-row[data-id="${CSS.escape(rowId)}"]`,
+        );
+      }
+      if (!anchor && document.activeElement instanceof HTMLElement) {
+        anchor = document.activeElement;
+      }
+    }
+    this.decoTarget = { path, name, isDir, anchor };
+  }
+
+  openDecoForTab(tabId: number): void {
+    const tab = this.tabById(tabId);
+    if (!tab || tab.kind === "template") return;
+    const rowId =
+      tab.kind === "draft"
+        ? `draft:${tab.key}`
+        : isAbsoluteKey(tab.key)
+          ? `loose:${tab.id}`
+          : tab.key;
+    this.openDecoPicker(tab.key, this.tabLabel(tab), false, rowId);
+  }
+
+  closeDecoPicker(): void {
+    this.decoTarget = null;
+  }
+
+  openTagDialog(path: string, name: string): void {
+    this.editor?.closeSuggest();
+    this.closeSpellMenu(false);
+    this.closeDecoPicker();
+    this.paletteOpen = false;
+    this.shortcutsOpen = false;
+    this.tagDialogTarget = { path, name };
+  }
+
+  openTagDialogForActive(): void {
+    const tab = !this.startVisible ? this.active : undefined;
+    if (!tab || tab.kind === "template") return;
+    this.openTagDialog(tab.key, this.tabLabel(tab));
+  }
+
+  closeTagDialog(): void {
+    if (!this.tagDialogTarget) return;
+    this.tagDialogTarget = null;
+    this.returnFocus();
+  }
+
+  /** Jump to 1-based `{ line, col }` in the active note buffer (spec 0021, AC-8/AC-11). */
+  async jumpToLine(line: number, col = 1): Promise<void> {
+    const tab = this.active;
+    if (!tab) return;
+    const text = this.editorTextOf(tab.id) ?? tab.text;
+    const offset = offsetFromLineCol(text, line, col);
+    await this.jumpToTabOffset(tab.id, offset, offset, true);
+  }
+
+  /** Open a note (workspace, draft, or loose) and jump to 1-based `{ line, col }`. */
+  async jumpToPaletteSearchHit(
+    path: string,
+    line: number,
+    col: number,
+  ): Promise<void> {
+    const existingIdx = this.findNote(path);
+    if (existingIdx >= 0) {
+      const existing = this.tabs[existingIdx];
+      if (!existing) return;
+      const text = this.editorTextOf(existing.id) ?? existing.text;
+      const offset = offsetFromLineCol(text, line, col);
+      await this.jumpToTabOffset(existing.id, offset, offset, true);
+      return;
+    }
+    const draft = this.drafts.find(
+      (d) => normalizeMetaKey(d.path) === normalizeMetaKey(path),
+    );
+    if (draft) {
+      await this.openSidebarRow(`draft:${draft.path}`);
+    } else {
+      await this.openNote(path);
+    }
+    const tab = this.active;
+    if (!tab) return;
+    const text = this.editorTextOf(tab.id) ?? tab.text;
+    const offset = offsetFromLineCol(text, line, col);
+    await this.jumpToTabOffset(tab.id, offset, offset, true);
+  }
+
+  /** Search workspace files on disk and merge open dirty/draft/loose buffers (AC-9). */
+  async searchPaletteFiles(
+    query: string,
+  ): Promise<readonly PaletteSearchHit[]> {
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    const maxPerNote = 6;
+    const maxTotal = 60;
+    let diskHits: PaletteSearchHit[] = [];
+    if (this.rootName) {
+      try {
+        diskHits = await api.searchNotesPalette(trimmed, maxPerNote, maxTotal);
+      } catch {
+        diskHits = [];
+      }
+    }
+    const openTabs: BufferSearchSource[] = [];
+    for (const tab of this.tabs) {
+      if (tab.kind === "template") continue;
+      const source = this.editorTextOf(tab.id) ?? tab.text;
+      const inWorkspace =
+        Boolean(this.rootName) &&
+        tab.kind === "note" &&
+        !isAbsoluteKey(tab.key);
+      openTabs.push({
+        path: tab.key,
+        source,
+        dirty: tab.dirty || tab.savePhase !== "saved",
+        inWorkspace,
+      });
+    }
+    return mergePaletteSearchHits(
+      diskHits,
+      openTabs,
+      trimmed,
+      maxPerNote,
+      maxTotal,
+    );
+  }
+
+  /** Create a titled note from the universal palette quick-create row (AC-7). */
+  createTitledNoteFromPalette(title: string): Promise<void> {
+    if (!this.rootName) return Promise.resolve();
+    return this.run(async () => {
+      try {
+        const created = await api.createTitledNote(this.selectedFolder, title);
+        await this.refreshTree();
+        void this.refreshWorkspaceRefs();
+        void this.refreshMetadata();
+        await this.addTab("note", created.path, created.text);
+        await this.refreshRecents();
+      } catch (error) {
+        this.notify("err", this.commandStatus(error, this.labels.actionFailed));
+      }
+    });
   }
 
   openShortcuts(): void {
@@ -3056,12 +3625,20 @@ export class Session {
    */
   perform(id: string): boolean {
     if (id === "show-palette") {
-      this.openPalette("commands");
-      return this.palette !== "closed";
+      this.openPaletteMode(">", null);
+      return this.paletteOpen;
     }
     if (id === "go-to-note") {
-      this.openPalette("notes");
-      return this.palette !== "closed";
+      this.openPaletteMode("", null);
+      return this.paletteOpen;
+    }
+    if (id === "go-to-line") {
+      this.openPaletteMode(":", null);
+      return this.paletteOpen;
+    }
+    if (id === "manage-tags") {
+      this.openTagDialogForActive();
+      return this.tagDialogTarget !== null;
     }
     if (id === "show-shortcuts") {
       this.openShortcuts();
@@ -3317,6 +3894,7 @@ export class Session {
         this.applySettings(result.settings);
         this.persist();
         void this.refreshDrafts();
+        void this.refreshMetadata();
         if (this.active?.kind === "draft") void this.runRender();
         return result.moved.length;
       } finally {
@@ -3667,6 +4245,13 @@ export class Session {
       }
       return;
     }
+    if (this.tagDialogTarget !== null) {
+      if (action === "toggle-problems") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     if (this.imageDialogOpen) {
       if (action === "insert-image") {
         event.preventDefault();
@@ -3715,6 +4300,7 @@ export class Session {
       const toggles =
         action === "show-palette" ||
         action === "go-to-note" ||
+        action === "go-to-line" ||
         action === "show-shortcuts" ||
         action === "settings";
       if (overlay && !toggles) return;
@@ -3801,6 +4387,7 @@ export class Session {
     await this.refreshTemplates();
     await this.refreshRecents();
     await this.refreshDrafts();
+    void this.refreshMetadata();
     if (this.tabs.length > 0) return;
     // With `restore_tabs` off the stored session is not read and stays on
     // disk, so turning it back on restores it next time. Drafts that hold
@@ -3812,6 +4399,7 @@ export class Session {
           (file) => file.draft && !isBlankDraft(file.text),
         );
         if (files.length > 0) this.installRestored({ ...restored, files });
+        void this.refreshMetadata();
       } catch {
         // Unreadable drafts leave the welcome page as it is.
       }
@@ -3819,6 +4407,7 @@ export class Session {
     }
     try {
       this.installRestored(await api.restoreSession());
+      void this.refreshMetadata();
     } catch {
       // A broken session opens the welcome page and shows no error.
     }
@@ -3905,6 +4494,26 @@ export class Session {
     );
   }
 
+  private compactNoteMenu(rowId: string, path: string, name: string) {
+    void this.locale;
+    const entries: MenuEntry[] = [
+      {
+        label: m.menu_deco(),
+        icon: "palette" as const,
+        onclick: () => this.openDecoPicker(path, name, false, rowId),
+      },
+      {
+        label: m.menu_tags(),
+        icon: "tag" as const,
+        onclick: () => this.openTagDialog(path, name),
+      },
+    ];
+    return {
+      menuLabel: `${this.labels.rowMenu} ${name}`,
+      menu: entries,
+    };
+  }
+
   private entryMenu(path: string, name: string, kind: "folder" | "note") {
     void this.locale;
     const entries: MenuEntry[] = [
@@ -3919,6 +4528,18 @@ export class Session {
         label: m.menu_duplicate(),
         icon: "copy" as const,
         onclick: () => void this.duplicateNote(path),
+      });
+    }
+    entries.push({
+      label: m.menu_deco(),
+      icon: "palette" as const,
+      onclick: () => this.openDecoPicker(path, name, kind === "folder", path),
+    });
+    if (kind === "note") {
+      entries.push({
+        label: m.menu_tags(),
+        icon: "tag" as const,
+        onclick: () => this.openTagDialog(path, name),
       });
     }
     entries.push(
@@ -3957,6 +4578,7 @@ export class Session {
         const created = await api.duplicateNote(path);
         await this.refreshTree();
         void this.refreshWorkspaceRefs();
+        void this.refreshMetadata();
         this.focusRow(created.path);
         this.notify(
           "ok",
@@ -4018,6 +4640,19 @@ export class Session {
       return this.labels.draftNamesExhausted;
     }
     if (message.startsWith("image-refused:")) return this.labels.imageRefused;
+    if (message.startsWith("metadata-read-only:")) {
+      const version = message.slice("metadata-read-only:".length).trim() || "?";
+      return m.meta_err_readonly({ version });
+    }
+    if (message.startsWith("metadata-corrupt:")) {
+      return m.meta_err_corrupt();
+    }
+    if (message.startsWith("bad-tag-name:")) {
+      return m.meta_err_bad_tag_name();
+    }
+    if (message.startsWith("too-many-tags:")) {
+      return m.meta_err_too_many_tags();
+    }
     return `${fallback}: ${message}`;
   }
 
@@ -4330,6 +4965,7 @@ export class Session {
     }
     if (this.tabById(id)) this.removeTab(id);
     await this.refreshDrafts();
+    void this.refreshMetadata();
     return true;
   }
 
@@ -4569,6 +5205,7 @@ export class Session {
       const note = await api.createDraft();
       await this.addTab(note.draft ? "draft" : "note", note.path, note.text);
       await this.refreshDrafts();
+      void this.refreshMetadata();
     } catch (error) {
       this.notify("err", this.commandStatus(error, this.labels.actionFailed));
     }
@@ -4580,6 +5217,7 @@ export class Session {
       if (!note) return;
       await this.addTab(note.draft ? "draft" : "note", note.path, note.text);
       if (!note.draft) await this.refreshRecents();
+      void this.refreshMetadata();
     } catch (error) {
       this.notify("err", `${this.labels.openFailed}: ${messageOf(error)}`);
     }
@@ -4801,6 +5439,7 @@ export class Session {
         await this.refreshTree();
         void this.refreshWorkspaceRefs();
       }
+      void this.refreshMetadata();
       this.persist();
       await this.runRender();
     } catch (error) {
@@ -4844,6 +5483,7 @@ export class Session {
         return;
       }
       this.rootName = picked.root_name;
+      this.startTagFilter = null;
       this.forgetFolderClosedTabs();
       this.folderRecents = [];
       this.searchQuery = "";
@@ -4856,6 +5496,7 @@ export class Session {
       await this.adoptBack();
       await this.refreshTree();
       void this.refreshWorkspaceRefs();
+      void this.refreshMetadata();
       if (this.tree.length === 0) this.notify("info", this.labels.clickNote);
       else this.notify("ok", this.labels.workspaceReady);
       await this.runRender();
@@ -5085,6 +5726,7 @@ export class Session {
       return;
     }
     this.rootName = "";
+    this.startTagFilter = null;
     this.clearWorkspaceRefs();
     this.forgetFolderClosedTabs();
     this.folderRecents = [];
@@ -5099,6 +5741,7 @@ export class Session {
     this.persist();
     await this.refreshDrafts();
     await this.refreshRecentFolders();
+    void this.refreshMetadata();
   }
 
   /** Reread the top level drafts. A failure leaves the list as it was. */
@@ -5163,6 +5806,7 @@ export class Session {
       });
       await this.refreshTree();
       void this.refreshWorkspaceRefs();
+      void this.refreshMetadata();
       for (const tab of affected) {
         const current = this.tabById(tab.id);
         if (!current) continue;
@@ -5207,6 +5851,7 @@ export class Session {
       for (const tab of removed) this.removeTab(tab.id);
       await this.refreshTree();
       void this.refreshWorkspaceRefs();
+      void this.refreshMetadata();
     } catch (error) {
       this.notify("err", `${this.labels.actionFailed}: ${messageOf(error)}`);
       const active = this.active;

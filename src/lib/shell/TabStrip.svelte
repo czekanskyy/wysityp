@@ -125,6 +125,7 @@
 <div class="tabs">
   <div class="tabs-scroll" role="tablist" aria-label={session.labels.appName}>
     {#each session.tabs as tab, index (tab.id)}
+      {@const tabColor = session.tabIconColor?.(tab) ?? ""}
       <div
         class={[
           "tab",
@@ -185,6 +186,13 @@
           }
         }}
       >
+        <span
+          class={["kind", { colored: Boolean(tabColor) }]}
+          style:--ic={tabColor ? `var(--ic-${tabColor})` : undefined}
+          aria-hidden="true"
+        >
+          <Icon id={session.tabIcon?.(tab) ?? "note"} size="sm" />
+        </span>
         <span class="lbl">{session.tabLabel(tab)}</span>
         <button
           type="button"

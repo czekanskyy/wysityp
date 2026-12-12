@@ -8,17 +8,24 @@
     meta?: string;
     description?: string;
     icon?: IconId;
+    iconColor?: string;
     onclick?: () => void;
     actions?: Snippet;
   };
 
-  let { title, meta, description, icon, onclick, actions }: Props = $props();
+  let { title, meta, description, icon, iconColor, onclick, actions }: Props =
+    $props();
 </script>
 
 {#snippet body(titleIsButton: boolean)}
   <div class="card-head" class:has-actions={Boolean(actions)}>
     {#if icon}
-      <span class="card-badge"><Icon id={icon} /></span>
+      <span
+        class={["card-badge", { colored: Boolean(iconColor) }]}
+        style:--ic={iconColor ? `var(--ic-${iconColor})` : undefined}
+      >
+        <Icon id={icon} />
+      </span>
     {/if}
     <div class="card-text">
       {#if titleIsButton}
