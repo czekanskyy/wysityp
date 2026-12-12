@@ -172,179 +172,186 @@
   }
 </script>
 
-<Dialog
-  {open}
-  onOpenChange={(next) => {
-    if (!next) session.closeTagDialog();
-  }}
-  title={target ? `${m.tag_dlg_title()} — ${target.name}` : m.tag_dlg_title()}
-  sub={m.tag_dlg_sub()}
-  icon="tag"
-  closeLabel={session.labels.dialogClose}
-  cls="tag-dlg"
->
-  {#if readOnly}
-    <p class="tg-ro" role="status">{m.tag_dlg_readonly()}</p>
-  {/if}
-
-  <div class="tg-section">
-    <div class="tg-label">{m.tag_dlg_active_label()}</div>
-    {#if noteTags.length > 0}
-      <div class="tg-active">
-        {#each noteTags as name (name)}
-          {#if readOnly}
-            <Tag label={name} color={tagColorOf(session.metadata, name)} />
-          {:else}
-            <Tag
-              label={name}
-              color={tagColorOf(session.metadata, name)}
-              onremove={() => void removeTag(name)}
-              removeLabel={m.tag_remove({ name })}
-            />
-          {/if}
-        {/each}
-      </div>
-    {:else}
-      <p class="tg-muted">{m.tag_dlg_none_assigned()}</p>
+<!-- Strings here are read once per mount, so a language switch mounts the
+     dialog again; typed text and pending writes live in the script above. -->
+{#key session.locale}
+  <Dialog
+    {open}
+    onOpenChange={(next) => {
+      if (!next) session.closeTagDialog();
+    }}
+    title={target ? `${m.tag_dlg_title()} — ${target.name}` : m.tag_dlg_title()}
+    sub={m.tag_dlg_sub()}
+    icon="tag"
+    closeLabel={session.labels.dialogClose}
+    cls="tag-dlg"
+  >
+    {#if readOnly}
+      <p class="tg-ro" role="status">{m.tag_dlg_readonly()}</p>
     {/if}
-  </div>
 
-  <div class="tg-create-box">
-    <label class="visually-hidden" for="tag-dlg-input">
-      {m.tag_dlg_input_label()}
-    </label>
-    <input
-      id="tag-dlg-input"
-      class="input"
-      type="text"
-      data-autofocus
-      autocomplete="off"
-      spellcheck="false"
-      placeholder={m.tag_dlg_input_placeholder()}
-      bind:value={query}
-      onkeydown={onInputKey}
-    />
-    {#if canCreate}
-      <div class="tg-new-row">
-        <div
-          class="tg-swatches"
-          role="radiogroup"
-          aria-label={m.tag_dlg_color_label()}
-        >
-          {#each TAG_COLOR_IDS as color (color)}
-            <button
-              type="button"
-              class={["tg-sw", { on: newColor === color }]}
-              role="radio"
-              aria-checked={newColor === color ? "true" : "false"}
-              aria-label={tagColorLabel(color)}
-              title={tagColorLabel(color)}
-              style:background="var(--tag-{color}-fg)"
-              onclick={() => (newColor = color)}
-            ></button>
+    <div class="tg-section">
+      <div class="tg-label">{m.tag_dlg_active_label()}</div>
+      {#if noteTags.length > 0}
+        <div class="tg-active">
+          {#each noteTags as name (name)}
+            {#if readOnly}
+              <Tag label={name} color={tagColorOf(session.metadata, name)} />
+            {:else}
+              <Tag
+                label={name}
+                color={tagColorOf(session.metadata, name)}
+                onremove={() => void removeTag(name)}
+                removeLabel={m.tag_remove({ name })}
+              />
+            {/if}
           {/each}
         </div>
-        <button
-          type="button"
-          class="btn primary sm"
-          onclick={() => void createTag()}
-        >
-          <Icon id="plus" size="sm" />
-          <span class="one-line"
-            >{m.tag_dlg_create({ name: trimmedQuery })}</span
+      {:else}
+        <p class="tg-muted">{m.tag_dlg_none_assigned()}</p>
+      {/if}
+    </div>
+
+    <div class="tg-create-box">
+      <label class="visually-hidden" for="tag-dlg-input">
+        {m.tag_dlg_input_label()}
+      </label>
+      <input
+        id="tag-dlg-input"
+        class="input"
+        type="text"
+        data-autofocus
+        autocomplete="off"
+        spellcheck="false"
+        placeholder={m.tag_dlg_input_placeholder()}
+        bind:value={query}
+        onkeydown={onInputKey}
+      />
+      {#if canCreate}
+        <div class="tg-new-row">
+          <div
+            class="tg-swatches"
+            role="radiogroup"
+            aria-label={m.tag_dlg_color_label()}
           >
-        </button>
-      </div>
-    {/if}
-  </div>
-
-  <div class="tg-section">
-    <div class="tg-label">{m.tag_dlg_list_label()}</div>
-    {#if filteredTags.length > 0}
-      <div class="tg-list" role="list">
-        {#each filteredTags as name (name)}
-          {@const checked = hasTag(name)}
-          {@const color = tagColorOf(session.metadata, name)}
-          {@const count = scopeCounts.get(name) ?? 0}
-          <div class="tg-row-wrap" role="listitem">
-            <div class="tg-row">
+            {#each TAG_COLOR_IDS as color (color)}
               <button
                 type="button"
-                class={["tg-toggle", { checked }]}
-                role="checkbox"
-                aria-checked={checked ? "true" : "false"}
-                disabled={readOnly}
-                onclick={() => void toggleTag(name)}
-              >
-                <span class="tg-check" aria-hidden="true">
-                  {#if checked}
-                    <Icon id="check" size="sm" />
-                  {/if}
-                </span>
-                <Tag label={name} {color} />
-              </button>
-              <span class="tg-cnt">{count}</span>
-              <button
-                type="button"
-                class="tg-dot"
-                aria-label={m.tag_dlg_color_change({ name })}
-                title={m.tag_dlg_color_change({ name })}
-                aria-expanded={recolorTag === name ? "true" : "false"}
-                disabled={readOnly}
+                class={["tg-sw", { on: newColor === color }]}
+                role="radio"
+                aria-checked={newColor === color ? "true" : "false"}
+                aria-label={tagColorLabel(color)}
+                title={tagColorLabel(color)}
                 style:background="var(--tag-{color}-fg)"
-                onclick={() => (recolorTag = recolorTag === name ? null : name)}
+                onclick={() => (newColor = color)}
               ></button>
-              <button
-                type="button"
-                class="ibtn xs tg-del"
-                aria-label={m.tag_dlg_delete({ name })}
-                title={m.tag_dlg_delete({ name })}
-                disabled={readOnly}
-                onclick={() => requestDeleteTag(name)}
-              >
-                <Icon id="delete" size="sm" />
-              </button>
-            </div>
-            {#if recolorTag === name}
-              <div
-                class="tg-recolor"
-                role="radiogroup"
-                aria-label={m.tag_dlg_color_change({ name })}
-              >
-                {#each TAG_COLOR_IDS as nextColor (nextColor)}
-                  <button
-                    type="button"
-                    class={["tg-sw", { on: color === nextColor }]}
-                    role="radio"
-                    aria-checked={color === nextColor ? "true" : "false"}
-                    aria-label={tagColorLabel(nextColor)}
-                    title={tagColorLabel(nextColor)}
-                    style:background="var(--tag-{nextColor}-fg)"
-                    onclick={() => void changeTagColor(name, nextColor)}
-                  ></button>
-                {/each}
-              </div>
-            {/if}
+            {/each}
           </div>
-        {/each}
-      </div>
-    {:else}
-      <p class="tg-muted">{m.tag_dlg_empty()}</p>
-    {/if}
-  </div>
-</Dialog>
+          <button
+            type="button"
+            class="btn primary sm"
+            onclick={() => void createTag()}
+          >
+            <Icon id="plus" size="sm" />
+            <span class="one-line"
+              >{m.tag_dlg_create({ name: trimmedQuery })}</span
+            >
+          </button>
+        </div>
+      {/if}
+    </div>
 
-<ConfirmDialog
-  open={pendingDeleteTag !== null}
-  danger
-  title={pendingDeleteTag
-    ? m.tag_dlg_delete_title({ name: pendingDeleteTag })
-    : ""}
-  text={m.tag_dlg_delete_body({ count: pendingDeleteCount })}
-  okLabel={m.tag_dlg_delete_confirm()}
-  cancelLabel={session.labels.cancel}
-  onconfirm={() => void confirmDeleteTag()}
-  oncancel={() => {
-    pendingDeleteTag = null;
-  }}
-/>
+    <div class="tg-section">
+      <div class="tg-label">{m.tag_dlg_list_label()}</div>
+      {#if filteredTags.length > 0}
+        <div class="tg-list" role="list">
+          {#each filteredTags as name (name)}
+            {@const checked = hasTag(name)}
+            {@const color = tagColorOf(session.metadata, name)}
+            {@const count = scopeCounts.get(name) ?? 0}
+            <div class="tg-row-wrap" role="listitem">
+              <div class="tg-row">
+                <button
+                  type="button"
+                  class={["tg-toggle", { checked }]}
+                  role="checkbox"
+                  aria-checked={checked ? "true" : "false"}
+                  disabled={readOnly}
+                  onclick={() => void toggleTag(name)}
+                >
+                  <span class="tg-check" aria-hidden="true">
+                    {#if checked}
+                      <Icon id="check" size="sm" />
+                    {/if}
+                  </span>
+                  <Tag label={name} {color} />
+                </button>
+                <span class="tg-cnt">{count}</span>
+                <button
+                  type="button"
+                  class="tg-dot"
+                  aria-label={m.tag_dlg_color_change({ name })}
+                  title={m.tag_dlg_color_change({ name })}
+                  aria-expanded={recolorTag === name ? "true" : "false"}
+                  disabled={readOnly}
+                  style:background="var(--tag-{color}-fg)"
+                  onclick={() =>
+                    (recolorTag = recolorTag === name ? null : name)}
+                ></button>
+                <button
+                  type="button"
+                  class="ibtn xs tg-del"
+                  aria-label={m.tag_dlg_delete({ name })}
+                  title={m.tag_dlg_delete({ name })}
+                  disabled={readOnly}
+                  onclick={() => requestDeleteTag(name)}
+                >
+                  <Icon id="delete" size="sm" />
+                </button>
+              </div>
+              {#if recolorTag === name}
+                <div
+                  class="tg-recolor"
+                  role="radiogroup"
+                  aria-label={m.tag_dlg_color_change({ name })}
+                >
+                  {#each TAG_COLOR_IDS as nextColor (nextColor)}
+                    <button
+                      type="button"
+                      class={["tg-sw", { on: color === nextColor }]}
+                      role="radio"
+                      aria-checked={color === nextColor ? "true" : "false"}
+                      aria-label={tagColorLabel(nextColor)}
+                      title={tagColorLabel(nextColor)}
+                      style:background="var(--tag-{nextColor}-fg)"
+                      onclick={() => void changeTagColor(name, nextColor)}
+                    ></button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <p class="tg-muted">{m.tag_dlg_empty()}</p>
+      {/if}
+    </div>
+  </Dialog>
+
+  <ConfirmDialog
+    open={pendingDeleteTag !== null}
+    danger
+    title={pendingDeleteTag
+      ? m.tag_dlg_delete_title({ name: pendingDeleteTag })
+      : ""}
+    text={pendingDeleteCount === 1
+      ? m.tag_dlg_delete_body_one()
+      : m.tag_dlg_delete_body({ count: pendingDeleteCount })}
+    okLabel={m.tag_dlg_delete_confirm()}
+    cancelLabel={session.labels.cancel}
+    onconfirm={() => void confirmDeleteTag()}
+    oncancel={() => {
+      pendingDeleteTag = null;
+    }}
+  />
+{/key}

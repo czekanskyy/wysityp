@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { actionCopy } from "../actionLabels";
 import { paletteCommands } from "../actions";
-import { initLocale } from "../locale";
+import { applyLocale, initLocale } from "../locale";
 import { m } from "../../paraglide/messages.js";
 import CommandPalette from "./CommandPalette.svelte";
 import {
@@ -346,6 +346,64 @@ describe("CommandPalette universal edges (spec 0021)", () => {
     return { promise, resolve };
   }
 
+  // covers: AC-7, verify finding D1: only opened notes count as recent
+  it("lists only opened or recent notes for an empty query, never the rest of the folder", async () => {
+    const note = (path: string, recent: boolean) => ({
+      id: `path:${path}`,
+      path,
+      label: path,
+      dir: "",
+      icon: "note" as const,
+      iconColor: "",
+      recent,
+    });
+    setup({
+      notes: [
+        note("otwarta.typ", true),
+        note("lista-2.typ", false),
+        note("untitled.typ", false),
+      ],
+    });
+    await settle();
+    const texts = optionText().join(" ");
+    expect(texts).toContain("otwarta.typ");
+    expect(texts).not.toContain("lista-2.typ");
+    expect(texts).not.toContain("untitled.typ");
+  });
+
+  // covers: AC-9, verify finding D2
+  it("asks for two characters on an empty ? query and says it is searching during the pause", async () => {
+    setup({
+      mode: "?",
+      onSearchFiles: vi.fn(() => new Promise<Hit[]>(() => {})),
+    });
+    await settle();
+    expect(document.body.textContent).toContain(m.pal_find_min());
+    expect(document.body.textContent).not.toContain(
+      m.pal_find_empty({ query: "" }),
+    );
+    await type("całka");
+    expect(document.body.textContent).toContain(m.pal_find_searching());
+    expect(document.body.textContent).not.toContain(
+      m.pal_find_empty({ query: "całka" }),
+    );
+  });
+
+  // covers: AC-10, AC-17, verify finding D5
+  it("says one note, not one notes, for a tag used once", async () => {
+    // Polish says "1 not." either way; English is where "1 notes" showed.
+    applyLocale("en");
+    try {
+      setup({ mode: "#" });
+      await settle();
+      const texts = optionText().join(" ");
+      expect(texts).toContain("1 note");
+      expect(texts).not.toContain("1 notes");
+    } finally {
+      applyLocale("pl");
+    }
+  });
+
   // covers: AC-6, AC-8
   it("lists only commands in > mode, reached by typing the prefix", async () => {
     const props = setup();
@@ -458,6 +516,24 @@ describe("CommandPalette universal edges (spec 0021)", () => {
     const texts = optionText().join(" ");
     expect(texts).toContain("nowe zdanie");
     expect(texts).not.toContain("stare zdanie");
+  });
+
+  // covers: AC-9, review finding: an old reply never lands while a newer query waits
+  it("drops an old reply that lands while the newer query waits out the pause", async () => {
+    const slow = deferred<Hit[]>();
+    const onSearchFiles = vi
+      .fn<(q: string) => Promise<Hit[]>>()
+      .mockReturnValueOnce(slow.promise)
+      .mockReturnValue(new Promise<Hit[]>(() => {}));
+    setup({ mode: "?", onSearchFiles });
+    await settle();
+    await type("stare");
+    await wait(200);
+    expect(onSearchFiles).toHaveBeenCalledTimes(1);
+    await type("starex");
+    slow.resolve([{ path: "a.typ", line: 9, col: 1, snippet: "stare zdanie" }]);
+    await settle();
+    expect(optionText().join(" ")).not.toContain("stare zdanie");
   });
 
   // covers: AC-9

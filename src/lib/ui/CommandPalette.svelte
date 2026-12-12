@@ -197,6 +197,9 @@
       searchRanQuery = "";
       return;
     }
+    // A reply for an older query that lands while this one waits out the
+    // debounce must not replace the list, so it goes stale right now.
+    searchSeq += 1;
     const timer = setTimeout(() => {
       runFileSearch(current, false);
     }, 150);
@@ -453,7 +456,7 @@
           icon: "tag",
           label: tag.name,
           tagColor: tag.color,
-          meta: m.pal_tag_count({ count: tag.count }),
+          meta: tagCount(tag.count),
           run: () => {
             query = "";
             setMode("#", tag.name);
@@ -527,7 +530,9 @@
 
     // Universal mode (`""`).
     if (trimmed.length === 0) {
-      const recentNotes = u.notes.slice(0, 6);
+      // Only notes the student opened (tabs and recents), never the rest of
+      // the folder or the drafts list (AC-7).
+      const recentNotes = u.notes.filter((note) => note.recent).slice(0, 6);
       const out: RowItem[] = recentNotes.map((note) =>
         noteRow(u, note, m.pal_group_recent(), ""),
       );
@@ -597,7 +602,7 @@
         icon: "tag",
         label: tag.name,
         tagColor: tag.color,
-        meta: m.pal_tag_count({ count: tag.count }),
+        meta: tagCount(tag.count),
         run: () => {
           query = "";
           setMode("#", tag.name);
@@ -642,6 +647,10 @@
     rows.length === 0 ? 0 : Math.min(active, rows.length - 1),
   );
 
+  function tagCount(count: number): string {
+    return count === 1 ? m.pal_tag_count_one() : m.pal_tag_count({ count });
+  }
+
   const emptyMessage = $derived.by<string>(() => {
     if (!universal) return emptyText;
     const trimmed = query.trim();
@@ -650,7 +659,15 @@
         return emptyText;
       case "?":
         if (!universal.hasSearchScope) return m.pal_find_no_scope();
-        if (searchPending) return m.pal_find_searching();
+        if (trimmed.length === 0) return m.pal_find_min();
+        // While the pause before a search runs, say it is searching rather
+        // than flashing "no matches" for a query that has not run yet.
+        if (
+          searchPending ||
+          (trimmed.length >= 2 && searchRanQuery !== trimmed)
+        ) {
+          return m.pal_find_searching();
+        }
         if (trimmed.length < 2 && searchRanQuery !== trimmed) {
           return m.pal_find_min();
         }

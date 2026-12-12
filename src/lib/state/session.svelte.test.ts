@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MetadataSnapshot, Settings, TreeNode } from "../../bindings";
 import type { StartupAppearance } from "../appearance";
 import { initLocale } from "../locale";
+import { m } from "../../paraglide/messages.js";
 
 const hoisted = vi.hoisted(() => ({
   api: {
@@ -6264,6 +6265,19 @@ describe("palette modes, note icons, and tags (spec 0021)", () => {
         color: "pink",
       });
       expect(api.setItemDeco).toHaveBeenCalledWith("a.typ", "star", "pink");
+    });
+
+    // covers: AC-1, verify finding D3: the toast names the version number only
+    it("names only the schema version when a newer metadata file refuses a write", async () => {
+      const session = await start();
+      api.setItemDeco.mockRejectedValueOnce(
+        new Error("metadata-read-only: unsupported metadata schema version 2"),
+      );
+      await session.setItemDeco("a.typ", "star", null);
+      const errors = session.toasts.filter((toast) => toast.type === "err");
+      expect(errors.map((toast) => toast.text)).toEqual([
+        m.meta_err_readonly({ version: "2" }),
+      ]);
     });
 
     // covers: AC-1

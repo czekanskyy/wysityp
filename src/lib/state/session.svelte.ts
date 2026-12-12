@@ -4644,7 +4644,9 @@ export class Session {
     }
     if (message.startsWith("image-refused:")) return this.labels.imageRefused;
     if (message.startsWith("metadata-read-only:")) {
-      const version = message.slice("metadata-read-only:".length).trim() || "?";
+      // Rust says "unsupported metadata schema version 2": keep the number.
+      const rest = message.slice("metadata-read-only:".length);
+      const version = /\d+/.exec(rest)?.[0] ?? "?";
       return m.meta_err_readonly({ version });
     }
     if (message.startsWith("metadata-corrupt:")) {

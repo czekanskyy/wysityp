@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { MetadataSnapshot } from "../../bindings";
 import { m } from "../../paraglide/messages.js";
+import { applyLocale, initLocale } from "../locale";
 import { EMPTY_METADATA } from "../metadata";
 import type { Session } from "../state/session.svelte";
 import {
@@ -169,6 +170,28 @@ describe("TagDialog", () => {
     };
     flushSync();
     expect(input().value).toBe("Nowy");
+  });
+
+  // covers: AC-17, verify finding D4: a language switch reaches the open dialog
+  it("follows a language switch while open and keeps the typed name", () => {
+    initLocale("pl");
+    const session = setup();
+    type("Nowy");
+    expect(dialog().textContent).toContain(m.tag_dlg_active_label());
+    applyLocale("en");
+    session.locale = "en";
+    flushSync();
+    try {
+      expect(dialog().textContent).toContain(
+        m.tag_dlg_active_label({}, { locale: "en" }),
+      );
+      expect(dialog().textContent).not.toContain(
+        m.tag_dlg_active_label({}, { locale: "pl" }),
+      );
+      expect(input().value).toBe("Nowy");
+    } finally {
+      applyLocale("pl");
+    }
   });
 
   // covers: AC-14
