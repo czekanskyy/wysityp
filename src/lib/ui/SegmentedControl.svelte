@@ -53,7 +53,13 @@
     else if (event.key === "ArrowRight") index = (index + 1) % values.length;
     else index = (index - 1 + values.length) % values.length;
     const next = values[index];
-    if (next !== undefined) choose(next);
+    if (next === undefined) return;
+    choose(next);
+    // Focus follows the checked option, the only one in the tab order. A
+    // refused change leaves value and focus where they were.
+    if (value !== next) return;
+    const group = event.currentTarget as HTMLElement;
+    group.querySelectorAll<HTMLButtonElement>('[role="radio"]')[index]?.focus();
   }
 </script>
 

@@ -164,14 +164,22 @@ describe("SegmentedControl", () => {
   // A keyboard user presses Right: the selection moves, so focus has to move
   // with it, or the focus ring and a screen reader stay on an option that is
   // no longer checked and is no longer in the tab order (tabindex -1).
-  // Bug: SegmentedControl.svelte onKey changes `value` but never focuses the
-  // newly selected radio.
-  it.fails("moves focus onto the newly selected option", async () => {
+  it("moves focus onto the newly selected option", async () => {
     mountSwitch();
     radios()[0]!.focus();
     key(radios()[0]!, "ArrowRight");
     await settle();
     expect(document.activeElement).toBe(radios()[1]);
+  });
+
+  it("keeps focus on the checked option when the change is refused", async () => {
+    const { onchange } = mountSwitch();
+    onchange.mockReturnValue(false);
+    radios()[0]!.focus();
+    key(radios()[0]!, "ArrowRight");
+    await settle();
+    expect(document.activeElement).toBe(radios()[0]);
+    expect(radios()[0]?.getAttribute("aria-checked")).toBe("true");
   });
 });
 
