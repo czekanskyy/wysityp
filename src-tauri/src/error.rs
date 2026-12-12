@@ -81,6 +81,24 @@ pub enum AppError {
     /// The page matches this prefix and shows `image_refused`.
     #[error("image-refused: {0}")]
     ImageRefused(String),
+    /// `metadata.json` has a schema version newer than this build supports.
+    #[error("metadata-read-only: unsupported metadata schema version {0}")]
+    MetadataReadOnly(u64),
+    /// `metadata.json` is not valid JSON or has an unexpected shape.
+    #[error("metadata-corrupt: {0}")]
+    MetadataCorrupt(String),
+    #[error("bad-tag-name: {0}")]
+    BadTagName(String),
+    #[error("bad-tag-color: {0}")]
+    BadTagColor(String),
+    #[error("unknown-tag: {0}")]
+    UnknownTag(String),
+    #[error("too-many-tags: {0}")]
+    TooManyTags(String),
+    #[error("bad-item-icon: {0}")]
+    BadItemIcon(String),
+    #[error("bad-item-color: {0}")]
+    BadItemColor(String),
     #[error("{0}")]
     Message(String),
 }

@@ -14,7 +14,10 @@ use crate::completions::{self, TypstCompletion};
 use crate::dictionary::{self, UserDictionary};
 use crate::drafts;
 use crate::error::{AppError, AppResult};
-use crate::files::{self, Note, SAMPLE_PATH, SAMPLE_TEXT, SearchHit, TreeNode, WorkspaceInfo};
+use crate::files::{
+    self, Note, PaletteSearchHit, SAMPLE_PATH, SAMPLE_TEXT, SearchHit, TreeNode, WorkspaceInfo,
+};
+use crate::metadata::{self, MetadataSnapshot};
 use crate::packages;
 use crate::refs::{self, NoteRefs, WorkspaceRefs};
 use crate::settings::{self, PdfDefaults, Settings};
@@ -135,6 +138,13 @@ fn access_gate(state: &AppState) -> Result<std::sync::MutexGuard<'_, AccessGate>
         .access
         .lock()
         .map_err(|_| "access lock was poisoned".to_string())
+}
+
+fn metadata_lock(state: &AppState) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+    state
+        .metadata_io_lock
+        .lock()
+        .map_err(|_| "metadata lock was poisoned".to_string())
 }
 
 fn resolve_note(state: &AppState, path: &str) -> Result<access::ResolvedNote, String> {
@@ -379,6 +389,20 @@ pub fn create_blank_note(state: State<'_, AppState>, parent: String) -> Result<N
 
 #[tauri::command]
 #[specta::specta]
+pub fn create_titled_note(
+    state: State<'_, AppState>,
+    parent: String,
+    title: String,
+) -> Result<Note, String> {
+    let root = root_or_err(&state)?;
+    let note = files::create_titled_note(&root, &parent, &title).map_err(String::from)?;
+    remember_note(&state, &note)?;
+    remember_opened(&state, &root, &note.path);
+    Ok(note)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn create_folder(
     state: State<'_, AppState>,
     parent: String,
@@ -388,29 +412,34 @@ pub fn create_folder(
     files::create_folder(&root, &parent, &name).map_err(String::from)
 }
 
-#[tauri::command]
-#[specta::specta]
-pub fn rename_entry(
-    state: State<'_, AppState>,
-    from: String,
-    to: String,
-) -> Result<String, String> {
-    let root = root_or_err(&state)?;
-    let next = files::rename_entry(&root, &from, &to).map_err(String::from)?;
-    let mut baselines = baselines(&state)?;
-    baselines.retarget(&from, &next);
+fn rename_entry_in(state: &AppState, from: &str, to: &str) -> Result<String, String> {
+    let root = root_or_err(state)?;
+    let old_canon = files::resolve_inside_root(&root, from)
+        .and_then(|p| files::canonical_key(&p))
+        .ok();
+    let next = files::rename_entry(&root, from, to).map_err(String::from)?;
+    let mut baselines = baselines(state)?;
+    baselines.retarget(from, &next);
     // A rewritten picture path changes the bytes, so the stored fingerprint follows.
     if let Ok(note) = files::read_note(&root, &next) {
         baselines.remember(&note.path, note.fingerprint);
     }
-    // Recent notes follow the rename too, best effort like recording.
-    if let Ok(path) = settings_file(&state) {
-        let _ = settings::retarget_recent(&path, &root, &from, &next);
+    drop(baselines);
+    // Recent notes and metadata follow the rename best effort.
+    if let Ok(path) = settings_file(state) {
+        let _ = settings::retarget_recent(&path, &root, from, &next);
         if let (Ok(old_file), Ok(new_file)) = (
-            files::resolve_inside_root(&root, &from),
+            files::resolve_inside_root(&root, from),
             files::resolve_inside_root(&root, &next),
         ) {
             let _ = settings::retarget_stored_paths(&path, &old_file, &new_file);
+        }
+        if let (Some(old_key), Ok(new_key)) = (
+            old_canon,
+            files::resolve_inside_root(&root, &next).and_then(|p| files::canonical_key(&p)),
+        ) && let Ok(_meta_guard) = metadata_lock(state)
+        {
+            let _ = metadata::retarget_tree(&metadata::metadata_path(&path), &old_key, &new_key);
         }
     }
     Ok(next)
@@ -418,23 +447,52 @@ pub fn rename_entry(
 
 #[tauri::command]
 #[specta::specta]
-pub fn delete_entry(state: State<'_, AppState>, path: String) -> Result<(), String> {
-    let root = root_or_err(&state)?;
-    files::delete_entry(&root, &path).map_err(String::from)?;
-    baselines(&state)?.forget(&path);
+pub fn rename_entry(
+    state: State<'_, AppState>,
+    from: String,
+    to: String,
+) -> Result<String, String> {
+    rename_entry_in(&state, &from, &to)
+}
+
+fn delete_entry_in(state: &AppState, path: &str) -> Result<(), String> {
+    let root = root_or_err(state)?;
+    let target_canon = files::resolve_inside_root(&root, path)
+        .and_then(|p| files::canonical_key(&p))
+        .ok();
+    files::delete_entry(&root, path).map_err(String::from)?;
+    baselines(state)?.forget(path);
+    if let (Ok(settings_path), Some(target_key)) = (settings_file(state), target_canon)
+        && let Ok(_meta_guard) = metadata_lock(state)
+    {
+        let _ = metadata::delete_tree(&metadata::metadata_path(&settings_path), &target_key);
+    }
     Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn delete_entry(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    delete_entry_in(&state, &path)
 }
 
 fn duplicate_note_in(state: &AppState, path: &str) -> Result<Note, String> {
     let resolved = resolve_note(state, path)?;
+    let src_canon = files::canonical_key(&resolved.file).ok();
     let locale = locale_for_create(state).unwrap_or_else(|_| "pl".to_string());
     let (canon, note) = access::duplicate_note_file(&resolved, &locale).map_err(String::from)?;
+    let dst_canon = files::canonical_key(&canon).ok();
     if !resolved.in_workspace {
         access_gate(state)?
             .allow_file(&canon)
             .map_err(String::from)?;
     }
     remember_note(state, &note)?;
+    if let (Ok(settings_path), Some(src), Some(dst)) = (settings_file(state), src_canon, dst_canon)
+        && let Ok(_meta_guard) = metadata_lock(state)
+    {
+        let _ = metadata::clone_item(&metadata::metadata_path(&settings_path), &src, &dst);
+    }
     Ok(note)
 }
 
@@ -480,6 +538,22 @@ pub async fn search_notes(
     // The scan reads every note, so it runs off the page thread.
     tauri::async_runtime::spawn_blocking(move || {
         files::search_notes(&root, &query).map_err(String::from)
+    })
+    .await
+    .map_err(|err| AppError::Message(err.to_string()).to_string())?
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn search_notes_palette(
+    state: State<'_, AppState>,
+    query: String,
+    max_per_note: u32,
+    max_total: u32,
+) -> Result<Vec<PaletteSearchHit>, String> {
+    let root = root_or_err(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        files::search_notes_palette(&root, &query, max_per_note, max_total).map_err(String::from)
     })
     .await
     .map_err(|err| AppError::Message(err.to_string()).to_string())?
@@ -777,16 +851,26 @@ fn file_identity(file: &access::SessionFile) -> String {
     }
 }
 
+fn create_draft_in(state: &AppState) -> Result<PlacedNote, String> {
+    let drafts = access_gate(state)?.drafts_dir().to_path_buf();
+    let locale = locale_for_create(state)?;
+    let placed = access::create_draft_file(&drafts, &locale).map_err(String::from)?;
+    baselines(state)?.remember(&placed.path, placed.fingerprint.clone());
+    // Clear any stale metadata left at a reused draft path (spec 0021, AC-4).
+    if let Ok(settings_path) = settings_file(state)
+        && let Ok(_meta_guard) = metadata_lock(state)
+    {
+        let _ = metadata::delete_item(&metadata::metadata_path(&settings_path), &placed.path);
+    }
+    Ok(placed)
+}
+
 /// A draft in the app data `drafts` folder. The tab title stays "Untitled"
 /// until Save As moves the file.
 #[tauri::command]
 #[specta::specta]
 pub fn create_draft(state: State<'_, AppState>) -> Result<PlacedNote, String> {
-    let drafts = access_gate(&state)?.drafts_dir().to_path_buf();
-    let locale = locale_for_create(&state)?;
-    let placed = access::create_draft_file(&drafts, &locale).map_err(String::from)?;
-    baselines(&state)?.remember(&placed.path, placed.fingerprint.clone());
-    Ok(placed)
+    create_draft_in(&state)
 }
 
 /// Native file dialog for one `.typ` file, with or without a folder open.
@@ -843,7 +927,11 @@ pub fn save_draft_as(
         return Ok(None);
     };
     let dest = dialog_path(picked)?;
+    let old_canon = files::canonical_key(&resolved.file)
+        .ok()
+        .unwrap_or_else(|| resolved.key.clone());
     let moved = access::move_draft_file(&resolved.file, &dest).map_err(String::from)?;
+    let new_canon = files::canonical_key(&moved).ok();
     let key = access_gate(&state)?
         .allow_file(&moved)
         .map_err(String::from)?;
@@ -852,19 +940,41 @@ pub fn save_draft_as(
     let placed = access::placed_from_resolved(&resolved).map_err(String::from)?;
     baselines(&state)?.remember(&placed.path, placed.fingerprint.clone());
     remember_resolved(&state, &resolved);
+    if let (Ok(settings_path), Some(new_key)) = (settings_file(&state), new_canon)
+        && let Ok(_meta_guard) = metadata_lock(&state)
+    {
+        let _ = metadata::retarget_tree(
+            &metadata::metadata_path(&settings_path),
+            &old_canon,
+            &new_key,
+        );
+    }
     Ok(Some(placed))
+}
+
+fn discard_draft_in(state: &AppState, path: &str) -> Result<(), String> {
+    let gate = access_gate(state)?;
+    let resolved = gate.resolve(path).map_err(String::from)?;
+    let key = resolved.key.clone();
+    let old_canon = files::canonical_key(&resolved.file)
+        .ok()
+        .unwrap_or_else(|| key.clone());
+    access::discard_draft_file(&gate, path).map_err(String::from)?;
+    drop(gate);
+    baselines(state)?.forget(&key);
+    if let Ok(settings_path) = settings_file(state)
+        && let Ok(_meta_guard) = metadata_lock(state)
+    {
+        let _ = metadata::delete_item(&metadata::metadata_path(&settings_path), &old_canon);
+    }
+    Ok(())
 }
 
 /// Delete an untouched empty draft. Anything that is not a draft is refused.
 #[tauri::command]
 #[specta::specta]
 pub fn discard_draft(state: State<'_, AppState>, path: String) -> Result<(), String> {
-    let gate = access_gate(&state)?;
-    let key = gate.resolve(&path).map_err(String::from)?.key;
-    access::discard_draft_file(&gate, &path).map_err(String::from)?;
-    drop(gate);
-    baselines(&state)?.forget(&key);
-    Ok(())
+    discard_draft_in(&state, &path)
 }
 
 #[tauri::command]
@@ -1289,6 +1399,140 @@ pub fn record_recent_symbol(
     settings::record_recent_symbol(&path, &name).map_err(String::from)
 }
 
+fn get_metadata_in(state: &AppState) -> Result<MetadataSnapshot, String> {
+    let settings_path = settings_file(state)?;
+    let gate = access_gate(state)?;
+    let _meta_guard = metadata_lock(state)?;
+    metadata::get_metadata(&metadata::metadata_path(&settings_path), &gate).map_err(String::from)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_metadata(state: State<'_, AppState>) -> Result<MetadataSnapshot, String> {
+    get_metadata_in(&state)
+}
+
+fn set_item_deco_in(
+    state: &AppState,
+    path: &str,
+    icon: Option<String>,
+    color: Option<String>,
+) -> Result<MetadataSnapshot, String> {
+    let settings_path = settings_file(state)?;
+    let gate = access_gate(state)?;
+    let _meta_guard = metadata_lock(state)?;
+    metadata::set_item_deco(
+        &metadata::metadata_path(&settings_path),
+        &gate,
+        path,
+        icon,
+        color,
+    )
+    .map_err(String::from)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_item_deco(
+    state: State<'_, AppState>,
+    path: String,
+    icon: Option<String>,
+    color: Option<String>,
+) -> Result<MetadataSnapshot, String> {
+    set_item_deco_in(&state, &path, icon, color)
+}
+
+fn set_note_tags_in(
+    state: &AppState,
+    path: &str,
+    tags: Vec<String>,
+) -> Result<MetadataSnapshot, String> {
+    let settings_path = settings_file(state)?;
+    let gate = access_gate(state)?;
+    let _meta_guard = metadata_lock(state)?;
+    metadata::set_note_tags(&metadata::metadata_path(&settings_path), &gate, path, tags)
+        .map_err(String::from)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_note_tags(
+    state: State<'_, AppState>,
+    path: String,
+    tags: Vec<String>,
+) -> Result<MetadataSnapshot, String> {
+    set_note_tags_in(&state, &path, tags)
+}
+
+fn upsert_tag_def_in(
+    state: &AppState,
+    name: &str,
+    color: &str,
+) -> Result<MetadataSnapshot, String> {
+    let settings_path = settings_file(state)?;
+    let gate = access_gate(state)?;
+    let _meta_guard = metadata_lock(state)?;
+    metadata::upsert_tag_def(&metadata::metadata_path(&settings_path), &gate, name, color)
+        .map_err(String::from)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn upsert_tag_def(
+    state: State<'_, AppState>,
+    name: String,
+    color: String,
+) -> Result<MetadataSnapshot, String> {
+    upsert_tag_def_in(&state, &name, &color)
+}
+
+fn create_and_assign_tag_in(
+    state: &AppState,
+    path: &str,
+    name: &str,
+    color: &str,
+) -> Result<MetadataSnapshot, String> {
+    let settings_path = settings_file(state)?;
+    let gate = access_gate(state)?;
+    let _meta_guard = metadata_lock(state)?;
+    metadata::create_and_assign_tag(
+        &metadata::metadata_path(&settings_path),
+        &gate,
+        path,
+        name,
+        color,
+    )
+    .map_err(String::from)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn create_and_assign_tag(
+    state: State<'_, AppState>,
+    path: String,
+    name: String,
+    color: String,
+) -> Result<MetadataSnapshot, String> {
+    create_and_assign_tag_in(&state, &path, &name, &color)
+}
+
+fn delete_tag_def_in(state: &AppState, name: &str) -> Result<MetadataSnapshot, String> {
+    let settings_path = settings_file(state)?;
+    let gate = access_gate(state)?;
+    let _meta_guard = metadata_lock(state)?;
+    metadata::delete_tag_def(&metadata::metadata_path(&settings_path), &gate, name)
+        .map_err(String::from)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn delete_tag_def(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<MetadataSnapshot, String> {
+    delete_tag_def_in(&state, &name)
+}
+
 /// Delete the Typst download cache, never the `@local` packages.
 #[tauri::command]
 #[specta::specta]
@@ -1343,11 +1587,17 @@ pub fn choose_drafts_dir(
         changed
     };
     let mut moved = Vec::new();
+    let meta_pairs: Vec<(String, String)> = changed.moved.clone();
     for (from, to) in changed.moved {
         baselines(&state)?.retarget(&from, &to);
         // The stored session follows even when the page does not write it.
         let _ = settings::retarget_stored_paths(&settings_path, Path::new(&from), Path::new(&to));
         moved.push(drafts::MovedDraft { from, to });
+    }
+    if !meta_pairs.is_empty()
+        && let Ok(_meta_guard) = metadata_lock(&state)
+    {
+        let _ = metadata::retarget_batch(&metadata::metadata_path(&settings_path), &meta_pairs);
     }
     let saved = settings::load_settings(&settings_path).unwrap_or(changed.settings);
     Ok(Some(drafts::DraftsMove {
@@ -2280,5 +2530,138 @@ mod tests {
             crate::files::canonical_root(&sub.join("lab1-kopia.typ")).unwrap()
         );
         assert!(super::resolve_reveal_target(&state, &outside.to_string_lossy()).is_err());
+    }
+
+    // covers: spec 0021 AC-4, lifecycle hooks keep metadata in sync across rename, duplicate, delete, and drafts
+    #[test]
+    fn lifecycle_commands_keep_metadata_in_sync_and_tolerate_corrupt_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config");
+        std::fs::create_dir_all(&config).unwrap();
+        let settings_path = config.join("settings.json");
+        std::fs::write(&settings_path, "{\n  \"locale\": \"pl\"\n}\n").unwrap();
+        let drafts = dir.path().join("drafts");
+        std::fs::create_dir_all(&drafts).unwrap();
+        let ws = dir.path().join("Notes");
+        let sub = ws.join("Analiza");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("w1.typ"), "= W1\n").unwrap();
+
+        let state = AppState::new();
+        *state.settings_file.lock().unwrap() = Some(settings_path.clone());
+        state.access.lock().unwrap().set_drafts(drafts.clone());
+        super::activate_workspace(&state, &ws).unwrap();
+
+        super::set_item_deco_in(&state, "Analiza", Some("sigma".into()), Some("blue".into()))
+            .unwrap();
+        super::create_and_assign_tag_in(&state, "Analiza/w1.typ", "Analiza", "blue").unwrap();
+
+        // Duplicate clones metadata to the new file.
+        let dup = super::duplicate_note_in(&state, "Analiza/w1.typ").unwrap();
+        assert_eq!(dup.path, "Analiza/w1-kopia.typ");
+        let snap = super::get_metadata_in(&state).unwrap();
+        assert_eq!(snap.tags["Analiza/w1-kopia.typ"], vec!["Analiza"]);
+
+        // Rename folder moves folder deco and both child notes' tags.
+        super::rename_entry_in(&state, "Analiza", "Rachunek").unwrap();
+        let snap = super::get_metadata_in(&state).unwrap();
+        assert_eq!(snap.deco["Rachunek"].icon.as_deref(), Some("sigma"));
+        assert_eq!(snap.tags["Rachunek/w1.typ"], vec!["Analiza"]);
+        assert_eq!(snap.tags["Rachunek/w1-kopia.typ"], vec!["Analiza"]);
+
+        // Delete removes folder and descendant metadata.
+        super::delete_entry_in(&state, "Rachunek").unwrap();
+        let snap = super::get_metadata_in(&state).unwrap();
+        assert!(snap.deco.is_empty());
+        assert!(snap.tags.is_empty());
+        assert_eq!(snap.global_tag_counts["Analiza"], 0);
+
+        // Draft create -> decorate -> discard clears metadata; recreating draft stays clean.
+        let draft = super::create_draft_in(&state).unwrap();
+        super::set_item_deco_in(
+            &state,
+            &draft.path,
+            Some("star".into()),
+            Some("amber".into()),
+        )
+        .unwrap();
+        assert_eq!(
+            super::get_metadata_in(&state).unwrap().deco[&draft.path]
+                .icon
+                .as_deref(),
+            Some("star")
+        );
+        super::discard_draft_in(&state, &draft.path).unwrap();
+        let draft2 = super::create_draft_in(&state).unwrap();
+        assert!(
+            !super::get_metadata_in(&state)
+                .unwrap()
+                .deco
+                .contains_key(&draft2.path)
+        );
+
+        // Best-effort guarantee: a corrupt metadata.json never blocks a file rename or delete.
+        let meta_file = config.join("metadata.json");
+        std::fs::write(&meta_file, "{ corrupt").unwrap();
+        std::fs::write(ws.join("ok.typ"), "= OK\n").unwrap();
+        super::rename_entry_in(&state, "ok.typ", "ok2.typ").unwrap();
+        assert!(ws.join("ok2.typ").is_file());
+        super::delete_entry_in(&state, "ok2.typ").unwrap();
+        assert!(!ws.join("ok2.typ").exists());
+    }
+
+    // covers: spec 0021 AC-3, AC-4, single note rename and delete, close and reopen, and a stale draft entry
+    #[test]
+    fn metadata_follows_note_rename_survives_close_and_reopen_and_clears_stale_drafts() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config");
+        std::fs::create_dir_all(&config).unwrap();
+        let settings_path = config.join("settings.json");
+        std::fs::write(&settings_path, "{\n  \"locale\": \"pl\"\n}\n").unwrap();
+        let drafts = dir.path().join("drafts");
+        std::fs::create_dir_all(&drafts).unwrap();
+        let ws = dir.path().join("Notes");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::write(ws.join("a.typ"), "= A\n").unwrap();
+        std::fs::write(ws.join("b.typ"), "= B\n").unwrap();
+
+        let state = AppState::new();
+        *state.settings_file.lock().unwrap() = Some(settings_path.clone());
+        state.access.lock().unwrap().set_drafts(drafts.clone());
+        super::activate_workspace(&state, &ws).unwrap();
+
+        super::create_and_assign_tag_in(&state, "a.typ", "Egzamin", "red").unwrap();
+        super::set_item_deco_in(&state, "b.typ", Some("star".into()), None).unwrap();
+
+        // Renaming one note carries its tags; deleting another removes only its entry.
+        super::rename_entry_in(&state, "a.typ", "c.typ").unwrap();
+        super::delete_entry_in(&state, "b.typ").unwrap();
+        let snap = super::get_metadata_in(&state).unwrap();
+        assert_eq!(snap.tags["c.typ"], vec!["Egzamin"]);
+        assert!(!snap.tags.contains_key("a.typ"));
+        assert!(snap.deco.is_empty());
+
+        // Close: the released tab shows under its canonical key; reopen restores the relative key.
+        let released = map_open_paths(&state, vec!["c.typ".to_string()], true).unwrap();
+        close_workspace_in(&state).unwrap();
+        let snap = super::get_metadata_in(&state).unwrap();
+        assert_eq!(snap.tags[&released[0]], vec!["Egzamin"]);
+        assert!(!snap.tags.contains_key("c.typ"));
+        super::activate_workspace(&state, &ws).unwrap();
+        let snap = super::get_metadata_in(&state).unwrap();
+        assert_eq!(snap.tags["c.typ"], vec!["Egzamin"]);
+
+        // A draft file removed outside the app leaves an entry; a new draft at that path starts clean.
+        let draft = super::create_draft_in(&state).unwrap();
+        super::set_item_deco_in(&state, &draft.path, Some("bulb".into()), None).unwrap();
+        std::fs::remove_file(&draft.path).unwrap();
+        let again = super::create_draft_in(&state).unwrap();
+        assert_eq!(again.path, draft.path, "the draft name is reused");
+        assert!(
+            !super::get_metadata_in(&state)
+                .unwrap()
+                .deco
+                .contains_key(&again.path)
+        );
     }
 }

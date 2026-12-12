@@ -220,6 +220,36 @@ export const api = {
   async adoptOpenPaths(paths: string[]) {
     return unwrap(await commands.adoptOpenPaths(paths));
   },
+  async getMetadata() {
+    return unwrap(await commands.getMetadata());
+  },
+  async setItemDeco(path: string, icon: string | null, color: string | null) {
+    return unwrap(await commands.setItemDeco(path, icon, color));
+  },
+  async setNoteTags(path: string, tags: string[]) {
+    return unwrap(await commands.setNoteTags(path, tags));
+  },
+  async upsertTagDef(name: string, color: string) {
+    return unwrap(await commands.upsertTagDef(name, color));
+  },
+  async createAndAssignTag(path: string, name: string, color: string) {
+    return unwrap(await commands.createAndAssignTag(path, name, color));
+  },
+  async deleteTagDef(name: string) {
+    return unwrap(await commands.deleteTagDef(name));
+  },
+  async createTitledNote(parent: string, title: string) {
+    return unwrap(await commands.createTitledNote(parent, title));
+  },
+  async searchNotesPalette(
+    query: string,
+    maxPerNote: number,
+    maxTotal: number,
+  ) {
+    return unwrap(
+      await commands.searchNotesPalette(query, maxPerNote, maxTotal),
+    );
+  },
   async holdClose() {
     await commands.holdClose();
   },

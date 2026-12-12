@@ -354,6 +354,81 @@ pub fn create_note(root: &Path, parent: &str, name: &str) -> AppResult<Note> {
     create_new_note(root, parent, &file_name, &text)
 }
 
+/// Turn a user title into a safe lowercase ASCII filename stem (folding Polish
+/// diacritics), falling back to `"note"` if empty or a reserved Windows name.
+pub fn slugify_title(title: &str) -> String {
+    let mut out = String::new();
+    let mut prev_dash = false;
+    for ch in title.trim().chars() {
+        let folded = match ch {
+            'ą' | 'Ą' => 'a',
+            'ć' | 'Ć' => 'c',
+            'ę' | 'Ę' => 'e',
+            'ł' | 'Ł' => 'l',
+            'ń' | 'Ń' => 'n',
+            'ó' | 'Ó' => 'o',
+            'ś' | 'Ś' => 's',
+            'ź' | 'Ź' | 'ż' | 'Ż' => 'z',
+            other => other.to_ascii_lowercase(),
+        };
+        if folded.is_ascii_alphanumeric() {
+            out.push(folded);
+            prev_dash = false;
+        } else if !out.is_empty() && !prev_dash {
+            out.push('-');
+            prev_dash = true;
+        }
+        if out.len() >= 64 {
+            break;
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() || is_reserved_device_name(&trimmed) {
+        "note".to_string()
+    } else {
+        trimmed
+    }
+}
+
+/// Create a new `.typ` note titled `title` inside `parent` using a safe slug
+/// (`{slug}.typ`, or `{slug}-1.typ` through `{slug}-99.typ` on clash) and body
+/// `= <title>\n` (spec 0021, AC-7).
+pub fn create_titled_note(root: &Path, parent: &str, title: &str) -> AppResult<Note> {
+    let clean_title: String = title
+        .replace(['\r', '\n'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if clean_title.is_empty() {
+        return Err(AppError::InvalidName(title.to_string()));
+    }
+    let parent_path = resolve_place(root, parent)?;
+    if !parent_path.is_dir() {
+        return Err(AppError::InvalidName(parent.to_string()));
+    }
+    let slug = slugify_title(&clean_title);
+    let siblings = entry_names(&parent_path)?;
+    let text = format!("= {clean_title}\n");
+    for index in 0..=99u32 {
+        let file_name = if index == 0 {
+            format!("{slug}.typ")
+        } else {
+            format!("{slug}-{index}.typ")
+        };
+        if name_is_taken(&siblings, &file_name, true) {
+            continue;
+        }
+        let relative = join_relative(parent, &file_name);
+        let path = resolve_inside_root(root, &relative)?;
+        match write_new_file(&path, &relative, &text) {
+            Ok(()) => return Ok(note_from_text(relative, text)),
+            Err(AppError::AlreadyExists(_)) => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Err(AppError::NoteNamesExhausted)
+}
+
 /// Write a new `.typ` file that does not exist yet.
 ///
 /// The parent is a path counted from the root. An existing file is
@@ -1265,11 +1340,92 @@ pub struct SearchHit {
     pub snippet: String,
 }
 
+/// One matching line for the command palette `?` mode (spec 0021, AC-9).
+/// `line` and `col` are 1 based; `col` counts UTF-16 code units on the line.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq, Eq)]
+pub struct PaletteSearchHit {
+    pub path: String,
+    pub line: u32,
+    pub col: u32,
+    pub snippet: String,
+}
+
 /// Stop after this many hits so a broad query cannot flood the sidebar.
 pub const SEARCH_RESULT_CAP: usize = 100;
 
 /// Trimmed matching line, cut to this many characters.
 const SNIPPET_CHARS: usize = 120;
+
+fn find_first_match_utf16(line: &str, needle_lower: &str) -> Option<(usize, usize)> {
+    let mut lower = String::with_capacity(line.len());
+    let mut byte_map: Vec<(usize, usize)> = Vec::new();
+    let mut utf16_map: Vec<usize> = Vec::new();
+    let mut utf16_pos = 0usize;
+    for (orig_byte, ch) in line.char_indices() {
+        let lower_start = lower.len();
+        for lch in ch.to_lowercase() {
+            lower.push(lch);
+        }
+        byte_map.push((lower_start, orig_byte));
+        utf16_map.push(utf16_pos);
+        utf16_pos += ch.len_utf16();
+    }
+    let found_lower_byte = lower.find(needle_lower)?;
+    let idx = match byte_map.binary_search_by_key(&found_lower_byte, |&(lb, _)| lb) {
+        Ok(i) => i,
+        Err(i) => i.saturating_sub(1),
+    };
+    Some((utf16_map[idx], byte_map[idx].1))
+}
+
+pub fn search_notes_palette(
+    root: &Path,
+    query: &str,
+    max_per_note: u32,
+    max_total: u32,
+) -> AppResult<Vec<PaletteSearchHit>> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return Ok(Vec::new());
+    }
+    let per_note = (max_per_note as usize).clamp(1, 50);
+    let total_cap = (max_total as usize).clamp(1, 200);
+    let notes = list_notes(root)?;
+    let mut hits = Vec::new();
+    for relative in notes {
+        if hits.len() >= total_cap {
+            break;
+        }
+        let path = match resolve_inside_root(root, &relative) {
+            Ok(path) => path,
+            Err(_) => continue,
+        };
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(_) => continue,
+        };
+        let Ok(text) = String::from_utf8(bytes) else {
+            continue;
+        };
+        let mut note_hits = 0usize;
+        for (index, line) in text.lines().enumerate() {
+            if note_hits >= per_note || hits.len() >= total_cap {
+                break;
+            }
+            let Some((utf16_col, _orig_byte)) = find_first_match_utf16(line, &needle) else {
+                continue;
+            };
+            note_hits += 1;
+            hits.push(PaletteSearchHit {
+                path: relative.clone(),
+                line: (index + 1) as u32,
+                col: (utf16_col + 1) as u32,
+                snippet: snippet_of(line, &needle),
+            });
+        }
+    }
+    Ok(hits)
+}
 
 pub fn search_notes(root: &Path, query: &str) -> AppResult<Vec<SearchHit>> {
     let needle = query.trim().to_lowercase();
@@ -3048,5 +3204,176 @@ mod tests {
             saved_bytes,
             "= Tytuł\r\n\r\n#table(\r\n  columns: 2,\r\n  [zmienione], [b],\r\n)\r\n"
         );
+    }
+
+    // covers: spec 0021 AC-7, create_titled_note builds Polish slug and resolves -1..99 clashes
+    #[test]
+    fn create_titled_note_slugifies_polish_titles_and_numbers_clashes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("Analiza")).unwrap();
+
+        let first = create_titled_note(dir.path(), "Analiza", "Wykład 7 – Całka Riemanna").unwrap();
+        assert_eq!(first.path, "Analiza/wyklad-7-calka-riemanna.typ");
+        assert_eq!(first.text, "= Wykład 7 – Całka Riemanna\n");
+
+        let second =
+            create_titled_note(dir.path(), "Analiza", "Wykład 7 – Całka Riemanna").unwrap();
+        assert_eq!(second.path, "Analiza/wyklad-7-calka-riemanna-1.typ");
+
+        // Reserved Windows device name falls back to `note.typ`.
+        let reserved = create_titled_note(dir.path(), "", "CON").unwrap();
+        assert_eq!(reserved.path, "note.typ");
+        assert_eq!(reserved.text, "= CON\n");
+
+        // Empty/whitespace title is refused.
+        assert!(create_titled_note(dir.path(), "", "   \n  ").is_err());
+    }
+
+    // covers: spec 0021 AC-9, search_notes_palette returns bounded hits with 1-based UTF-16 columns
+    #[test]
+    fn search_notes_palette_reports_utf16_columns_and_respects_per_note_and_total_caps() {
+        let dir = tempfile::tempdir().unwrap();
+        // Emoji `😀` takes 2 UTF-16 code units; `ą` takes 1 UTF-16 code unit.
+        write_note(
+            dir.path(),
+            "a.typ",
+            "pierwszy\r\n😀 ą Całka tutaj\r\nCałka 2\r\nCałka 3\r\n",
+        )
+        .unwrap();
+        write_note(dir.path(), "b.typ", "Inna Całka\nCałka b2\n").unwrap();
+
+        let hits = search_notes_palette(dir.path(), "całka", 2, 3).unwrap();
+        assert_eq!(hits.len(), 3);
+        assert_eq!(hits[0].path, "a.typ");
+        assert_eq!(hits[0].line, 2);
+        // `😀` (2) + ` ` (1) + `ą` (1) + ` ` (1) = 5 UTF-16 units before `Całka` -> 1-based col 6.
+        assert_eq!(hits[0].col, 6);
+        assert_eq!(hits[1].path, "a.typ");
+        assert_eq!(hits[1].line, 3);
+        assert_eq!(hits[1].col, 1);
+        // Per-note cap of 2 skips line 4 of a.typ and moves on to b.typ.
+        assert_eq!(hits[2].path, "b.typ");
+        assert_eq!(hits[2].line, 1);
+        assert_eq!(hits[2].col, 6);
+    }
+
+    // covers: spec 0021 AC-7, the slug folds Polish letters, collapses punctuation, and caps at 64 characters
+    #[test]
+    fn slugify_title_folds_polish_collapses_punctuation_and_caps_length() {
+        assert_eq!(
+            slugify_title("  ĄĆĘŁŃÓŚŹŻ ąćęłńóśźż  "),
+            "acelnoszz-acelnoszz"
+        );
+        assert_eq!(slugify_title("--Analiza!!!  (cz. 2)--"), "analiza-cz-2");
+        assert_eq!(slugify_title("C++ / Rust: wstęp"), "c-rust-wstep");
+        assert_eq!(slugify_title("日本語"), "note", "no ASCII left falls back");
+        assert_eq!(slugify_title("!!!"), "note");
+        assert_eq!(slugify_title("lpt1"), "note", "reserved device name");
+        assert_eq!(
+            slugify_title("con-notes"),
+            "con-notes",
+            "only an exact device name is reserved"
+        );
+
+        let long = slugify_title(&"ab ".repeat(60));
+        assert!(long.len() <= 64, "{} chars", long.len());
+        assert!(!long.ends_with('-'), "{long}");
+        assert!(long.starts_with("ab-ab-"), "{long}");
+    }
+
+    // covers: spec 0021 AC-7, the title body collapses line breaks and the clash check ignores case and blocks assets folders
+    #[test]
+    fn create_titled_note_cleans_the_title_and_skips_case_and_assets_clashes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Notatka.TYP"), "= old\n").unwrap();
+        std::fs::create_dir_all(dir.path().join("notatka-1.assets")).unwrap();
+
+        let note = create_titled_note(dir.path(), "", "  Notatka\r\n  z\twykładu ").unwrap();
+        assert_eq!(note.path, "notatka-z-wykladu.typ");
+        assert_eq!(note.text, "= Notatka z wykładu\n");
+
+        let clash = create_titled_note(dir.path(), "", "notatka").unwrap();
+        assert_eq!(
+            clash.path, "notatka-2.typ",
+            "Notatka.TYP and notatka-1.assets are taken"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("notatka-2.typ")).unwrap(),
+            "= notatka\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("Notatka.TYP")).unwrap(),
+            "= old\n",
+            "an existing note is never overwritten"
+        );
+    }
+
+    // covers: spec 0021 AC-7, a bad parent is refused and the -99 suffix is the last try
+    #[test]
+    fn create_titled_note_refuses_bad_parents_and_stops_after_ninety_nine() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("plik.typ"), "= p\n").unwrap();
+        assert!(
+            create_titled_note(dir.path(), "brak", "Tytuł").is_err(),
+            "missing parent"
+        );
+        assert!(
+            create_titled_note(dir.path(), "plik.typ", "Tytuł").is_err(),
+            "parent is a file"
+        );
+        assert!(
+            create_titled_note(dir.path(), "../", "Tytuł").is_err(),
+            "outside the root"
+        );
+
+        std::fs::write(dir.path().join("x.typ"), "").unwrap();
+        for i in 1..=99 {
+            std::fs::write(dir.path().join(format!("x-{i}.typ")), "").unwrap();
+        }
+        assert!(matches!(
+            create_titled_note(dir.path(), "", "x"),
+            Err(AppError::NoteNamesExhausted)
+        ));
+    }
+
+    // covers: spec 0021 AC-9, blank queries return nothing; caps clamp to 1..50 per note and 1..200 total
+    #[test]
+    fn search_notes_palette_ignores_blank_queries_and_clamps_caps() {
+        let dir = tempfile::tempdir().unwrap();
+        let many: String = (0..60).map(|i| format!("całka {i}\n")).collect();
+        write_note(dir.path(), "many.typ", &many).unwrap();
+        write_note(dir.path(), "z.typ", "całka z\n").unwrap();
+
+        assert!(
+            search_notes_palette(dir.path(), "   ", 6, 60)
+                .unwrap()
+                .is_empty()
+        );
+
+        let one = search_notes_palette(dir.path(), "całka", 0, 0).unwrap();
+        assert_eq!(one.len(), 1, "zero caps clamp up to one");
+
+        let capped = search_notes_palette(dir.path(), "całka", 1000, 1000).unwrap();
+        let in_many = capped.iter().filter(|h| h.path == "many.typ").count();
+        assert_eq!(in_many, 50, "per note cap clamps down to 50");
+        assert_eq!(capped.len(), 51);
+    }
+
+    // covers: spec 0021 AC-9, matching folds case (Polish too), reports one hit per line, keeps nested paths, skips non UTF-8
+    #[test]
+    fn search_notes_palette_folds_case_and_skips_unreadable_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        write_note(dir.path(), "Analiza/w1.typ", "  ŁÓDŹ łódź Łódź\n").unwrap();
+        std::fs::write(dir.path().join("bad.typ"), [0xff, 0xfe, b'l']).unwrap();
+
+        let hits = search_notes_palette(dir.path(), "ŁÓDŹ", 6, 60).unwrap();
+        assert_eq!(hits.len(), 1, "one hit per line, bad.typ skipped: {hits:?}");
+        assert_eq!(hits[0].path, "Analiza/w1.typ");
+        assert_eq!(hits[0].line, 1);
+        assert_eq!(
+            hits[0].col, 3,
+            "column counts leading spaces on the raw line"
+        );
+        assert_eq!(hits[0].snippet, "ŁÓDŹ łódź Łódź", "snippet is trimmed");
     }
 }

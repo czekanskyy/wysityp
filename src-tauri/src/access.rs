@@ -96,6 +96,10 @@ impl AccessGate {
         self.workspace.as_deref()
     }
 
+    pub fn allowed_keys(&self) -> &HashSet<String> {
+        &self.allow
+    }
+
     /// Remember a file the student picked, or one Rust itself stored.
     pub fn allow_file(&mut self, path: &Path) -> AppResult<String> {
         let file = canonical_file(path)?;
@@ -185,6 +189,36 @@ impl AccessGate {
             return Err(AppError::OutsideRoot(path.to_string()));
         }
         Ok(canon_target)
+    }
+
+    /// Resolve a note or workspace subfolder for metadata (`metadata.json`,
+    /// spec 0021 AC-2). Refuses `""`, `.`, templates, non-existent paths,
+    /// symlinks, loose folders, and anything outside the gate. Returns the
+    /// canonical path and `is_dir` derived strictly from disk metadata.
+    pub fn resolve_metadata_item(&self, path: &str) -> AppResult<(PathBuf, bool)> {
+        let trimmed = path.trim();
+        if trimmed.is_empty() || trimmed == "." || trimmed.starts_with("template:") {
+            return Err(AppError::NotAllowed(path.to_string()));
+        }
+        let canon = self.resolve_entry(trimmed)?;
+        let meta = std::fs::symlink_metadata(&canon).map_err(|err| AppError::io(&canon, err))?;
+        if meta.file_type().is_symlink() {
+            return Err(AppError::NotAllowed(path.to_string()));
+        }
+        if meta.is_dir() {
+            let Some(root) = self.workspace.as_ref() else {
+                return Err(AppError::NotAllowed(path.to_string()));
+            };
+            let canon_root = files::canonical_root(root)?;
+            if canon == canon_root || !canon.starts_with(&canon_root) {
+                return Err(AppError::NotAllowed(path.to_string()));
+            }
+            return Ok((canon, true));
+        }
+        if meta.is_file() && is_typ_file(&canon) {
+            return Ok((canon, false));
+        }
+        Err(AppError::NotAllowed(path.to_string()))
     }
 }
 
@@ -945,5 +979,122 @@ mod tests {
             gate.resolve_entry(&outside_note.to_string_lossy()).unwrap(),
             files::canonical_root(&outside_note).unwrap()
         );
+    }
+
+    // covers: spec 0021 AC-2, kind comes from disk, not from the name the page sends
+    #[test]
+    fn resolve_metadata_item_derives_kind_from_disk() {
+        let drafts = tempfile::tempdir().unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        let note = write_typ(&ws.path().join("Analiza"), "a.typ", "= A\n");
+        std::fs::create_dir_all(ws.path().join("Kurs.typ")).unwrap();
+        let mut gate = AccessGate::new(drafts.path().to_path_buf());
+        gate.set_workspace(Some(ws.path().to_path_buf()));
+
+        let (folder, is_dir) = gate.resolve_metadata_item("Analiza").unwrap();
+        assert!(is_dir);
+        assert_eq!(
+            folder,
+            files::canonical_root(&ws.path().join("Analiza")).unwrap()
+        );
+
+        let (file, is_dir) = gate.resolve_metadata_item(" Analiza/a.typ ").unwrap();
+        assert!(!is_dir);
+        assert_eq!(file, files::canonical_root(&note).unwrap());
+
+        // A folder whose name ends in `.typ` is still a folder.
+        let (_, is_dir) = gate.resolve_metadata_item("Kurs.typ").unwrap();
+        assert!(is_dir);
+    }
+
+    // covers: spec 0021 AC-2, AC-3, root, dot, templates, traversal, non notes, and missing paths are refused
+    #[test]
+    fn resolve_metadata_item_refuses_root_templates_and_non_notes() {
+        let drafts = tempfile::tempdir().unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        write_typ(&ws.path().join("Analiza"), "a.typ", "= A\n");
+        std::fs::write(ws.path().join("notes.txt"), "plain").unwrap();
+        let mut gate = AccessGate::new(drafts.path().to_path_buf());
+        gate.set_workspace(Some(ws.path().to_path_buf()));
+
+        for refused in [
+            "",
+            "   ",
+            ".",
+            "./",
+            "Analiza/..",
+            "../escape.typ",
+            "template:lecture.typ",
+            "notes.txt",
+            "Analiza/missing.typ",
+        ] {
+            assert!(
+                gate.resolve_metadata_item(refused).is_err(),
+                "{refused:?} should be refused"
+            );
+        }
+        let ws_abs = files::canonical_key(ws.path()).unwrap();
+        assert!(
+            gate.resolve_metadata_item(&ws_abs).is_err(),
+            "absolute workspace root"
+        );
+    }
+
+    // covers: spec 0021 AC-3, top level drafts and allowed loose files resolve; their folders never do
+    #[test]
+    fn resolve_metadata_item_allows_drafts_and_loose_files_but_not_loose_folders() {
+        let drafts = tempfile::tempdir().unwrap();
+        let loose_dir = tempfile::tempdir().unwrap();
+        let draft = write_typ(drafts.path(), "szkic.typ", "= D\n");
+        let nested = write_typ(&drafts.path().join("sub"), "n.typ", "= N\n");
+        let loose = write_typ(loose_dir.path(), "luzny.typ", "= L\n");
+        let mut gate = AccessGate::new(drafts.path().to_path_buf());
+
+        let draft_key = files::canonical_key(&draft).unwrap();
+        let (_, is_dir) = gate.resolve_metadata_item(&draft_key).unwrap();
+        assert!(!is_dir);
+
+        let nested_key = files::canonical_key(&nested).unwrap();
+        let loose_key = files::canonical_key(&loose).unwrap();
+        assert!(
+            gate.resolve_metadata_item(&nested_key).is_err(),
+            "nested draft is not a draft"
+        );
+        assert!(
+            gate.resolve_metadata_item(&loose_key).is_err(),
+            "never picked"
+        );
+
+        gate.allow_file(&loose).unwrap();
+        assert!(gate.resolve_metadata_item(&loose_key).is_ok());
+
+        for folder in [loose_dir.path(), drafts.path(), &drafts.path().join("sub")] {
+            let key = files::canonical_key(folder).unwrap();
+            assert!(
+                gate.resolve_metadata_item(&key).is_err(),
+                "loose folder {key}"
+            );
+        }
+    }
+
+    // covers: spec 0021 AC-2, a symlinked note inside the workspace is refused
+    #[test]
+    fn resolve_metadata_item_refuses_a_symlinked_note() {
+        let drafts = tempfile::tempdir().unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        let target = write_typ(ws.path(), "real.typ", "= R\n");
+        let link = ws.path().join("link.typ");
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&target, &link).is_ok();
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&target, &link).is_ok();
+        if !linked {
+            // Creating symlinks needs Developer Mode or admin rights on Windows.
+            return;
+        }
+        let mut gate = AccessGate::new(drafts.path().to_path_buf());
+        gate.set_workspace(Some(ws.path().to_path_buf()));
+        assert!(gate.resolve_metadata_item("link.typ").is_err());
+        assert!(gate.resolve_metadata_item("real.typ").is_ok());
     }
 }

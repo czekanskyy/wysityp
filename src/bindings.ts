@@ -18,6 +18,7 @@ export const commands = {
 	noteFullPath: (path: string) => typedError<string, string>(__TAURI_INVOKE("note_full_path", { path })),
 	createNote: (parent: string, name: string) => typedError<Note, string>(__TAURI_INVOKE("create_note", { parent, name })),
 	createBlankNote: (parent: string) => typedError<Note, string>(__TAURI_INVOKE("create_blank_note", { parent })),
+	createTitledNote: (parent: string, title: string) => typedError<Note, string>(__TAURI_INVOKE("create_titled_note", { parent, title })),
 	createFolder: (parent: string, name: string) => typedError<string, string>(__TAURI_INVOKE("create_folder", { parent, name })),
 	renameEntry: (from: string, to: string) => typedError<string, string>(__TAURI_INVOKE("rename_entry", { from, to })),
 	deleteEntry: (path: string) => typedError<null, string>(__TAURI_INVOKE("delete_entry", { path })),
@@ -25,6 +26,7 @@ export const commands = {
 	revealInExplorer: (path: string) => typedError<null, string>(__TAURI_INVOKE("reveal_in_explorer", { path })),
 	listNotes: () => typedError<string[], string>(__TAURI_INVOKE("list_notes")),
 	searchNotes: (query: string) => typedError<SearchHit[], string>(__TAURI_INVOKE("search_notes", { query })),
+	searchNotesPalette: (query: string, maxPerNote: number, maxTotal: number) => typedError<PaletteSearchHit[], string>(__TAURI_INVOKE("search_notes_palette", { query, maxPerNote, maxTotal })),
 	listRecentNotes: () => typedError<string[], string>(__TAURI_INVOKE("list_recent_notes")),
 	openNote: (path: string) => typedError<Note, string>(__TAURI_INVOKE("open_note", { path })),
 	createFromTemplate: (parent: string, kind: string, name: string) => typedError<Note, string>(__TAURI_INVOKE("create_from_template", { parent, kind, name })),
@@ -128,6 +130,12 @@ export const commands = {
 	 *  as it was.
 	 */
 	recordRecentSymbol: (name: string) => typedError<string[], string>(__TAURI_INVOKE("record_recent_symbol", { name })),
+	getMetadata: () => typedError<MetadataSnapshot_Serialize, string>(__TAURI_INVOKE("get_metadata")),
+	setItemDeco: (path: string, icon: string | null, color: string | null) => typedError<MetadataSnapshot_Serialize, string>(__TAURI_INVOKE("set_item_deco", { path, icon, color })),
+	setNoteTags: (path: string, tags: string[]) => typedError<MetadataSnapshot_Serialize, string>(__TAURI_INVOKE("set_note_tags", { path, tags })),
+	upsertTagDef: (name: string, color: string) => typedError<MetadataSnapshot_Serialize, string>(__TAURI_INVOKE("upsert_tag_def", { name, color })),
+	createAndAssignTag: (path: string, name: string, color: string) => typedError<MetadataSnapshot_Serialize, string>(__TAURI_INVOKE("create_and_assign_tag", { path, name, color })),
+	deleteTagDef: (name: string) => typedError<MetadataSnapshot_Serialize, string>(__TAURI_INVOKE("delete_tag_def", { name })),
 	/**
 	 *  A draft in the app data `drafts` folder. The tab title stays "Untitled"
 	 *  until Save As moves the file.
@@ -200,6 +208,18 @@ export type FileRefs_Serialize = {
 	targets: RefTarget_Serialize[],
 };
 
+export type ItemDeco = ItemDeco_Serialize | ItemDeco_Deserialize;
+
+export type ItemDeco_Deserialize = {
+	icon?: string | null,
+	color?: string | null,
+};
+
+export type ItemDeco_Serialize = {
+	icon?: string,
+	color?: string,
+};
+
 export type MathFormula = {
 	id: string,
 	source: string,
@@ -215,6 +235,44 @@ export type MathSvg = {
 	height_px: number | null,
 	baseline_px: number | null,
 	error: string,
+};
+
+/**
+ *  Projected view sent to the webview. `deco` and `tags` are keyed by page key
+ *  (workspace-relative forward-slash path, or canonical path for allowed drafts
+ *  and loose files only). `global_tag_counts` reflects usage across all entries
+ *  in `metadata.json` so deleting a tag warns accurately across workspaces.
+ */
+export type MetadataSnapshot = MetadataSnapshot_Serialize | MetadataSnapshot_Deserialize;
+
+/**
+ *  Projected view sent to the webview. `deco` and `tags` are keyed by page key
+ *  (workspace-relative forward-slash path, or canonical path for allowed drafts
+ *  and loose files only). `global_tag_counts` reflects usage across all entries
+ *  in `metadata.json` so deleting a tag warns accurately across workspaces.
+ */
+export type MetadataSnapshot_Deserialize = {
+	tag_defs: { [key in string]: string },
+	global_tag_counts: { [key in string]: number },
+	deco: { [key in string]: ItemDeco_Deserialize },
+	tags: { [key in string]: string[] },
+	read_only: boolean,
+	quarantined: boolean,
+};
+
+/**
+ *  Projected view sent to the webview. `deco` and `tags` are keyed by page key
+ *  (workspace-relative forward-slash path, or canonical path for allowed drafts
+ *  and loose files only). `global_tag_counts` reflects usage across all entries
+ *  in `metadata.json` so deleting a tag warns accurately across workspaces.
+ */
+export type MetadataSnapshot_Serialize = {
+	tag_defs: { [key in string]: string },
+	global_tag_counts: { [key in string]: number },
+	deco: { [key in string]: ItemDeco_Serialize },
+	tags: { [key in string]: string[] },
+	read_only: boolean,
+	quarantined: boolean,
 };
 
 /**  One open draft key that changed. The page retargets tabs from `from` to `to`. */
@@ -274,6 +332,17 @@ export type PackageInfo = {
 	version: string,
 	/**  Size on disk. A JSON number, exact up to 2^53. */
 	bytes: number | null,
+};
+
+/**
+ *  One matching line for the command palette `?` mode (spec 0021, AC-9).
+ *  `line` and `col` are 1 based; `col` counts UTF-16 code units on the line.
+ */
+export type PaletteSearchHit = {
+	path: string,
+	line: number,
+	col: number,
+	snippet: string,
 };
 
 /**

@@ -8,6 +8,7 @@ mod error;
 mod files;
 mod math_render;
 mod media;
+mod metadata;
 mod packages;
 mod refs;
 mod settings;
@@ -43,6 +44,9 @@ pub struct AppState {
     pub user_dictionary: Arc<Mutex<dictionary::UserDictionary>>,
     /// Serializes `<config_dir>/dictionary.txt` disk I/O and cache updates.
     pub dictionary_io_lock: Arc<Mutex<()>>,
+    /// Serializes `<config_dir>/metadata.json` disk I/O. Lock order is always
+    /// `access` then `metadata_io_lock`.
+    pub metadata_io_lock: Mutex<()>,
 }
 
 impl AppState {
@@ -61,6 +65,7 @@ impl AppState {
             packages_online,
             user_dictionary: Arc::new(Mutex::new(dictionary::UserDictionary::default())),
             dictionary_io_lock: Arc::new(Mutex::new(())),
+            metadata_io_lock: Mutex::new(()),
         }
     }
 }
@@ -76,6 +81,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::note_full_path,
         commands::create_note,
         commands::create_blank_note,
+        commands::create_titled_note,
         commands::create_folder,
         commands::rename_entry,
         commands::delete_entry,
@@ -83,6 +89,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::reveal_in_explorer,
         commands::list_notes,
         commands::search_notes,
+        commands::search_notes_palette,
         commands::list_recent_notes,
         commands::open_note,
         commands::create_from_template,
@@ -124,6 +131,12 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::remove_dictionary_word,
         commands::list_recent_symbols,
         commands::record_recent_symbol,
+        commands::get_metadata,
+        commands::set_item_deco,
+        commands::set_note_tags,
+        commands::upsert_tag_def,
+        commands::create_and_assign_tag,
+        commands::delete_tag_def,
         commands::create_draft,
         commands::open_loose_file,
         commands::save_draft_as,
