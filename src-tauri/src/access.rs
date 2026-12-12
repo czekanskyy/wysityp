@@ -164,6 +164,8 @@ impl AccessGate {
             return Err(AppError::NotAllowed(path.to_string()));
         }
         if Path::new(trimmed).is_absolute() {
+            // Look at the path as sent, before anything follows a link.
+            refuse_link(Path::new(trimmed), path)?;
             let resolved = self.resolve(trimmed)?;
             let meta = std::fs::symlink_metadata(&resolved.file)
                 .map_err(|err| AppError::io(&resolved.file, err))?;
@@ -175,6 +177,9 @@ impl AccessGate {
         let Some(root) = self.workspace.as_ref() else {
             return Err(AppError::NoWorkspace);
         };
+        // `resolve_inside_root` returns the canonical path, which has already
+        // followed a link, so the link itself is checked on the joined path.
+        refuse_link(&root.join(trimmed), path)?;
         let target = files::resolve_inside_root(root, trimmed)?;
         let meta = std::fs::symlink_metadata(&target).map_err(|err| AppError::io(&target, err))?;
         if meta.file_type().is_symlink() {
@@ -219,6 +224,15 @@ impl AccessGate {
             return Ok((canon, false));
         }
         Err(AppError::NotAllowed(path.to_string()))
+    }
+}
+
+/// Refuse a path that is itself a symbolic link or a junction. A path that
+/// does not exist yet is left to the caller, which refuses it anyway.
+fn refuse_link(candidate: &Path, sent: &str) -> AppResult<()> {
+    match std::fs::symlink_metadata(candidate) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(AppError::NotAllowed(sent.to_string())),
+        _ => Ok(()),
     }
 }
 
@@ -1096,5 +1110,31 @@ mod tests {
         gate.set_workspace(Some(ws.path().to_path_buf()));
         assert!(gate.resolve_metadata_item("link.typ").is_err());
         assert!(gate.resolve_metadata_item("real.typ").is_ok());
+    }
+
+    // covers: AC-2, review finding: a link inside the folder is refused, not followed
+    #[cfg(windows)]
+    #[test]
+    fn resolve_metadata_item_refuses_a_junction_to_a_folder_inside_the_workspace() {
+        let drafts = tempfile::tempdir().unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        let real = ws.path().join("Analiza");
+        std::fs::create_dir(&real).unwrap();
+        write_typ(&real, "wyklad.typ", "= W\n");
+        let link = ws.path().join("Skrot");
+        // A junction needs no Developer Mode or admin rights, so this runs
+        // on every Windows machine.
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&real)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "mklink /J failed: {made:?}");
+        let mut gate = AccessGate::new(drafts.path().to_path_buf());
+        gate.set_workspace(Some(ws.path().to_path_buf()));
+        assert!(gate.resolve_metadata_item("Skrot").is_err());
+        assert!(gate.resolve_metadata_item(&link.to_string_lossy()).is_err());
+        assert!(gate.resolve_metadata_item("Analiza").is_ok());
     }
 }
