@@ -2856,6 +2856,13 @@ nav.sidebar .tree-row:focus-visible,
   display: none;
 }
 
+/* The print preview shows the Typst page as it prints, and a PDF export
+   never reads page_color, so the sheet behind it stays paper white instead
+   of leaving a dark rim on a graphite or OLED note. */
+.pg-sheet.pg-sheet-svg:not(.pg-sheet-empty) {
+  background: #ffffff;
+}
+
 .editor[data-view="split"] .pg-sheet {
   overflow: hidden;
 }

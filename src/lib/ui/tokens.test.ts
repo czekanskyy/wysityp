@@ -960,3 +960,13 @@ describe("focus rings", () => {
     expect(specificity("button:not(:disabled)")).toEqual([0, 1, 1]);
   });
 });
+
+// covers: spec 0004 AC-9, desktop verify finding D2: the print preview is
+// not recoloured by the note page colour
+describe("print preview sheet", () => {
+  it("keeps a rendered preview sheet paper white whatever the page colour", () => {
+    expect(shell).toMatch(
+      /\.pg-sheet\.pg-sheet-svg:not\(\.pg-sheet-empty\)\s*\{\s*background:\s*#ffffff;/,
+    );
+  });
+});
