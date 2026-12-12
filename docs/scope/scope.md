@@ -372,6 +372,7 @@ Grow the command palette with the `> ? @ # :` modes from the design, let student
 ### 14. Visual geometry and diagrams · needs a decision
 Build diagrams on the page with shapes, lines, angles, labels, grids and function plots, while the app writes the Typst drawing code for the figure, so the result stays editable as plain Typst forever.
 **Done when:** a student can draw a labelled triangle or a plotted function without writing drawing code by hand, reopen the note and adjust the figure on the page, and read the figure as ordinary Typst in source view.
+**Spec:** [0023. Visual geometry and diagrams](../specs/0023-visual-geometry-diagrams/index.md) (Proposed, open questions wait for your answers)
 - [ ] Design it (spec): `/architect visual geometry and diagrams`
 
 ## Release 6: Bringing work in
@@ -379,11 +380,13 @@ Build diagrams on the page with shapes, lines, angles, labels, grids and functio
 ### 15. Markdown import · needs a decision
 Bring Markdown notes into a folder as Typst files, keeping headings, lists, links, images and math as faithful as the design finds honestly possible, and telling the student plainly about anything that could not come across.
 **Done when:** a student can point the app at Markdown notes and keep studying from the Typst results, with a short list of anything that changed meaning or was left behind.
+**Spec:** [0024. Markdown import](../specs/0024-markdown-import/index.md) (Proposed, open questions wait for your answers)
 - [ ] Design it (spec): `/architect Markdown import`
 
 ### 16. LaTeX import · needs a decision
 Bring LaTeX notes into a folder as Typst files, with the same promise as Markdown import and extra care for math, where LaTeX and Typst differ most.
 **Done when:** a student can bring a LaTeX problem set across and trust its equations, with a short list of anything that changed meaning or was left behind.
+**Spec:** [0025. LaTeX import](../specs/0025-latex-import/index.md) (Proposed, open questions wait for your answers)
 - [ ] Design it (spec): `/architect LaTeX import`
 
 ## Release 7: Into students hands
@@ -391,6 +394,7 @@ Bring LaTeX notes into a folder as Typst files, with the same promise as Markdow
 ### 17. Public Windows release · needs a decision
 Package WYSITyp so other students can install it on Windows with no fuss, learn it from help written in Polish and English, and update it safely, while the app keeps its promises of no account, no tracking and notes that stay plain files.
 **Done when:** a student who has never seen the project can install it from a public release under the MIT licence, take a first lecture note from the help alone, and update later without risking a single note.
+**Spec:** [0026. Public Windows release](../specs/0026-public-windows-release/index.md) (Proposed, open questions wait for your answers)
 - [ ] Design it (spec): `/architect public Windows release`
 
 ## Deferred
