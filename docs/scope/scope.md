@@ -85,7 +85,7 @@ Bring Papier, the visual language in `design/claude-design`, into the app as tok
   - [x] Icons and the small controls, covers AC-5, AC-6, AC-7
   - [x] Note page and cover, covers AC-3, AC-5, AC-7
   - [x] Sidebar, toolbar, and command palette components, not mounted on the live screens, covers AC-5
-- [ ] Verify it: `/check verify design system and UI foundation`
+- [x] Verify it: `/check verify design system and UI foundation`
 - [x] Test it: `/test design system and UI foundation`
 
 ## Release 1: The thinnest usable whole
@@ -112,7 +112,7 @@ The heart of WYSITyp: you type on a page that renders in place for text, heading
   - [x] Math placeholders you can click through, covers AC-5, AC-6
   - [x] Structure keys and the long note check, covers AC-9, AC-8
   - [x] Editable fonts (source and rendered, shipped with the app), covers AC-12
-- [ ] Verify it: `/check verify rendered page editor`
+- [x] Verify it: `/check verify rendered page editor`
 - [x] Test it: `/test rendered page editor`
 
 ### 9. Source view and file safety

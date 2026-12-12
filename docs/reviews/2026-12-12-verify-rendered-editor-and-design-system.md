@@ -100,6 +100,22 @@ The throwaway notes ended identical to their seeds. `git status` showed only the
 Both defects were fixed on `fix/formula-click`, each with a test that fails without the fix:
 
 - **D1**: `fix(editor): open a typeset formula's source where the student clicks it`. Formula widgets and math chips open their own source on a primary press, the way pictures already did.
-- **D2**: `fix(ui): keep the print preview sheet paper white on a dark page colour`.
+- **D2**: `fix(ui): keep the print preview sheet paper white on a dark page colour`, then `fix(ui): give the print preview sheet the white page ring too`.
+
+### Follow up desktop run on `fix/formula-click`
+
+The same procedure ran again on the fix branch, with a fresh AppData backup and the same throwaway notes.
+
+| Check | Verdict | Evidence |
+|---|---|---|
+| D1, inline formulas | met | Clicks on `x²`, `a+b` and `c²` put the caret just inside (16, 29, 56) and showed the `$…$` source in place, with the scroll unchanged. |
+| D1, block formula | met | A click on `$ a/b $` put the caret at 9 and showed the source. |
+| D1, scrolled note | met | In `long.typ` scrolled to 9000 px, a click on a formula opened it and the scroll stayed at 9000. |
+| D1, untypeset math chip | met | A click on a chip shown before its compile put the caret inside the formula. |
+| Regressions | met | Arrows, Shift+arrows, Ctrl+A and Ctrl+C, End, Home, Ctrl+End and clicks or drags past a formula behaved exactly as in the first run. |
+| D2, sheet background | met | On OLED and Grafitowa the sheet behind the Typst page is white, and the empty preview of a never compiled note keeps the page colour. |
+| D2, sheet ring | failed, then fixed | The 1px ring still used the dark page border. The second D2 commit gives the sheet the white page ring as well; that CSS change is covered by a unit test and was not run in the app again. |
+
+Every AppData file hashed identical after the restore, every started process was stopped, and the worktree ended clean. No console exceptions.
 
 O1 to O8 stay open.
