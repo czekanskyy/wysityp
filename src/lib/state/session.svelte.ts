@@ -3007,6 +3007,13 @@ export class Session {
         true,
       );
     }
+    if (!this.rootName) {
+      // With no folder open, the scope's recents are the ones the welcome
+      // page lists; Rust has already allowed each of them (AC-7).
+      for (const path of welcomeRecents(this.recentNotes)) {
+        add(`path:${encodeURIComponent(path)}`, path, fileName(path), "", true);
+      }
+    }
     if (this.rootName) {
       for (const note of folderNotes(this.tree)) {
         add(

@@ -6498,6 +6498,22 @@ describe("palette modes, note icons, and tags (spec 0021)", () => {
       expect(config.totalLines).toBe(1);
     });
 
+    // covers: AC-7, verify finding D1
+    it("marks only open and recent notes as recent, never an unopened draft", async () => {
+      api.listGlobalRecents.mockResolvedValue(["C:/Notatki/wyklad.typ"]);
+      api.listDrafts.mockResolvedValue([
+        { name: "untitled.typ", path: "C:/Drafts/untitled.typ" },
+      ]);
+      const session = await start();
+      const notes = session.universalPalette.notes;
+      expect(
+        notes.filter((note) => note.recent).map((note) => note.path),
+      ).toEqual(["C:/Notatki/wyklad.typ"]);
+      expect(notes.map((note) => note.path)).toContain(
+        "C:/Drafts/untitled.typ",
+      );
+    });
+
     // covers: AC-12
     it("counts tags in scope and in the workspace, and lists notes carrying a tag", async () => {
       const { session, stage } = await inFolder();
