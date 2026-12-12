@@ -2496,42 +2496,6 @@ export function caretMoveReplacesRanges(
   return 0;
 }
 
-/**
- * Forward arrow that would skip a rendered math chip lands on the first
- * position inside it. Backward lands on the last position inside it.
- * Both are strictly inside, so the chip is omitted and the dollars show.
- */
-export function mathArrowTarget(
-  source: string,
-  spans: Span[],
-  diagnostics: PlanDiagnostic[],
-  oldHead: number,
-  newHead: number,
-): number | null {
-  if (oldHead === newHead) return null;
-  const forward = newHead > oldHead;
-  for (const span of spans) {
-    if (span.kind !== "math" || !span.closed) continue;
-    if (
-      spanShownAsSource(
-        span,
-        source,
-        [{ from: oldHead, to: oldHead }],
-        diagnostics,
-      )
-    ) {
-      continue;
-    }
-    const crossed = forward
-      ? oldHead <= span.from && newHead >= span.to
-      : oldHead >= span.to && newHead <= span.from;
-    if (!crossed) continue;
-    if (forward) return Math.min(span.from + 1, span.to - 1);
-    return Math.max(span.from, span.to - 1);
-  }
-  return null;
-}
-
 export function editorDiagnostics(
   diagnostics: RawDiagnostic[],
   sentSource: string,

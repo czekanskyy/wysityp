@@ -5,6 +5,7 @@ import {
   cursorCharLeft,
   cursorCharRight,
   cursorLineEnd,
+  cursorLineStart,
   selectAll,
   undoDepth,
 } from "@codemirror/commands";
@@ -53,16 +54,6 @@ describe("rendered editor state", () => {
     expect(rendered.inline).toBeGreaterThan(0);
     expect(sourceMode.rendered).toBe(false);
     expect(sourceMode.inline).toBe(0);
-  });
-
-  it("opens math inside the chip when an arrow would skip it", () => {
-    const source = "Przed $x$ po\n";
-    const mathFrom = source.indexOf("$");
-    const mathTo = source.indexOf("$", mathFrom + 1) + 1;
-    const state = createEditorState(source, { rendered: true });
-    const next = state.update({ selection: { anchor: mathTo } }).state;
-    expect(next.selection.main.head).toBe(mathFrom + 1);
-    expect(next.selection.main.anchor).toBe(mathFrom + 1);
   });
 
   it("keeps the caret when diagnostics are applied and clears them on the next edit", () => {
@@ -3262,17 +3253,16 @@ describe("rendered page editor contract (spec 0002)", () => {
     expect(host?.querySelector(".cm-error-range")).not.toBeNull();
   });
 
-  // The two bugs below are reported with these exact inputs. Both come from
-  // the rendered math handling in editor.ts.
+  // Two bugs were reported with these exact inputs, both in the rendered
+  // math handling in editor.ts. The tests below keep them fixed.
 
-  // Bug 1: the `mathSelection` transaction filter (editor.ts, mathSelection,
-  // using spans.ts mathArrowTarget) runs on every selection change, not only
-  // on Left and Right. Any move whose head jumps from before a formula to
-  // after it is pulled to the first position inside the formula.
+  // Bug 1: a `mathSelection` transaction filter once ran on every selection
+  // change and pulled any move whose head passed a formula inside it. Arrows
+  // never needed it: they step one character, so the filter is gone.
   const formulaLine = "Wzór $x^2$ koniec.\n\nDruga linia.\n";
 
   // covers: AC-7, Ctrl+A then copy takes the whole note
-  it.fails("selects the whole note with Ctrl+A when it holds a formula", () => {
+  it("selects the whole note with Ctrl+A when it holds a formula", () => {
     const { view } = mount(formulaLine);
     selectAll(view);
     expect(view.state.selection.main.from).toBe(0);
@@ -3280,28 +3270,85 @@ describe("rendered page editor contract (spec 0002)", () => {
   });
 
   // covers: AC-3, a click puts the caret where the student clicked
-  it.fails(
-    "puts the caret after a formula when the student clicks there",
-    () => {
-      const { view } = mount(formulaLine);
-      const after = formulaLine.indexOf("koniec");
-      view.dispatch({
-        selection: { anchor: after },
-        userEvent: "select.pointer",
-      });
-      expect(view.state.selection.main.head).toBe(after);
-    },
-  );
+  it("puts the caret after a formula when the student clicks there", () => {
+    const { view } = mount(formulaLine);
+    const after = formulaLine.indexOf("koniec");
+    view.dispatch({
+      selection: { anchor: after },
+      userEvent: "select.pointer",
+    });
+    expect(view.state.selection.main.head).toBe(after);
+  });
+
+  // Arrows run CodeMirror's own one character step (basicSetup), which
+  // walks into a formula instead of jumping its widget.
+  const press = (view: EditorView, key: string, shiftKey = false) => {
+    const event = new KeyboardEvent("keydown", {
+      key,
+      shiftKey,
+      bubbles: true,
+      cancelable: true,
+    });
+    view.contentDOM.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  // covers: AC-6, an arrow next to a formula opens it instead of skipping it
+  it("opens a formula with Right from before it and Left from after it", () => {
+    const source = "Przed $x$ po\n";
+    const from = source.indexOf("$");
+    const to = source.indexOf("$", from + 1) + 1;
+    const { view } = mount(source);
+    view.dispatch({ selection: { anchor: from } });
+    expect(press(view, "ArrowRight")).toBe(true);
+    expect(view.state.selection.main.head).toBe(from + 1);
+    view.dispatch({ selection: { anchor: to } });
+    expect(press(view, "ArrowLeft")).toBe(true);
+    expect(view.state.selection.main.head).toBe(to - 1);
+    view.dispatch({ selection: { anchor: from } });
+    expect(press(view, "ArrowRight", true)).toBe(true);
+    expect(view.state.selection.main.anchor).toBe(from);
+    expect(view.state.selection.main.head).toBe(from + 1);
+  });
+
+  // covers: AC-3, AC-6, AC-7, review finding: a formula at a line edge
+  it("keeps End, Home, Ctrl+A and a click that land on the far edge of a formula", () => {
+    const ends = "Wzór $x^2$\nDalej.\n";
+    const from = ends.indexOf("$");
+    const to = ends.indexOf("$", from + 1) + 1;
+    const { view } = mount(ends);
+    view.dispatch({ selection: { anchor: from } });
+    cursorLineEnd(view);
+    expect(view.state.selection.main.head).toBe(to);
+    view.dispatch({ selection: { anchor: from } });
+    view.dispatch({ selection: { anchor: to }, userEvent: "select.pointer" });
+    expect(view.state.selection.main.head).toBe(to);
+    handle?.destroy();
+    host?.remove();
+
+    const starts = "$x^2$ dalej.\n";
+    const close = starts.indexOf("$", 1) + 1;
+    const second = mount(starts);
+    second.view.dispatch({ selection: { anchor: close } });
+    cursorLineStart(second.view);
+    expect(second.view.state.selection.main.head).toBe(0);
+    handle?.destroy();
+    host?.remove();
+
+    const only = "$x^2$";
+    const third = mount(only);
+    third.view.dispatch({ selection: { anchor: 0 } });
+    selectAll(third.view);
+    expect(third.view.state.selection.main.from).toBe(0);
+    expect(third.view.state.selection.main.to).toBe(only.length);
+  });
 
   // covers: AC-6, End goes to the end of the line, not into the formula
-  it.fails(
-    "moves the caret to the end of a line that holds a formula with End",
-    () => {
-      const { view } = mount(formulaLine);
-      cursorLineEnd(view);
-      expect(view.state.selection.main.head).toBe(formulaLine.indexOf("\n"));
-    },
-  );
+  it("moves the caret to the end of a line that holds a formula with End", () => {
+    const { view } = mount(formulaLine);
+    cursorLineEnd(view);
+    expect(view.state.selection.main.head).toBe(formulaLine.indexOf("\n"));
+  });
 
   // Bug 2: with the caret inside a formula, `addMathPreview` (editor.ts,
   // the `points.add(lineEnd, ...)` call) adds the formula preview after every

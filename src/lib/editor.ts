@@ -34,7 +34,7 @@ import {
   StateField,
   Transaction,
 } from "@codemirror/state";
-import type { Extension, TransactionSpec } from "@codemirror/state";
+import type { Extension } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
@@ -138,7 +138,6 @@ import {
   flattenRanges,
   integrateSpans,
   linkAt,
-  mathArrowTarget,
   parseImageSpan,
   planDecorations,
   structureKey,
@@ -2599,36 +2598,6 @@ function runMathSpaceBackspace(view: EditorView): boolean {
   return true;
 }
 
-function mathSelection(
-  tr: Transaction,
-): TransactionSpec | readonly TransactionSpec[] {
-  const page = tr.startState.field(pageField, false);
-  if (!page?.rendered || tr.docChanged || tr.newSelection.ranges.length !== 1) {
-    return tr;
-  }
-  if (tr.startState.selection.ranges.length !== 1) return tr;
-  const next = tr.newSelection.main;
-  const target = mathArrowTarget(
-    tr.startState.doc.toString(),
-    page.spans,
-    page.diagnostics,
-    tr.startState.selection.main.head,
-    next.head,
-  );
-  if (target === null || target === next.head) return tr;
-  const caret = next.anchor === next.head;
-  return {
-    changes: tr.changes,
-    effects: tr.effects,
-    selection: caret
-      ? { anchor: target }
-      : { anchor: next.anchor, head: target },
-    scrollIntoView: tr.scrollIntoView,
-    userEvent: tr.annotation(Transaction.userEvent),
-    filter: false,
-  };
-}
-
 function onMathMouseDown(event: MouseEvent, view: EditorView): boolean {
   const node = event.target;
   if (!(node instanceof Node)) return false;
@@ -2827,7 +2796,6 @@ function editorExtensions(
         style: `--editor-source-font: ${fontFamilyStack("source", page.fonts.source)}; --editor-render-font: ${fontFamilyStack("render", page.fonts.render)}`,
       };
     }),
-    EditorState.transactionFilter.of(mathSelection),
     Prec.highest(
       keymap.of([
         { key: "ArrowDown", run: moveCompletionSelection(true) },

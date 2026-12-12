@@ -10,7 +10,6 @@ import {
   isOpenableUrl,
   linkAt,
   linkContentRange,
-  mathArrowTarget,
   parseImageSpan,
   planDecorations,
   rangesOverlapEachOther,
@@ -211,7 +210,7 @@ describe("classifySpans", () => {
     expect(at("\\$x |\\$").mode).toBe("markup");
   });
 
-  it("opens math as source when the caret is inside and when an arrow would skip it", () => {
+  it("opens math as source when the caret is inside it", () => {
     const source = "Przed $x$ po\n";
     const spans = classifySpans(source, 0, source.length).spans;
     const math = spanOf(source, "math");
@@ -226,12 +225,6 @@ describe("classifySpans", () => {
     expect(
       inside.replaces.some((range) => range.className.startsWith("cm-math")),
     ).toBe(false);
-    expect(mathArrowTarget(source, spans, [], math.from, math.to)).toBe(
-      math.from + 1,
-    );
-    expect(mathArrowTarget(source, spans, [], math.to, math.from)).toBe(
-      math.to - 1,
-    );
   });
 });
 
