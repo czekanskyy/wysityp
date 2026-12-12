@@ -1,7 +1,7 @@
 # 0021. Palette modes, note icons and tags
 
 **Date**: 2026-12-08
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 
