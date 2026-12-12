@@ -978,6 +978,25 @@ const emptyDecorations = {
   lines: Decoration.none,
 };
 
+/**
+ * A rendered formula, math chip or picture tells CodeMirror to ignore mouse
+ * events (so a click never lands inside its DOM), so it opens its source
+ * itself: a primary press puts the caret at `openAt` without scrolling.
+ */
+function openSourceOnPress(
+  host: HTMLElement,
+  view: EditorView,
+  openAt: number,
+): void {
+  host.addEventListener("mousedown", (event) => {
+    if (!(event instanceof MouseEvent) || event.button !== 0) return;
+    event.preventDefault();
+    const pos = Math.max(0, Math.min(openAt, view.state.doc.length));
+    view.dispatch({ selection: { anchor: pos } });
+    view.focus();
+  });
+}
+
 class TextChip extends WidgetType {
   constructor(
     readonly text: string,
@@ -1001,12 +1020,13 @@ class TextChip extends WidgetType {
     );
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     const chip = document.createElement("span");
     if (this.className) chip.className = this.className;
     chip.appendChild(document.createTextNode(this.text));
     if (isMathClass(this.className) || this.className.includes("cm-image")) {
       chip.dataset.source = String(this.openAt);
+      openSourceOnPress(chip, view, this.openAt);
     }
     if (this.title) chip.title = this.title;
     if (this.box && this.box.width > 0 && this.box.height > 0) {
@@ -1057,12 +1077,13 @@ class FormulaWidget extends WidgetType {
     );
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     const host = document.createElement(this.block ? "div" : "span");
     host.className = this.block
       ? "cm-math-formula cm-math-formula-block"
       : "cm-math-formula";
     host.dataset.source = String(this.openAt);
+    openSourceOnPress(host, view, this.openAt);
     const image = document.createElement("img");
     image.src = this.url;
     image.alt = this.label;
@@ -1165,13 +1186,7 @@ class PictureWidget extends WidgetType {
       ? "cm-image-frame cm-figure-frame"
       : "cm-image-frame";
     host.dataset.source = String(this.openAt);
-    host.addEventListener("mousedown", (event) => {
-      if (!(event instanceof MouseEvent) || event.button !== 0) return;
-      event.preventDefault();
-      const pos = Math.max(0, Math.min(this.openAt, view.state.doc.length));
-      view.dispatch({ selection: { anchor: pos } });
-      view.focus();
-    });
+    openSourceOnPress(host, view, this.openAt);
     const image = document.createElement("img");
     image.src = this.url;
     image.alt = this.caption ?? "";
@@ -2596,21 +2611,6 @@ function runMathSpaceBackspace(view: EditorView): boolean {
   return true;
 }
 
-function onMathMouseDown(event: MouseEvent, view: EditorView): boolean {
-  const node = event.target;
-  if (!(node instanceof Node)) return false;
-  const element = node instanceof Element ? node : node.parentElement;
-  const chip = element?.closest<HTMLElement>("[data-source]");
-  if (!chip || !view.dom.contains(chip)) return false;
-  const parsed = Number(chip.dataset.source);
-  if (!Number.isInteger(parsed)) return false;
-  event.preventDefault();
-  const pos = Math.max(0, Math.min(parsed, view.state.doc.length));
-  view.dispatch({ selection: { anchor: pos } });
-  view.focus();
-  return true;
-}
-
 export type StructureResult = {
   consume: boolean;
   edit: StructureEdit | null;
@@ -2927,7 +2927,7 @@ function editorExtensions(
             }
           }
         }
-        return onMathMouseDown(event, view);
+        return false;
       },
       paste(event, view) {
         const file = fileFromTransfer(event.clipboardData);

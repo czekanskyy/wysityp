@@ -603,6 +603,63 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
     }
   });
 
+  // covers: spec 0002 AC-3, AC-5, desktop verify finding D1
+  it("opens a typeset formula where the student clicks it, inline and block", async () => {
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: vi.fn(() => "blob:math-svg"),
+      revokeObjectURL: vi.fn(),
+    });
+    const text = "Przed $x^2$ po\n\n$ a / b $\n";
+    try {
+      const { handle: ed, host: el } = mountEditor(text, {
+        rendered: true,
+        services: {
+          renderMath: vi.fn(
+            async (_path: string, _preamble: string, formulas: MathFormula[]) =>
+              formulas.map((f) => ({
+                id: f.id,
+                svg: "<svg></svg>",
+                width_px: 24,
+                height_px: 14,
+                baseline_px: 11,
+                error: "",
+              })),
+          ),
+          saveImage: vi.fn(async () => ({ error: "unused" })),
+          loadImage: vi.fn(async () => ({ error: "unused" })),
+          openLink: vi.fn(async () => {}),
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 180));
+      const press = (target: Element) =>
+        target.dispatchEvent(
+          new MouseEvent("mousedown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+          }),
+        );
+
+      const inline = el.querySelector(
+        ".cm-math-formula:not(.cm-math-formula-block) img",
+      );
+      expect(inline).not.toBeNull();
+      press(inline!);
+      expect(ed.getPlace().head).toBe(text.indexOf("$") + 1);
+      expect(el.textContent).toContain("$x^2$");
+
+      const block = el.querySelector(".cm-math-formula-block img");
+      expect(block).not.toBeNull();
+      press(block!);
+      expect(ed.getPlace().head).toBe(text.indexOf("$ a") + 1);
+      expect(el.textContent).toContain("$ a / b $");
+      expect(ed.getText()).toBe(text);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // covers: spec 0014 AC-1, AC-2, AC-3, AC-5, AC-17, AC-18
   it("accepts completions immediately on Tab/Enter, navigates snippet stops, and suppresses SelectionToolbar", async () => {
     const recorded: string[] = [];
