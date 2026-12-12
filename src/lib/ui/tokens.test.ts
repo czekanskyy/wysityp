@@ -931,27 +931,25 @@ describe("focus rings", () => {
     expect(lost).toEqual([]);
   });
 
-  // Bug: shell.css `.sb button.root-btn:focus-visible` and
-  // `.sb button.res:focus-visible` set `outline: none` at specificity
-  // (0,3,1). The only forced colours rule for a plain button is
-  // `html button:focus-visible` at (0,1,2), so under a Windows contrast theme
-  // the Sidebar root row and every search hit row lose their outline, and the
-  // inset box-shadow they use instead is dropped by forced colours.
-  it.fails(
-    "keeps the system outline on the sidebar root row and search hits",
-    () => {
-      for (const selector of [
-        ".sb button.root-btn:focus-visible",
-        ".sb button.res:focus-visible",
-      ]) {
-        const removal = outlineRemovals().find(
-          (item) => item.selector === selector,
-        );
-        expect(removal, selector).toBeDefined();
-        expect(systemOutlineWins(removal!), selector).toBe(true);
-      }
-    },
-  );
+  // These rows set `outline: none` above the plain `html button` rule and
+  // show focus with a box-shadow, which forced colours drops. Each needs its
+  // own forced colours outline, or a Windows contrast theme shows no focus.
+  it("keeps the system outline on rows that draw focus with a shadow", () => {
+    for (const selector of [
+      ".sb button.root-btn:focus-visible",
+      ".sb button.res:focus-visible",
+      "button.sb-edge:focus-visible",
+      ".sb-resize:focus-visible",
+      "dialog.settings-modal.quiet .st-nav button:focus-visible",
+      ".ui-opt:focus-visible",
+    ]) {
+      const removal = outlineRemovals().find(
+        (item) => item.selector === selector,
+      );
+      expect(removal, selector).toBeDefined();
+      expect(systemOutlineWins(removal!), selector).toBe(true);
+    }
+  });
 
   it("reads specificity the way the cascade does", () => {
     expect(specificity("html button:focus-visible")).toEqual([0, 1, 2]);

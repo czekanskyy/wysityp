@@ -910,7 +910,15 @@ input.palette-input::placeholder {
   html button.tag-main:focus-visible,
   html button.card:focus-visible,
   html button.card-title-btn:focus-visible,
-  html input.sidebar-search:focus-visible {
+  html input.sidebar-search:focus-visible,
+  /* These rows trade the outline for a box-shadow, which forced colours
+     drops, so each needs a rule that outranks its own outline: none. */
+  html .sb button.root-btn:focus-visible,
+  html .sb button.res:focus-visible,
+  html button.sb-edge:focus-visible,
+  html .sb-resize:focus-visible,
+  html dialog.settings-modal.quiet .st-nav button:focus-visible,
+  html .ui-opt:focus-visible {
     outline: 2px solid CanvasText;
   }
 }
