@@ -34,7 +34,7 @@ import {
   StateField,
   Transaction,
 } from "@codemirror/state";
-import type { Extension } from "@codemirror/state";
+import type { Extension, Range } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
@@ -1873,7 +1873,7 @@ function widgetForRange(
 }
 
 function addMathPreview(
-  points: RangeSetBuilder<Decoration>,
+  points: Range<Decoration>[],
   source: string,
   spans: Span[],
   selection: { from: number; to: number }[],
@@ -1894,9 +1894,7 @@ function addMathPreview(
   const newline = source.indexOf("\n", pos);
   const lineEnd = newline === -1 ? source.length : newline;
   const ready = Boolean(paint?.url && !paint.error);
-  points.add(
-    lineEnd,
-    lineEnd,
+  points.push(
     Decoration.widget({
       widget: new MathPreviewWidget(
         ready ? (paint?.url ?? "") : "",
@@ -1907,7 +1905,7 @@ function addMathPreview(
       ),
       side: 1,
       block: true,
-    }),
+    }).range(lineEnd),
   );
 }
 
@@ -2008,16 +2006,16 @@ function decorate(
     );
   }
 
-  const points = new RangeSetBuilder<Decoration>();
+  // The formula preview sits at its line end, which can come after an error
+  // chip further on, so the point widgets are sorted as one set.
+  const points: Range<Decoration>[] = [];
   for (const point of mergePoints(plan.points)) {
     if (!point.text) continue;
-    points.add(
-      point.at,
-      point.at,
+    points.push(
       Decoration.widget({
         widget: new TextChip(point.text, point.className, point.at),
         side: point.side,
-      }),
+      }).range(point.at),
     );
   }
 
@@ -2031,7 +2029,7 @@ function decorate(
 
   return {
     inline: inline.finish(),
-    points: points.finish(),
+    points: Decoration.set(points, true),
     lines: lines.finish(),
   };
 }

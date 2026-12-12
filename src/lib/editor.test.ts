@@ -3350,13 +3350,10 @@ describe("rendered page editor contract (spec 0002)", () => {
     expect(view.state.selection.main.head).toBe(formulaLine.indexOf("\n"));
   });
 
-  // Bug 2: with the caret inside a formula, `addMathPreview` (editor.ts,
-  // the `points.add(lineEnd, ...)` call) adds the formula preview after every
-  // other point widget. An error note sits at the end of the span holding
-  // the error; when that is past the formula's line end, RangeSetBuilder
-  // throws "Ranges must be added sorted by `from` position and `startSide`".
-  // The dispatch is lost: the caret cannot enter the formula, and an error
-  // that arrives while the caret is in a formula is never shown.
+  // Bug 2: with the caret inside a formula, `addMathPreview` (editor.ts) once
+  // added the formula preview after every other point widget. An error chip
+  // past the formula's line end made RangeSetBuilder throw, so the caret
+  // could not enter the formula and a new error was never shown.
   const formulaThenError = "Wzór $x^2$ tu.\n\n- #foo(1)\n";
   const fooError = (doc: string) => {
     const start = new TextEncoder().encode(doc.slice(0, doc.indexOf("#foo")));
@@ -3373,38 +3370,32 @@ describe("rendered page editor contract (spec 0002)", () => {
   };
 
   // covers: AC-5, AC-6, the caret can enter a formula whatever errors the note has
-  it.fails(
-    "lets the arrow enter a formula while an error sits in a list item below",
-    () => {
-      const { view, handle: ed } = mount(formulaThenError);
-      ed.setDiagnostics(
-        fooError(formulaThenError),
-        formulaThenError,
-        "notes/a.typ",
-        true,
-      );
-      const dollar = formulaThenError.indexOf("$");
-      view.dispatch({ selection: { anchor: dollar } });
-      cursorCharRight(view);
-      expect(view.state.selection.main.head).toBe(dollar + 1);
-    },
-  );
+  it("lets the arrow enter a formula while an error sits in a list item below", () => {
+    const { view, handle: ed } = mount(formulaThenError);
+    ed.setDiagnostics(
+      fooError(formulaThenError),
+      formulaThenError,
+      "notes/a.typ",
+      true,
+    );
+    const dollar = formulaThenError.indexOf("$");
+    view.dispatch({ selection: { anchor: dollar } });
+    cursorCharRight(view);
+    expect(view.state.selection.main.head).toBe(dollar + 1);
+  });
 
   // covers: AC-10, an error arriving while the caret is in a formula is still shown
-  it.fails(
-    "shows an error that arrives while the caret is inside a formula",
-    () => {
-      const { view, handle: ed } = mount(formulaThenError);
-      view.dispatch({
-        selection: { anchor: formulaThenError.indexOf("$") + 2 },
-      });
-      ed.setDiagnostics(
-        fooError(formulaThenError),
-        formulaThenError,
-        "notes/a.typ",
-        true,
-      );
-      expect(host?.querySelector(".cm-error-range")).not.toBeNull();
-    },
-  );
+  it("shows an error that arrives while the caret is inside a formula", () => {
+    const { view, handle: ed } = mount(formulaThenError);
+    view.dispatch({
+      selection: { anchor: formulaThenError.indexOf("$") + 2 },
+    });
+    ed.setDiagnostics(
+      fooError(formulaThenError),
+      formulaThenError,
+      "notes/a.typ",
+      true,
+    );
+    expect(host?.querySelector(".cm-error-range")).not.toBeNull();
+  });
 });
