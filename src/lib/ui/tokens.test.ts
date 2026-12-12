@@ -966,7 +966,7 @@ describe("focus rings", () => {
 describe("print preview sheet", () => {
   it("keeps a rendered preview sheet paper white whatever the page colour", () => {
     expect(shell).toMatch(
-      /\.pg-sheet\.pg-sheet-svg:not\(\.pg-sheet-empty\)\s*\{\s*background:\s*#ffffff;/,
+      /\.pg-sheet\.pg-sheet-svg:not\(\.pg-sheet-empty\)\s*\{\s*--page-border:\s*var\(--page-white-border\);\s*background:\s*var\(--page-white-bg\);/,
     );
   });
 });
