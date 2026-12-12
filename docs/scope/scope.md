@@ -358,14 +358,15 @@ Add the second look from the approved design (`design/prototype/HANDOFF.md`, sec
 Grow the command palette with the `> ? @ # :` modes from the design, let students give a note or folder an icon and one of nine colours, and tag notes by subject with a tag bar in the top panel (`design/prototype/HANDOFF.md`, sections 9 and 13). Where icons and tags are stored is a decision for the spec. An icon or a colour never goes into the note.
 **Done when:** a student can jump to a note, a heading, or a line from the palette, mark a subject folder with a colour and an icon seen in the tree and the tabs, and find notes by a tag.
 **Spec:** [0021. Palette modes, note icons and tags](../specs/0021-palette-modes-icons-tags/index.md)
+**Code:** `src-tauri/src/metadata.rs`, `src-tauri/src/access.rs`, `src-tauri/src/files.rs`, `src-tauri/src/commands.rs`, `src/lib/metadata.ts`, `src/lib/palette.ts`, `src/lib/ui/CommandPalette.svelte`, `src/lib/shell/DecoPopover.svelte`, `src/lib/shell/TagDialog.svelte`, `src/lib/shell/TopBar.svelte`, `src/lib/shell/StartPage.svelte`, `src/lib/state/session.svelte.ts`
 - [x] Design it (spec): `/architect palette modes, note icons and tags`
-- [ ] Build it: `/develop palette modes, note icons and tags`
-  - [ ] Rust `metadata.json` store, `AccessGate` projection, lifecycle hooks, `create_titled_note`, and `search_notes_palette` (AC-1 to AC-5, AC-7, AC-9)
-  - [ ] Icons, `--ic-*` tokens, session metadata store, draft/loose row menus, and Deco picker across sidebar, tabs, and start page (AC-3, AC-4, AC-13, AC-17)
-  - [ ] Tags dialog with global count delete confirmation, top bar tag chips, and Start page tag filter (AC-14 to AC-17)
-  - [ ] Five mode universal command palette (`> ? @ # :`) with debounced search, headings, line jump, two step tag browse, and quick create (AC-6 to AC-12, AC-17)
+- [x] Build it: `/develop palette modes, note icons and tags`
+  - [x] Rust `metadata.json` store, `AccessGate` projection, lifecycle hooks, `create_titled_note`, and `search_notes_palette` (AC-1 to AC-5, AC-7, AC-9)
+  - [x] Icons, `--ic-*` tokens, session metadata store, draft/loose row menus, and Deco picker across sidebar, tabs, and start page (AC-3, AC-4, AC-13, AC-17)
+  - [x] Tags dialog with global count delete confirmation, top bar tag chips, and Start page tag filter (AC-14 to AC-17)
+  - [x] Five mode universal command palette (`> ? @ # :`) with debounced search, headings, line jump, two step tag browse, and quick create (AC-6 to AC-12, AC-17)
 - [ ] Verify it: `/check verify palette modes, note icons and tags`
-- [ ] Test it: `/test palette modes, note icons and tags`
+- [x] Test it: `/test palette modes, note icons and tags`
 
 ## Release 5: Figures
 
