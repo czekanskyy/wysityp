@@ -1469,19 +1469,24 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> AppResult<()> {
         return Err(err);
     }
     // A sync tool or scanner can hold the target for a moment on
-    // Windows. A few short retries ride that out.
+    // Windows, and so can another writer swapping the same file. Retries
+    // that back off up to about a second ride that out without hanging
+    // the caller for long.
+    const BACKOFF_MS: [u64; 8] = [10, 20, 40, 80, 160, 250, 250, 250];
     let mut attempt = 0;
     loop {
         match std::fs::rename(&temp, path) {
             Ok(()) => return Ok(()),
             Err(err) => {
-                attempt += 1;
-                let locked = err.kind() == std::io::ErrorKind::PermissionDenied;
-                if !locked || attempt >= 5 {
+                // Access denied (5), sharing violation (32), lock violation (33).
+                let locked = err.kind() == std::io::ErrorKind::PermissionDenied
+                    || matches!(err.raw_os_error(), Some(5 | 32 | 33));
+                if !locked || attempt >= BACKOFF_MS.len() {
                     let _ = std::fs::remove_file(&temp);
                     return Err(AppError::io(path, err));
                 }
-                std::thread::sleep(std::time::Duration::from_millis(20));
+                std::thread::sleep(std::time::Duration::from_millis(BACKOFF_MS[attempt]));
+                attempt += 1;
             }
         }
     }
@@ -2663,6 +2668,30 @@ mod tests {
         assert!(baselines.changed_at(&key, &file).unwrap());
         assert!(baselines.save_at(&key, &file, "mine\n", false).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "other\n");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn write_atomically_waits_out_a_short_lock_on_the_target() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("locked.typ");
+        std::fs::write(&target, "old\n").unwrap();
+        // A scanner or sync tool opening the note with no sharing at all
+        // makes the swap fail with access denied for a moment.
+        let holder = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&target)
+            .unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            drop(holder);
+        });
+        write_atomically(&target, b"new\n").unwrap();
+        release.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "new\n");
     }
 
     #[test]
