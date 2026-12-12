@@ -304,6 +304,15 @@ function isNameTaken(error: unknown): boolean {
  * One window: the open folder, the tabs, and the single editor.
  * EditorState values stay in a plain map. A Svelte proxy would break them.
  */
+/**
+ * The folder a note outside the opened folder lives in, by name only: two
+ * recent `notatka.typ` rows stay apart without showing a whole disk path.
+ */
+function looseFolderName(path: string): string {
+  const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
+  return parts.length > 1 ? (parts[parts.length - 2] ?? "") : "";
+}
+
 export class Session {
   locale = $state<AppLocale>(currentLocale());
   theme = $state(asTheme("system"));
@@ -2994,7 +3003,9 @@ export class Session {
         `tab:${tab.id}`,
         tab.key,
         this.tabLabel(tab),
-        isAbsoluteKey(tab.key) ? "" : parentDirTrail(tab.key),
+        isAbsoluteKey(tab.key)
+          ? looseFolderName(tab.key)
+          : parentDirTrail(tab.key),
         true,
       );
     }
@@ -3011,7 +3022,13 @@ export class Session {
       // With no folder open, the scope's recents are the ones the welcome
       // page lists; Rust has already allowed each of them (AC-7).
       for (const path of welcomeRecents(this.recentNotes)) {
-        add(`path:${encodeURIComponent(path)}`, path, fileName(path), "", true);
+        add(
+          `path:${encodeURIComponent(path)}`,
+          path,
+          fileName(path),
+          looseFolderName(path),
+          true,
+        );
       }
     }
     if (this.rootName) {

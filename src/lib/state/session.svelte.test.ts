@@ -6500,15 +6500,26 @@ describe("palette modes, note icons, and tags (spec 0021)", () => {
 
     // covers: AC-7, verify finding D1
     it("marks only open and recent notes as recent, never an unopened draft", async () => {
-      api.listGlobalRecents.mockResolvedValue(["C:/Notatki/wyklad.typ"]);
+      api.listGlobalRecents.mockResolvedValue([
+        "C:/Notatki/wyklad.typ",
+        "C:/Analiza/notatka.typ",
+        "D:/Fizyka/notatka.typ",
+      ]);
       api.listDrafts.mockResolvedValue([
         { name: "untitled.typ", path: "C:/Drafts/untitled.typ" },
       ]);
       const session = await start();
       const notes = session.universalPalette.notes;
+      // Two recent notes of one name stay apart by their folder.
       expect(
-        notes.filter((note) => note.recent).map((note) => note.path),
-      ).toEqual(["C:/Notatki/wyklad.typ"]);
+        notes
+          .filter((note) => note.recent)
+          .map((note) => [note.label, note.dir]),
+      ).toEqual([
+        ["wyklad.typ", "Notatki"],
+        ["notatka.typ", "Analiza"],
+        ["notatka.typ", "Fizyka"],
+      ]);
       expect(notes.map((note) => note.path)).toContain(
         "C:/Drafts/untitled.typ",
       );
