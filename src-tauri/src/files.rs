@@ -1194,8 +1194,15 @@ fn rename_note_file(source: &Path, destination: &Path, to_display: &str) -> AppR
     if new_assets_existing.is_some() && !same_assets {
         return Err(AppError::AlreadyExists(to_display.to_string()));
     }
+    // A case only rename keeps the same folder, which still has to take the
+    // new casing so it matches the paths written into the note.
+    let recase_assets = same_assets
+        && old_assets
+            .as_ref()
+            .and_then(|old| old.file_name())
+            .is_some_and(|name| name.to_string_lossy() != new_assets_name);
     let move_assets = match &old_assets {
-        Some(old) if old.is_dir() && !same_assets => Some(old.clone()),
+        Some(old) if old.is_dir() && (!same_assets || recase_assets) => Some(old.clone()),
         _ => None,
     };
     if let Some(old) = &move_assets {
@@ -2577,6 +2584,18 @@ mod tests {
             inside,
             vec!["lista.typ".to_string(), "zadania.typ".to_string()]
         );
+        // Its assets folder takes the new casing with it.
+        create_note(dir.path(), "ćwiczenia", "Wykres.typ").unwrap();
+        std::fs::create_dir(dir.path().join("ćwiczenia/Wykres.assets")).unwrap();
+        std::fs::write(dir.path().join("ćwiczenia/Wykres.assets/a.png"), b"png").unwrap();
+        rename_entry(dir.path(), "ćwiczenia/Wykres.typ", "ćwiczenia/wykres.typ").unwrap();
+        let names: Vec<String> = std::fs::read_dir(dir.path().join("ćwiczenia"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert!(names.contains(&"wykres.assets".to_string()), "{names:?}");
+        assert!(names.contains(&"wykres.typ".to_string()), "{names:?}");
+        assert!(dir.path().join("ćwiczenia/wykres.assets/a.png").is_file());
         // A real move into itself is still refused.
         assert!(matches!(
             rename_entry(dir.path(), "ćwiczenia", "ćwiczenia/inner"),
