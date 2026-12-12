@@ -137,5 +137,24 @@ Every defect above was fixed on the branch, each with a unit test that fails wit
 - **D5**: English says "1 note" in the tag counts and in the delete confirmation.
 - **D6**: the Polish Reset label reads "Domyślne".
 
-AC-7 and AC-17 were checked again in the desktop app after these fixes; see the follow up note below. O1 to O5 are outside spec 0021 and stay open.
+A later fix lists the global recent notes when no folder is open (AC-7 names `session.recentNotes`), and each such row names its parent folder so two notes of one name stay apart.
+
+## Follow up desktop run
+
+After the fixes, the same procedure ran again on `fix/palette-review-2` with a fresh throwaway workspace and a fresh AppData backup. **Result: PASS.** Every check below was met, with no console exceptions.
+
+| Check | Verdict | Evidence |
+|---|---|---|
+| D1 / AC-7, folder open | met | The empty Ctrl+P list showed only the open tab and the recently opened note, never an unopened workspace note or a draft. |
+| D1, folder and every tab closed | met | The list matched the welcome page recent notes, with no draft. |
+| AC-7 fuzzy search and quick create | met | Workspace notes and drafts were found with the folder open and closed. Quick create wrote `= Nowa testowa\n` and opened the note focused. |
+| D2 / AC-9 | met | The empty `?` query showed the two character hint. While typing, "Szukamy…" showed until results arrived; "Brak trafień" appeared only after a search that found nothing. |
+| D3 / AC-1 | met | With `version: 2`, one toast named "wersja 2", and the file was unchanged. |
+| D4 / AC-17 | met | After switching to English, the tags dialog showed English strings everywhere. The dialog is modal, so a switch while it is open cannot be reached from the app; a unit test covers that remount. |
+| D5 | met | English showed "1 note" in `#` mode and in the delete confirmation. |
+| D6 / AC-13 | met | The Polish Reset button read "Domyślne". |
+| Nested note, tree and palette | met | With a root `notatka.typ` active, the tree and the palette both opened `Analiza/notatka.typ`, and back. |
+| Colour then icon 20 ms apart | met | `metadata.json` kept both. |
+
+Every AppData file hashed identical after the restore, every started process was stopped, and the worktree ended clean. Two smaller notes from this run stay open: an open draft tab named "Bez tytułu" hides the draft's file name from the palette search, and `>` has no "close all tabs" command.
 
