@@ -1853,7 +1853,9 @@ impl NoteBaselines {
             std::fs::create_dir_all(parent).map_err(|err| AppError::io(parent, err))?;
         }
         let text = keep_line_endings(file, text);
-        write_atomically(file, text.as_bytes())?;
+        if !already_on_disk(file, text.as_bytes()) {
+            write_atomically(file, text.as_bytes())?;
+        }
         let fingerprint = fingerprint_bytes(text.as_bytes());
         self.by_path.insert(key, fingerprint.clone());
         Ok(fingerprint)
@@ -1933,12 +1935,25 @@ impl NoteBaselines {
                 return Err(AppError::ExternalChange);
             }
         }
-        let text = keep_line_endings(&resolve_inside_root(root, &key)?, text);
-        write_note(root, &key, &text)?;
+        let target = resolve_inside_root(root, &key)?;
+        let text = keep_line_endings(&target, text);
+        if !already_on_disk(&target, text.as_bytes()) {
+            write_note(root, &key, &text)?;
+        }
         let fingerprint = fingerprint_bytes(text.as_bytes());
         self.by_path.insert(key, fingerprint.clone());
         Ok(fingerprint)
     }
+}
+
+/// True when `file` already holds exactly `bytes`. A note whose text did not
+/// change is never written again (AGENTS.md), even when the page asks.
+fn already_on_disk(file: &Path, bytes: &[u8]) -> bool {
+    match std::fs::symlink_metadata(file) {
+        Ok(meta) if meta.is_file() && meta.len() == bytes.len() as u64 => {}
+        _ => return false,
+    }
+    std::fs::read(file).is_ok_and(|current| current == bytes)
 }
 
 #[cfg(test)]
@@ -1989,6 +2004,60 @@ mod tests {
         let polish = fingerprint_bytes("Łódź".as_bytes());
         assert_eq!(polish.byte_len, u32::try_from("Łódź".len()).unwrap());
         assert_ne!(polish, empty);
+    }
+
+    // covers: AGENTS.md invariant, a note that has not changed is never written
+    #[test]
+    fn save_leaves_a_note_alone_when_its_bytes_are_already_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let pin = |file: &Path| {
+            std::fs::File::options()
+                .write(true)
+                .open(file)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        };
+        let modified = |file: &Path| std::fs::metadata(file).unwrap().modified().unwrap();
+
+        // A CRLF note in the folder, saved back with the text the page holds.
+        let mut baselines = NoteBaselines::default();
+        write_note(dir.path(), "a.typ", "= Wykład\r\nTreść\r\n").unwrap();
+        let opened = read_note(dir.path(), "a.typ").unwrap();
+        baselines.remember(&opened.path, opened.fingerprint.clone());
+        let file = dir.path().join("a.typ");
+        pin(&file);
+        let saved = baselines
+            .save(dir.path(), "a.typ", "= Wykład\nTreść\n", false)
+            .unwrap();
+        assert_eq!(saved, opened.fingerprint);
+        assert_eq!(modified(&file), old);
+        let forced = baselines
+            .save(dir.path(), "a.typ", "= Wykład\nTreść\n", true)
+            .unwrap();
+        assert_eq!(forced, opened.fingerprint);
+        assert_eq!(modified(&file), old);
+
+        // A loose note saved through its own path.
+        let loose = dir.path().join("luzna.typ");
+        std::fs::write(&loose, "luźna\n").unwrap();
+        baselines.remember("C:/luzna.typ", fingerprint_bytes("luźna\n".as_bytes()));
+        pin(&loose);
+        baselines
+            .save_at("C:/luzna.typ", &loose, "luźna\n", false)
+            .unwrap();
+        assert_eq!(modified(&loose), old);
+
+        // A real change is still written.
+        baselines
+            .save(dir.path(), "a.typ", "= Wykład\nNowa treść\n", false)
+            .unwrap();
+        assert_ne!(modified(&file), old);
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            "= Wykład\r\nNowa treść\r\n".as_bytes()
+        );
     }
 
     // covers: feature 9, save when the file is unchanged, refuse an outside write, force, then the record moves
