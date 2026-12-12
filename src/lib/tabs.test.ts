@@ -131,6 +131,13 @@ describe("tabs", () => {
     expect(pathsMatch("week/a.typ", "C:/Other/a.typ")).toBe(false);
     expect(pathsMatch("a.typ", "a.typ")).toBe(true);
   });
+
+  it("never matches two different notes of the opened folder by suffix", () => {
+    expect(pathsMatch("notatka.typ", "Analiza/notatka.typ")).toBe(false);
+    expect(pathsMatch("Analiza/notatka.typ", "notatka.typ")).toBe(false);
+    expect(pathsMatch("C:/Notes/a.typ", "D:/Notes/a.typ")).toBe(false);
+    expect(pathsMatch("Week/A.typ", "week/a.typ")).toBe(true);
+  });
 });
 
 describe("isAbsoluteKey", () => {

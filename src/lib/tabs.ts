@@ -195,9 +195,12 @@ export function pathsMatch(a: string, b: string): boolean {
   const left = a.replaceAll("\\", "/").toLowerCase();
   const right = b.replaceAll("\\", "/").toLowerCase();
   if (left === right) return true;
-  const relative = left.includes(":") || left.startsWith("/") ? right : left;
-  const absolute = relative === left ? right : left;
-  if (relative.includes(":") || relative.startsWith("/")) return false;
+  const leftAbsolute = isAbsoluteKey(left);
+  // Two keys of the same kind name one file only when they are equal:
+  // `notatka.typ` and `analiza/notatka.typ` are two notes of one folder.
+  if (leftAbsolute === isAbsoluteKey(right)) return false;
+  const relative = leftAbsolute ? right : left;
+  const absolute = leftAbsolute ? left : right;
   return absolute.endsWith(`/${relative}`);
 }
 

@@ -6549,6 +6549,28 @@ describe("palette modes, note icons, and tags (spec 0021)", () => {
       stage.unmount();
     });
 
+    // covers: AC-9, review finding: a nested note with the open note's name is another note
+    it("opens the nested note of a hit instead of focusing a root note with the same name", async () => {
+      const { session, stage } = await inFolder([
+        noteNode("a.typ"),
+        noteNode("b.typ"),
+        folderNode("Analiza", [noteNode("Analiza/a.typ")]),
+      ]);
+      api.openNote.mockResolvedValue({
+        ...file("Analiza/a.typ", "= Inna\nlinia\n"),
+        path: "Analiza/a.typ",
+      });
+      const rootText = session.active?.text;
+      await session.jumpToPaletteSearchHit("Analiza/a.typ", 2, 1);
+      await settle();
+      expect(api.openNote).toHaveBeenCalled();
+      expect(session.active?.key.toLowerCase()).toBe("analiza/a.typ");
+      expect(session.tabs.find((tab) => tab.key === "a.typ")?.text).toBe(
+        rootText,
+      );
+      stage.unmount();
+    });
+
     // covers: AC-9, review finding: a failed open never moves the caret in another note
     it("leaves the active note's caret alone when the hit's note fails to open", async () => {
       const { session, stage } = await inFolder();
