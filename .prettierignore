@@ -8,3 +8,4 @@ project.inlang/cache
 docs
 design
 **/*.md
+.claude

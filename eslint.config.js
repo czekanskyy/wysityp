@@ -13,6 +13,7 @@ export default ts.config(
       "src-tauri/**",
       "project.inlang/cache/**",
       "design/**",
+      ".claude/**",
     ],
   },
   js.configs.recommended,
