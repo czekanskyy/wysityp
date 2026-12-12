@@ -113,7 +113,7 @@ The heart of WYSITyp: you type on a page that renders in place for text, heading
   - [x] Structure keys and the long note check, covers AC-9, AC-8
   - [x] Editable fonts (source and rendered, shipped with the app), covers AC-12
 - [ ] Verify it: `/check verify rendered page editor`
-- [ ] Test it: `/test rendered page editor`
+- [x] Test it: `/test rendered page editor`
 
 ### 9. Source view and file safety
 Let students switch the whole note between the rendered page and its Typst source with both views always in step, save work as they type, recover gracefully after a crash, and stay safe when another tool changes the same file.

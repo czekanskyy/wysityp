@@ -2,6 +2,13 @@
 // @ts-expect-error node:fs is available at test time and is not a project dependency.
 import { readFileSync } from "node:fs";
 import {
+  cursorCharLeft,
+  cursorCharRight,
+  cursorLineEnd,
+  selectAll,
+  undoDepth,
+} from "@codemirror/commands";
+import {
   completionStatus,
   hasNextSnippetField,
   hasPrevSnippetField,
@@ -3048,4 +3055,309 @@ describe("page view editor handle and selection toolbar bridge (spec 0012)", () 
       }
     });
   });
+});
+
+// Spec 0002: the rendered page is a view of the source. Moving, copying, and
+// redrawing never change the note, and every edit is one undo step.
+describe("rendered page editor contract (spec 0002)", () => {
+  const note =
+    "= Tytuł\n\nTo *mocne* i _ładne_, wzór $x^2$ tu.\n\n- alfa\n+ beta\n\n#quote[Cytat]\n\nKoniec\n";
+  let handle: EditorHandle | null = null;
+  let host: HTMLDivElement | null = null;
+
+  if (!Range.prototype.getClientRects) {
+    Range.prototype.getClientRects = () =>
+      ({
+        length: 0,
+        item: () => null,
+        [Symbol.iterator]: function* () {},
+      }) as DOMRectList;
+  }
+
+  afterEach(() => {
+    handle?.destroy();
+    handle = null;
+    host?.remove();
+    host = null;
+    vi.restoreAllMocks();
+  });
+
+  function mount(doc = note) {
+    host = document.createElement("div");
+    document.body.append(host);
+    const onChange = vi.fn<(text: string) => void>();
+    handle = createEditor(host, doc, onChange, {
+      rendered: true,
+      shared: { notePath: "notes/a.typ", pageColor: "white" },
+    });
+    const view = EditorView.findFromDOM(
+      host.querySelector<HTMLElement>(".cm-editor")!,
+    )!;
+    return { handle, view, onChange };
+  }
+
+  function clipboardEvent(type: "copy" | "cut") {
+    const data: Record<string, string> = {};
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        clearData: () => {},
+        setData: (kind: string, value: string) => {
+          data[kind] = value;
+        },
+        getData: () => "",
+      },
+    });
+    return { event, data };
+  }
+
+  // covers: AC-6, arrows walk the source one character at a time, hidden markers included
+  it("moves the caret through every source offset with Right and back with Left", () => {
+    const { view } = mount();
+    const right: number[] = [view.state.selection.main.head];
+    while (view.state.selection.main.head < note.length && right.length < 200) {
+      cursorCharRight(view);
+      right.push(view.state.selection.main.head);
+    }
+    expect(right).toEqual(Array.from({ length: note.length + 1 }, (_, i) => i));
+    const left: number[] = [view.state.selection.main.head];
+    while (view.state.selection.main.head > 0 && left.length < 200) {
+      cursorCharLeft(view);
+      left.push(view.state.selection.main.head);
+    }
+    expect(left).toEqual(
+      Array.from({ length: note.length + 1 }, (_, i) => note.length - i),
+    );
+  });
+
+  // covers: AC-7, copy puts the Typst source on the clipboard, markers and all
+  it("copies the selected Typst source, hidden markers included", () => {
+    const doc =
+      "= Tytuł\n\nTo _ładne_ zdanie.\n\n- alfa\n\n#quote[Cytat]\n\nKoniec\n";
+    const { view } = mount(doc);
+    const from = doc.indexOf("ładne");
+    const to = doc.indexOf("Koniec") + 3;
+    view.dispatch({ selection: { anchor: from, head: to } });
+    view.focus();
+    const { event, data } = clipboardEvent("copy");
+    view.contentDOM.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(data["text/plain"]).toBe(
+      "ładne_ zdanie.\n\n- alfa\n\n#quote[Cytat]\n\nKon",
+    );
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  // covers: AC-7, cut removes the source range as one undo step
+  it("cuts the selected source as one edit that one undo restores", () => {
+    const { view, handle: ed, onChange } = mount();
+    const from = note.indexOf("*mocne*");
+    const to = from + "*mocne*".length;
+    view.dispatch({ selection: { anchor: from, head: to } });
+    view.focus();
+    const { event, data } = clipboardEvent("cut");
+    view.contentDOM.dispatchEvent(event);
+    expect(data["text/plain"]).toBe("*mocne*");
+    expect(ed.getText()).toBe(note.slice(0, from) + note.slice(to));
+    expect(onChange).toHaveBeenLastCalledWith(ed.getText());
+    expect(undoDepth(view.state)).toBe(1);
+    ed.undo();
+    expect(ed.getText()).toBe(note);
+  });
+
+  // covers: AC-1, AC-7, AC-12, redrawing is never an edit
+  it("changes no text, sends no change, and adds no undo step when the view, fonts, page, or errors change", () => {
+    const { view, handle: ed, onChange } = mount();
+    ed.setRendered(false);
+    ed.setRendered(true);
+    ed.setFonts({ source: "Consolas", render: "Segoe UI" });
+    ed.setPageColor("graphite");
+    ed.setDiagnostics(
+      [
+        {
+          file: "",
+          start: 0,
+          end: 3,
+          severity: "error",
+          message: "błąd",
+          hints: [],
+        },
+      ],
+      note,
+      "notes/a.typ",
+      true,
+    );
+    expect(ed.getText()).toBe(note);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(undoDepth(view.state)).toBe(0);
+    ed.undo();
+    expect(ed.getText()).toBe(note);
+  });
+
+  // covers: AC-7, one typed letter is one undo step back to the saved text
+  it("undoes a typed letter in one step and redoes it", () => {
+    const { view, handle: ed } = mount();
+    const at = note.indexOf("Koniec") + "Koniec".length;
+    view.dispatch({
+      changes: { from: at, insert: "!" },
+      selection: { anchor: at + 1 },
+      userEvent: "input.type",
+    });
+    expect(ed.getText()).toContain("Koniec!");
+    ed.undo();
+    expect(ed.getText()).toBe(note);
+    ed.redo();
+    expect(ed.getText()).toContain("Koniec!");
+  });
+
+  // covers: AC-12, the chosen fonts reach the editor as CSS stacks and never the note
+  it("sets the chosen font stacks on the editor without writing a name into the note", () => {
+    const { view, handle: ed } = mount();
+    ed.setFonts({ source: "Consolas", render: "Segoe UI" });
+    const style = view.dom.getAttribute("style") ?? "";
+    expect(style).toContain(
+      '--editor-source-font: "Consolas", "JetBrains Mono", Consolas, monospace',
+    );
+    expect(style).toContain(
+      '--editor-render-font: "Segoe UI", Inter, "Segoe UI", sans-serif',
+    );
+    expect(ed.getText()).not.toMatch(/Consolas|Segoe/);
+  });
+
+  // covers: AC-3, a caret moved from outside scrolls only as far as needed
+  it("scrolls a placed caret into view with the nearest edge", () => {
+    const { handle: ed } = mount();
+    const scroll = vi.spyOn(EditorView, "scrollIntoView");
+    ed.setSelection(note.indexOf("alfa"));
+    expect(scroll).toHaveBeenCalledWith(note.indexOf("alfa"), {
+      y: "nearest",
+    });
+  });
+
+  // covers: AC-8, AC-10, new errors neither scroll nor move the caret
+  it("leaves the caret and the scroll alone when errors arrive", () => {
+    const doc = "= Tytuł\n\n- alfa\n+ #beta\n\nKoniec\n";
+    const { view, handle: ed } = mount(doc);
+    const at = doc.indexOf("Koniec");
+    view.dispatch({ selection: { anchor: at } });
+    const scroll = vi.spyOn(EditorView, "scrollIntoView");
+    const start = new TextEncoder().encode(doc.slice(0, doc.indexOf("#beta")));
+    ed.setDiagnostics(
+      [
+        {
+          file: "",
+          start: start.length,
+          end: start.length + "#beta".length,
+          severity: "error",
+          message: "unknown variable: beta",
+          hints: [],
+        },
+      ],
+      doc,
+      "notes/a.typ",
+      true,
+    );
+    expect(scroll).not.toHaveBeenCalled();
+    expect(view.state.selection.main.head).toBe(at);
+    expect(host?.querySelector(".cm-error-range")).not.toBeNull();
+  });
+
+  // The two bugs below are reported with these exact inputs. Both come from
+  // the rendered math handling in editor.ts.
+
+  // Bug 1: the `mathSelection` transaction filter (editor.ts, mathSelection,
+  // using spans.ts mathArrowTarget) runs on every selection change, not only
+  // on Left and Right. Any move whose head jumps from before a formula to
+  // after it is pulled to the first position inside the formula.
+  const formulaLine = "Wzór $x^2$ koniec.\n\nDruga linia.\n";
+
+  // covers: AC-7, Ctrl+A then copy takes the whole note
+  it.fails("selects the whole note with Ctrl+A when it holds a formula", () => {
+    const { view } = mount(formulaLine);
+    selectAll(view);
+    expect(view.state.selection.main.from).toBe(0);
+    expect(view.state.selection.main.to).toBe(formulaLine.length);
+  });
+
+  // covers: AC-3, a click puts the caret where the student clicked
+  it.fails(
+    "puts the caret after a formula when the student clicks there",
+    () => {
+      const { view } = mount(formulaLine);
+      const after = formulaLine.indexOf("koniec");
+      view.dispatch({
+        selection: { anchor: after },
+        userEvent: "select.pointer",
+      });
+      expect(view.state.selection.main.head).toBe(after);
+    },
+  );
+
+  // covers: AC-6, End goes to the end of the line, not into the formula
+  it.fails(
+    "moves the caret to the end of a line that holds a formula with End",
+    () => {
+      const { view } = mount(formulaLine);
+      cursorLineEnd(view);
+      expect(view.state.selection.main.head).toBe(formulaLine.indexOf("\n"));
+    },
+  );
+
+  // Bug 2: with the caret inside a formula, `addMathPreview` (editor.ts,
+  // the `points.add(lineEnd, ...)` call) adds the formula preview after every
+  // other point widget. An error note sits at the end of the span holding
+  // the error; when that is past the formula's line end, RangeSetBuilder
+  // throws "Ranges must be added sorted by `from` position and `startSide`".
+  // The dispatch is lost: the caret cannot enter the formula, and an error
+  // that arrives while the caret is in a formula is never shown.
+  const formulaThenError = "Wzór $x^2$ tu.\n\n- #foo(1)\n";
+  const fooError = (doc: string) => {
+    const start = new TextEncoder().encode(doc.slice(0, doc.indexOf("#foo")));
+    return [
+      {
+        file: "",
+        start: start.length,
+        end: start.length + "#foo".length,
+        severity: "error" as const,
+        message: "unknown variable: foo",
+        hints: [],
+      },
+    ];
+  };
+
+  // covers: AC-5, AC-6, the caret can enter a formula whatever errors the note has
+  it.fails(
+    "lets the arrow enter a formula while an error sits in a list item below",
+    () => {
+      const { view, handle: ed } = mount(formulaThenError);
+      ed.setDiagnostics(
+        fooError(formulaThenError),
+        formulaThenError,
+        "notes/a.typ",
+        true,
+      );
+      const dollar = formulaThenError.indexOf("$");
+      view.dispatch({ selection: { anchor: dollar } });
+      cursorCharRight(view);
+      expect(view.state.selection.main.head).toBe(dollar + 1);
+    },
+  );
+
+  // covers: AC-10, an error arriving while the caret is in a formula is still shown
+  it.fails(
+    "shows an error that arrives while the caret is inside a formula",
+    () => {
+      const { view, handle: ed } = mount(formulaThenError);
+      view.dispatch({
+        selection: { anchor: formulaThenError.indexOf("$") + 2 },
+      });
+      ed.setDiagnostics(
+        fooError(formulaThenError),
+        formulaThenError,
+        "notes/a.typ",
+        true,
+      );
+      expect(host?.querySelector(".cm-error-range")).not.toBeNull();
+    },
+  );
 });

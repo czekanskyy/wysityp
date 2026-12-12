@@ -1191,3 +1191,56 @@ describe("dirty window mode seeding and URL protection (re-review 2026-12-06 min
     }
   });
 });
+
+// Spec 0002 AC-2 and AC-4: places where a student's text looks like markup
+// but Typst does not read it that way, so the page must not draw it either.
+describe("markup Typst does not read (spec 0002)", () => {
+  // covers: AC-4, an unclosed emphasis or strong run stays visible source
+  it("keeps an unclosed emphasis or strong run as source, cut at the blank line", () => {
+    for (const [source, kind, run] of [
+      ["To _niedomknięte\n\nDalej_ tekst.\n", "emphasis", "_niedomknięte"],
+      ["To *mocne\n\ndalej* tekst.\n", "strong", "*mocne"],
+    ] as const) {
+      const span = spanOf(source, kind);
+      expect(source.slice(span.from, span.to)).toBe(run);
+      expect(span.closed).toBe(false);
+      const plan = rendered(source);
+      expect(plan.replaces).toEqual([]);
+      expect(plan.points).toEqual([]);
+    }
+  });
+
+  // covers: AC-2, a comment line is not a list item or a heading
+  it("does not read a list marker or a heading inside a line comment", () => {
+    expect(kinds("// - nie lista\n// = nie nagłówek\nTekst\n")).toEqual([
+      "body",
+    ]);
+  });
+
+  // covers: AC-2, an escaped dollar is a price, not math
+  it("reads an escaped dollar as text, not as the start of math", () => {
+    expect(kinds("Cena \\$5 i \\$6 razem.\n")).toEqual(["body"]);
+  });
+
+  // covers: AC-2, AC-5, lines inside block math are math, not list items or headings
+  it("keeps a minus or equals line inside block math as part of the math", () => {
+    const source = "$ a\n- b\n= c $\n";
+    const spans = classifySpans(source, 0, source.length).spans;
+    expect(spans.map((span) => [span.kind, span.from, span.to])).toEqual([
+      ["math", 0, source.length - 1],
+    ]);
+  });
+
+  // covers: AC-2, dollars inside inline code are code
+  it("reads dollars inside backticks as raw text, not as a formula", () => {
+    const source = "Wzór $a$ i `kod $x$` dalej.\n";
+    const spans = classifySpans(source, 0, source.length).spans;
+    const math = spans.filter((span) => span.kind === "math");
+    expect(math.map((span) => source.slice(span.from, span.to))).toEqual([
+      "$a$",
+    ]);
+    expect(
+      source.slice(spanOf(source, "raw").from, spanOf(source, "raw").to),
+    ).toBe("`kod $x$`");
+  });
+});

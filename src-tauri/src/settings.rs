@@ -2383,6 +2383,51 @@ mod tests {
         assert!(!missing.exists());
     }
 
+    // covers: spec 0002 AC-12, the length limit counts characters, not UTF-8 bytes
+    #[test]
+    fn a_polish_font_name_of_two_hundred_characters_is_kept_and_one_more_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, "{\"locale\":\"pl\"}\n").unwrap();
+        let longest = "ż".repeat(200);
+        let saved = set_fonts(&path, &longest, "Źródło Sans").unwrap();
+        assert_eq!(saved.source_font, longest);
+        assert_eq!(saved.render_font, "Źródło Sans");
+        let stored = std::fs::read_to_string(&path).unwrap();
+        let reloaded = load_settings(&path).unwrap();
+        assert_eq!(reloaded.source_font, longest);
+        assert_eq!(reloaded.render_font, "Źródło Sans");
+
+        let one_more = "ż".repeat(201);
+        let error = set_fonts(&path, &one_more, "Inter").unwrap_err();
+        assert!(
+            error.to_string().starts_with("invalid font name:"),
+            "{error}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), stored);
+    }
+
+    // covers: spec 0002 AC-12, a hand edited file with a non string or padded name
+    #[test]
+    fn a_font_that_is_not_a_string_reads_as_the_default_and_a_padded_one_is_trimmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let original = "{\"locale\":\"en\",\"source_font\":12,\"render_font\":\"  Segoe UI  \",\"theme\":\"light\"}\n";
+        std::fs::write(&path, original).unwrap();
+        let loaded = load_settings(&path).unwrap();
+        assert_eq!(loaded.source_font, DEFAULT_SOURCE_FONT);
+        assert_eq!(loaded.render_font, "Segoe UI");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+        let tab =
+            "{\"locale\":\"pl\",\"source_font\":\"Mono\\tTab\",\"render_font\":[\"Inter\"]}\n";
+        std::fs::write(&path, tab).unwrap();
+        let illegal = load_settings(&path).unwrap();
+        assert_eq!(illegal.source_font, DEFAULT_SOURCE_FONT);
+        assert_eq!(illegal.render_font, DEFAULT_RENDER_FONT);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), tab);
+    }
+
     // covers: AC-7, AC-39, a new file has every key at its default
     #[test]
     fn every_key_reads_as_its_default_when_missing() {
