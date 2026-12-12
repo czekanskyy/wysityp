@@ -390,6 +390,25 @@ pub fn slugify_title(title: &str) -> String {
     }
 }
 
+/// The longest title a palette quick create accepts, in characters.
+pub const TITLED_NOTE_MAX_CHARS: usize = 200;
+
+/// Escape characters that start Typst markup, so a title such as `C# tips`
+/// or `$5 lunch` stays plain heading text instead of breaking the note.
+fn escape_typst_markup(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(
+            ch,
+            '\\' | '#' | '$' | '*' | '_' | '`' | '@' | '<' | '>' | '[' | ']' | '~' | '/'
+        ) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// Create a new `.typ` note titled `title` inside `parent` using a safe slug
 /// (`{slug}.typ`, or `{slug}-1.typ` through `{slug}-99.typ` on clash) and body
 /// `= <title>\n` (spec 0021, AC-7).
@@ -399,7 +418,7 @@ pub fn create_titled_note(root: &Path, parent: &str, title: &str) -> AppResult<N
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    if clean_title.is_empty() {
+    if clean_title.is_empty() || clean_title.chars().count() > TITLED_NOTE_MAX_CHARS {
         return Err(AppError::InvalidName(title.to_string()));
     }
     let parent_path = resolve_place(root, parent)?;
@@ -408,7 +427,7 @@ pub fn create_titled_note(root: &Path, parent: &str, title: &str) -> AppResult<N
     }
     let slug = slugify_title(&clean_title);
     let siblings = entry_names(&parent_path)?;
-    let text = format!("= {clean_title}\n");
+    let text = format!("= {}\n", escape_typst_markup(&clean_title));
     for index in 0..=99u32 {
         let file_name = if index == 0 {
             format!("{slug}.typ")
@@ -1356,6 +1375,10 @@ pub const SEARCH_RESULT_CAP: usize = 100;
 /// Trimmed matching line, cut to this many characters.
 const SNIPPET_CHARS: usize = 120;
 
+fn lower_per_char(text: &str) -> String {
+    text.chars().flat_map(char::to_lowercase).collect()
+}
+
 fn find_first_match_utf16(line: &str, needle_lower: &str) -> Option<(usize, usize)> {
     let mut lower = String::with_capacity(line.len());
     let mut byte_map: Vec<(usize, usize)> = Vec::new();
@@ -1384,7 +1407,9 @@ pub fn search_notes_palette(
     max_per_note: u32,
     max_total: u32,
 ) -> AppResult<Vec<PaletteSearchHit>> {
-    let needle = query.trim().to_lowercase();
+    // Lower case char by char, the same way `find_first_match_utf16` does,
+    // so the needle and the haystack always fold alike.
+    let needle = lower_per_char(query.trim());
     if needle.is_empty() {
         return Ok(Vec::new());
     }
@@ -1407,6 +1432,11 @@ pub fn search_notes_palette(
         let Ok(text) = String::from_utf8(bytes) else {
             continue;
         };
+        // Most notes do not match: one cheap check per note skips the
+        // per line column maps for them.
+        if !lower_per_char(&text).contains(&needle) {
+            continue;
+        }
         let mut note_hits = 0usize;
         for (index, line) in text.lines().enumerate() {
             if note_hits >= per_note || hits.len() >= total_cap {
@@ -3306,6 +3336,22 @@ mod tests {
             "= old\n",
             "an existing note is never overwritten"
         );
+    }
+
+    // covers: spec 0021 AC-7, a title with Typst markup stays plain heading text and long titles are refused
+    #[test]
+    fn create_titled_note_escapes_markup_and_caps_the_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = create_titled_note(dir.path(), "", "C# i $5 * _x_ <a> @b [c] // d").unwrap();
+        assert_eq!(note.path, "c-i-5-x-a-b-c-d.typ");
+        assert_eq!(
+            note.text,
+            "= C\\# i \\$5 \\* \\_x\\_ \\<a\\> \\@b \\[c\\] \\/\\/ d\n"
+        );
+        let long = "a".repeat(TITLED_NOTE_MAX_CHARS + 1);
+        assert!(create_titled_note(dir.path(), "", &long).is_err());
+        let longest = "ą".repeat(TITLED_NOTE_MAX_CHARS);
+        assert!(create_titled_note(dir.path(), "", &longest).is_ok());
     }
 
     // covers: spec 0021 AC-7, a bad parent is refused and the -99 suffix is the last try

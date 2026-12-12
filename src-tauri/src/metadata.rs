@@ -732,6 +732,7 @@ pub fn retarget_tree(meta_path: &Path, old_canon: &str, new_canon: &str) -> AppR
     }
     let mut changed = false;
     let mut next_items = BTreeMap::new();
+    let mut moved = Vec::new();
     let old_items = std::mem::take(&mut doc.items);
     for (key, item) in old_items {
         if let Some(rest) = match_prefix_segments(&key, &old_clean) {
@@ -743,11 +744,16 @@ pub fn retarget_tree(meta_path: &Path, old_canon: &str, new_canon: &str) -> AppR
             if updated_key != key {
                 changed = true;
             }
-            next_items.insert(updated_key, item);
+            moved.push((updated_key, item));
+        } else if match_prefix_segments(&key, &new_clean).is_some() {
+            // A stale entry already under the new name (left by an item
+            // deleted or moved outside the app). The moved item wins.
+            changed = true;
         } else {
             next_items.insert(key, item);
         }
     }
+    next_items.extend(moved);
     doc.items = next_items;
     if changed {
         save_doc(meta_path, &doc)?;
@@ -1593,5 +1599,42 @@ mod tests {
         retarget_batch(&fx.meta, &[]).unwrap();
         delete_item(&fx.meta, "C:/nowhere.typ").unwrap();
         assert_eq!(std::fs::read(&fx.meta).unwrap(), before);
+    }
+
+    // covers: spec 0021 AC-4, a stale entry under the new name never wins over the moved item
+    #[test]
+    fn retarget_tree_lets_the_moved_item_replace_a_stale_target_entry() {
+        let fx = fixture();
+        let gate = ws_gate(&fx);
+        let dir = fx.ws.join("Analiza");
+        let old_note = dir.join("a.typ");
+        let new_note = dir.join("b.typ");
+        let old_key = files::canonical_key(&old_note).unwrap();
+        let dir_key = files::canonical_key(&dir).unwrap();
+        let seeded = serde_json::json!({
+            "version": 1,
+            "items": {
+                old_key.clone(): { "icon": "sigma" },
+                format!("{dir_key}/b.typ"): { "icon": "star", "color": "red" },
+                format!("{dir_key}/b.typ/old"): { "icon": "star" },
+                format!("{dir_key}/B.TYP"): { "icon": "flask" },
+            }
+        });
+        write_file(&fx.meta, &seeded.to_string());
+
+        std::fs::rename(&old_note, &new_note).unwrap();
+        let new_key = files::canonical_key(&new_note).unwrap();
+        retarget_tree(&fx.meta, &old_key, &new_key).unwrap();
+
+        let items = raw_items(&fx.meta);
+        assert_eq!(
+            items.len(),
+            1,
+            "stale entries under the new name are gone: {items:?}"
+        );
+        assert_eq!(items[&new_key]["icon"], "sigma");
+        let snap = get_metadata(&fx.meta, &gate).unwrap();
+        assert_eq!(snap.deco["Analiza/b.typ"].icon.as_deref(), Some("sigma"));
+        assert_eq!(snap.deco["Analiza/b.typ"].color, None);
     }
 }
