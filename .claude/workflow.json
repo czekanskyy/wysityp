@@ -1,0 +1,137 @@
+{
+  "$schema": "https://raw.githubusercontent.com/czekanskyy/superflow/main/plugins/superflow/schema/workflow.schema.json",
+  "project": "wysityp",
+  "branches": {
+    "integration": "main",
+    "protected": ["main"],
+    "remote": "origin"
+  },
+  "commands": {
+    "install": "bun install --frozen-lockfile",
+    "check": "bun run check",
+    "lint": "bun run lint",
+    "formatCheck": "bun run format:check",
+    "test": "bun run test",
+    "build": "bun run build",
+    "dev": "bun run tauri dev",
+    "rustFormat": "cargo fmt --manifest-path src-tauri/Cargo.toml --all --check",
+    "rustLint": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
+    "rustTest": "cargo test --manifest-path src-tauri/Cargo.toml --locked",
+    "outdated": "npm outdated --json",
+    "audit": "bun audit"
+  },
+  "gate": {
+    "steps": [
+      "install",
+      { "name": "svelte and type check", "run": "check" },
+      "lint",
+      { "name": "page format", "run": "formatCheck" },
+      "test",
+      {
+        "name": "build the frontend (src-tauri compiles against it)",
+        "run": "build"
+      },
+      { "name": "rust format", "run": "rustFormat" },
+      { "name": "rust lint", "run": "rustLint" },
+      { "name": "rust test", "run": "rustTest" }
+    ],
+    "maxParallel": 1
+  },
+  "stopCheck": {
+    "commands": [
+      "cargo fmt --manifest-path src-tauri/Cargo.toml --all --check"
+    ],
+    "codeGlobs": ["src-tauri/**/*.rs"]
+  },
+  "paths": { "specs": "docs/specs/" },
+  "docs": { "map": "AGENTS.md" },
+  "pullRequest": {
+    "sections": [
+      "What this does",
+      "Why",
+      "How",
+      "Checks",
+      "Notes for the reviewer"
+    ]
+  },
+  "riskPaths": {
+    "globs": [
+      ".claude/**",
+      ".github/**",
+      ".gitattributes",
+      ".gitmodules",
+      ".husky/**",
+      ".env.example",
+      "package.json",
+      "bun.lock",
+      "bunfig.toml",
+      ".npmrc",
+      "tsconfig*.json",
+      "eslint.config.*",
+      "vitest.config.*",
+      "vite.config.*",
+      "**/Cargo.toml",
+      "**/Cargo.lock",
+      "**/build.rs",
+      "**/rust-toolchain",
+      "**/rust-toolchain.toml",
+      "**/.cargo/**",
+      "**/clippy.toml",
+      "**/.clippy.toml",
+      "**/deny.toml",
+      "src-tauri/tauri.conf.{json,json5}",
+      "src-tauri/tauri.*.conf.{json,json5}",
+      "src-tauri/Tauri.toml",
+      "src-tauri/Tauri.*.toml",
+      "src-tauri/capabilities/**",
+      "src-tauri/permissions/**",
+      "src-tauri/windows/**",
+      "src-tauri/wix/**",
+      "src-tauri/nsis/**",
+      "src-tauri/src/lib.rs",
+      "src-tauri/src/main.rs",
+      "src-tauri/src/commands.rs",
+      "src-tauri/src/commands/**",
+      "src-tauri/src/access.rs",
+      "src-tauri/src/files.rs",
+      "src-tauri/src/drafts.rs",
+      "src-tauri/src/media.rs",
+      "src-tauri/src/metadata.rs",
+      "src-tauri/src/packages.rs",
+      "src-tauri/src/settings.rs",
+      "src-tauri/src/settings/**",
+      "src-tauri/src/dictionary.rs",
+      "src-tauri/src/templates.rs",
+      "**/migrations/**"
+    ],
+    "contentPatterns": [
+      "\\bunsafe\\b",
+      "std::process::Command",
+      "#\\[tauri::command",
+      "generate_handler!"
+    ],
+    "alwaysT3": [
+      "a new capability or permission in src-tauri/capabilities",
+      "a change to the updater, its signing key or the release workflow"
+    ]
+  },
+  "guard": {
+    "generated": [
+      "src-tauri/gen/schemas/**",
+      "src/bindings.ts",
+      "src/paraglide/**"
+    ],
+    "immutableOnceMerged": ["**/migrations/**/*.sql"],
+    "removableDirs": [
+      "node_modules",
+      "dist",
+      "build",
+      "coverage",
+      "tmp",
+      ".cache",
+      "target"
+    ],
+    "packageManager": "bun"
+  },
+  "worktree": { "root": ".claude/worktrees" }
+}

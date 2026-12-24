@@ -67,3 +67,20 @@ These come from spec 0001 and the scaffold. Later features keep them.
 ## Commits
 
 Follow `CONTRIBUTING.md`. Commits use Conventional Commits: `<type>(<optional scope>): <short summary in the imperative mood>`. Types include `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, and `ci`. Branch prefixes there are `feat/`, `fix/`, `docs/`, `refactor/`, `test/`, and `chore/`. One logical change per commit. The summary is English, imperative, with no full stop. Do not commit generated output, secrets, or `.env` files.
+
+## Protocol
+
+- Every task starts with a size: `Run the superflow triage skill for: <task>` (or `/superflow:triage <task>`), which names the tier and the next skill.
+- Work happens on a branch from `main`, named `{stage}/{slug}` where `{stage}` is one of the prefixes above (there are no stages in this project). An agent never pushes or merges `main`.
+- The local gate (`node "<plugin root>/scripts/gate.mjs"`, run by the skills) must be green before a merge; its status `local-gate` is pinned to one commit.
+- Project config: `.claude/workflow.json` (schema in the Superflow plugin). Commit it, so every worktree and night task sees the same config.
+- Never edit generated files; never read secrets (`.env` and keys).
+
+## Principles
+
+1. Think first. Say what you assume, name the readings a request allows, and ask when unsure instead of guessing (in a night run, where nobody answers, record the assumption and take the conservative path, or defer the task).
+2. Keep it simple. Write the least code that does the job; no feature, option or abstraction nobody asked for.
+3. Change only what the task needs. Match the surrounding style; every changed line traces back to the request.
+4. Work towards a check. Turn each task into something you can run (a test, a command, a page) and finish when it passes.
+
+These four follow Andrej Karpathy's notes on how coding agents go wrong (https://x.com/karpathy/status/2015883857489522876), as collected in https://github.com/forrestchang/andrej-karpathy-skills; the wording here is our own.

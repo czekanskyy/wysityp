@@ -16,3 +16,9 @@ vite.config.ts.timestamp-*
 .grok/
 skills-lock.json
 test-preferences.json
+
+# Superflow local state
+/.claude/state/
+/.claude/worktrees/
+/queue/night-state*.json
+/queue/night-state.lock
