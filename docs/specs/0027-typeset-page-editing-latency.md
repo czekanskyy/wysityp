@@ -23,7 +23,7 @@ to about 150 ms.
 - CPU: AMD Ryzen 5 3600 (6 cores, 12 threads). RAM: 16 GB. GPU: AMD Radeon RX 9060 XT.
   Windows 11 Pro, version 10.0.26300.
 - Fixture: `src-tauri/fixtures/heavy-30-pages.typ`, 31 A4 pages with the default PDF settings
-  (2 cm margin, page numbers), 22 charts of two 1200 segment curves and 150 markers each.
+  (2.5 cm margin, page numbers), 22 charts of two 1200 segment curves and 150 markers each.
 - The Rust part was a release build. The page was served by the Vite dev server, so Svelte ran in
   its development mode.
 - No `cargo` or `rustc` process was running when the window measurement started.
