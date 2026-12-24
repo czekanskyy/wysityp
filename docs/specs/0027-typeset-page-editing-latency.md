@@ -2,7 +2,7 @@
 
 ## Verdict: no-go against D1
 
-Over 720 letters typed one at a time into the heavy fixture in the real app window, the time from
+Over 720 characters (603 letters and 117 spaces) typed one at a time into the heavy fixture in the real app window, the time from
 key press to the new page on screen was a **median of 247 ms** and a **95th percentile of 344 ms**
 (maximum 595 ms). D1 says: "Above 100 ms, for the median or the 95th percentile, stop and ask the
 user." Both are above 100 ms, at each of the three places. **Stop and ask the user.** The fallback
@@ -29,14 +29,19 @@ to about 150 ms.
 - No `cargo` or `rustc` process was running when the window measurement started.
 - The window was restored, set topmost and brought to the foreground. The page recorded that it
   stayed visible for the whole run (hidden 0 times) and had the focus at the end. Its animation
-  frames came every 13.3 ms (median), so they were not throttled.
+  frames came every 13.3 ms (median), so they were not throttled. Its inner size was 1280 x 820
+  CSS pixels at a device pixel ratio of 1.
 - **Key press** is the moment the benchmark inserts the letter into the hidden CodeMirror.
   **On screen** is the `renderTime` that Element Timing reports for the new picture, or the second
   animation frame after the DOM update when it reports none. Ending every letter at that second
   frame instead gives a median of 226 ms and a 95th percentile of 317 ms: the verdict is the same.
 - At each place the benchmark first types 11 warm up characters, then 240 characters one at a
-  time, each after the previous picture is on screen (200 letters and 40 spaces, all measured),
+  time, each after the previous picture is on screen (201 letters and 39 spaces, all measured),
   then a burst of 60 at 10 a second. One compile runs at a time and the newest text wins.
+- In this harness compile and paint run in series: the next compile starts only after the earlier
+  picture is decoded, two animation frames have passed and the wait for Element Timing is over
+  (up to 250 ms more when it reports nothing). An implementation that overlaps them would get
+  lower burst totals. The single letter numbers are not affected.
 
 ### Commands
 
@@ -87,10 +92,10 @@ One picture was sent for every letter (maximum 1).
 | | First page | Middle page | Last page | All 180 |
 |---|---|---|---|---|
 | **Total** | 480 / 768 / 899 | 379 / 496 / 555 | 348 / 517 / 643 | **386 / 643 / 899** |
-| Of which waiting for the earlier compile | 158 / 391 / 570 | 118 / 247 / 305 | 120 / 249 / 392 | 139 / 304 / 570 |
+| Of which waiting for the earlier picture | 158 / 391 / 570 | 118 / 247 / 305 | 120 / 249 / 392 | 139 / 304 / 570 |
 
-The page does not keep up with 10 letters a second: a picture takes longer than the 100 ms between
-keys, so letters pile up and appear in groups.
+This harness does not keep up with 10 letters a second: a picture takes longer than the 100 ms
+between keys, so letters pile up and appear in groups.
 
 ### Cross check with real key events
 
@@ -122,6 +127,9 @@ last: page 31 of 31, open 320 ms, SVG of that page 109 KB
 
 "Open" for the first place includes a cold engine.
 
+The compile times of this test are higher than those of the window run for the same places and
+characters (medians of 163 to 196 ms against 150 to 155 ms). This was not investigated.
+
 ## Where the time goes
 
 Extra information, not part of the gate. It was taken in the same release app through
@@ -139,8 +147,13 @@ Compile time, median of 30 one letter edits on the first page, no picture drawn:
 | Charts replaced by empty boxes | 31 | 26 ms |
 | First three sections only | 3 | 13 ms |
 
-The charts are most of the compile time, although no letter changes them. Numbered headings cost
-about 50 ms of the rest. A short note compiles well under the gate.
+The charts drive the compile time, although no letter changes them: the same 31 page note without
+their content compiles in 26 ms, so the length of the note is not the cause. The costs interact.
+Dropping heading numbering saves about 50 ms while the charts are there, but with the charts gone
+the outline and the numbering are still in the note and the whole compile is 26 ms.
+
+A faster compile would not remove the second cost: image decode and paint alone is over 50 ms on
+pages 1 and 15 (medians of 124 and 65 ms in the window run).
 
 Loading one page picture, median of 20, from the moment the blob is made:
 
@@ -214,5 +227,5 @@ Also found:
   the start of the line. Task 3 cannot build the caret on it.
 - It answers nothing for every place with no text node: spaces at a line end, empty lines, empty
   items and cells, images and shapes.
-- Hashing page frames was stable enough to send only changed pages: exactly one page changed for
-  each of the 720 letters of the Rust test.
+- Hashing page frames was stable enough to send only changed pages: the Rust test counted 1.0
+  changed pages per keystroke on average (rounded to one decimal) at each of the three places.
