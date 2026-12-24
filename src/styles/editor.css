@@ -1,4 +1,4 @@
-/* The note page. Source view keeps the code-editor chrome from basicSetup.
+/* The note page. The source editor keeps the code-editor chrome from basicSetup.
    Typing and rendered marks stay still: motion is for chrome, not the text. */
 
 .cm-editor,
@@ -718,7 +718,7 @@ input.cm-tbl-cell:focus {
   border-radius: var(--radius-xs);
 }
 
-/* Source view Typst syntax theme (One Light / One Dark inspired, harmonised
+/* Source editor Typst syntax theme (One Light / One Dark inspired, harmonised
    with Papier light, dark, and system-dark surfaces). */
 .cm-editor {
   tab-size: 2;

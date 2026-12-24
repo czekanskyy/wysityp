@@ -322,7 +322,7 @@ export function caretOf(state: EditorState): EditorCaret {
 }
 
 export type EditorOptions = {
-  /** Decorations on. Source view passes false and keeps the same buffer. */
+  /** Decorations on. The Split source editor passes false, same buffer. */
   rendered?: boolean;
   fonts?: EditorFonts;
   prefs?: EditorPrefs;

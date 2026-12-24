@@ -38,7 +38,6 @@ export type LabelKey =
   | "toggle_ui_style"
   | "sb_start"
   | "view_page"
-  | "view_source_mode"
   | "view_split_mode"
   | "search_label"
   | "show_shortcuts"
@@ -279,13 +278,6 @@ export const ACTION_SPECS: readonly ActionSpec[] = [
     group: "view",
     icon: "page",
     key: "Ctrl+Alt+R",
-  },
-  {
-    id: "view-source",
-    labelKey: "view_source_mode",
-    group: "view",
-    icon: "code",
-    key: "Ctrl+Alt+K",
   },
   {
     id: "view-split",

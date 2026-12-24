@@ -2918,6 +2918,51 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ broken");
     }
 
+    // covers: spec 0027 criterion 2
+    #[test]
+    fn a_stored_source_view_reads_as_split_and_the_file_bytes_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let original = "{\"locale\":\"pl\",\"view\":\"source\"}\n";
+        std::fs::write(&path, original).unwrap();
+        assert_eq!(load_settings(&path).unwrap().view, "split");
+        assert_eq!(std::fs::read(&path).unwrap(), original.as_bytes());
+    }
+
+    // covers: spec 0027 criterion 3
+    #[test]
+    fn setting_the_removed_source_view_is_refused_and_the_file_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let original = "{\"locale\":\"pl\",\"view\":\"page\"}\n";
+        std::fs::write(&path, original).unwrap();
+        let result = set_setting(&path, &SettingChange::View("source".into()));
+        assert!(
+            matches!(&result, Err(AppError::BadSetting { key }) if key == "view"),
+            "gave {result:?}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original.as_bytes());
+    }
+
+    // covers: spec 0027 criterion 4
+    #[test]
+    fn a_stored_view_source_shortcut_stays_when_another_shortcut_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(
+            &path,
+            "{\"locale\":\"pl\",\"keys\":{\"view-source\":\"Ctrl+Alt+K\"}}\n",
+        )
+        .unwrap();
+        let mut keys = load_settings(&path).unwrap().keys;
+        let _ = keys.insert("save".to_string(), "Ctrl+Shift+F".to_string());
+        set_keys(&path, &keys).unwrap();
+        assert_eq!(
+            read_settings(&path)["keys"],
+            serde_json::json!({"view-source": "Ctrl+Alt+K", "save": "Ctrl+Shift+F"})
+        );
+    }
+
     // covers: AC-9, the critical scenario: a write keeps ai_ and unknown keys
     #[test]
     fn a_write_changes_only_its_own_key() {

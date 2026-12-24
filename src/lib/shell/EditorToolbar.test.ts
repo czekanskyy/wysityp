@@ -135,7 +135,7 @@ function setup(over: Record<string, unknown> = {}) {
     toolbarMode: "compact" as "compact" | "full",
     locale: "pl",
     uiSize: 100,
-    viewMode: "split" as "source" | "split" | "rendered",
+    viewMode: "split" as "split" | "rendered",
     caret: { line: 1, column: 1, lineText: "" },
     colorMenuOpen: false,
     editor: editor as unknown,
@@ -233,7 +233,7 @@ describe("toolbar structure and roles", () => {
     expect(groups).toEqual(Object.values(labelsOfSections()));
   });
 
-  it("draws undo and redo on the left and the three view buttons on the right", async () => {
+  it("draws undo and redo on the left and only the Split and Page view buttons on the right", async () => {
     const { editor } = setup();
     await settle();
     button(m.undo()).click();
@@ -243,12 +243,10 @@ describe("toolbar structure and roles", () => {
     expect(editor.focus).toHaveBeenCalledTimes(2);
     const radios = [...document.querySelectorAll('[role="radio"]')];
     expect(radios.map((radio) => radio.getAttribute("aria-label"))).toEqual([
-      m.view_source(),
       m.view_split(),
       m.view_rendered(),
     ]);
     expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual([
-      "false",
       "true",
       "false",
     ]);

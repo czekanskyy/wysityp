@@ -15,7 +15,7 @@ use crate::error::{AppError, AppResult};
 pub const ACCENTS: [&str; 5] = ["blue", "teal", "violet", "amber", "green"];
 pub const UI_SIZES: [&str; 3] = ["s", "m", "l"];
 pub const ALIGNS: [&str; 2] = ["left", "justify"];
-pub const VIEWS: [&str; 3] = ["source", "split", "page"];
+pub const VIEWS: [&str; 2] = ["split", "page"];
 pub const PDF_PAPERS: [&str; 3] = ["A4", "A5", "Letter"];
 pub const TOOLBARS: [&str; 2] = ["compact", "full"];
 pub const UI_STYLES: [&str; 2] = ["fixed", "float"];

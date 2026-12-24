@@ -13,6 +13,7 @@ import {
   restoreShortcut,
   type BindableAction,
 } from "./shortcuts";
+import { BINDABLE_ACTIONS, bindingsFor } from "./actions";
 
 const press = (
   extra: Partial<{
@@ -199,6 +200,24 @@ describe("shortcut edits", () => {
       "Ctrl+S",
     );
     expect(result).toEqual({ keys: {}, movedFrom: null });
+  });
+
+  // covers: spec 0027 criterion 4
+  it("binds Ctrl+Alt+K to another action and keeps a stored view-source entry", () => {
+    const result = assignShortcut(
+      BINDABLE_ACTIONS,
+      { "view-source": "Ctrl+Alt+K" },
+      "toggle-sidebar",
+      "Ctrl+Alt+K",
+    );
+    expect(result).toEqual({
+      keys: {
+        "view-source": "Ctrl+Alt+K",
+        "toggle-sidebar": "Ctrl+Alt+K",
+      },
+      movedFrom: null,
+    });
+    expect(bindingsFor(result.keys)["toggle-sidebar"]).toBe("Ctrl+Alt+K");
   });
 
   it("removes a shortcut with an empty value", () => {

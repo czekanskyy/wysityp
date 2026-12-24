@@ -344,7 +344,8 @@ describe("the view setting", () => {
   // covers: AC-18
   it("starts in the saved view, mapping page to the rendered view", async () => {
     for (const [saved, shown] of [
-      ["source", "source"],
+      // The removed source only view opens in split (spec 0027).
+      ["source", "split"],
       ["split", "split"],
       ["page", "rendered"],
     ] as const) {
@@ -376,9 +377,9 @@ describe("the view setting", () => {
   // covers: AC-18
   it("keeps a toolbar or shortcut switch for the session and does not write it", async () => {
     const session = await start(settings({ view: "split" }));
-    session.setView("source");
+    session.setView("rendered");
     await settle();
-    expect(session.viewMode).toBe("source");
+    expect(session.viewMode).toBe("rendered");
     expect(api.setSetting).not.toHaveBeenCalled();
     // The saved choice, shown in settings, is still split.
     expect(session.settingsView.startView).toBe("split");
@@ -388,7 +389,7 @@ describe("the view setting", () => {
   it("does not switch the view when the write is refused", async () => {
     const session = await start(settings({ view: "split" }));
     api.setSetting.mockRejectedValue(new Error("refused"));
-    await session.setStartView("source");
+    await session.setStartView("rendered");
     expect(session.viewMode).toBe("split");
     expect(session.settingsView.startView).toBe("split");
   });
@@ -797,7 +798,7 @@ describe("what the modal is shown", () => {
         drafts_dir_in_use: "D:\\Notes",
         typst_version: "0.15.9",
         restore_tabs: false,
-        view: "source",
+        view: "page",
       }),
     );
     const view = session.settingsView;
@@ -809,7 +810,7 @@ describe("what the modal is shown", () => {
       draftsDir: "D:\\Notes",
       typstVersion: "0.15.9",
       restoreTabs: false,
-      startView: "source",
+      startView: "rendered",
     });
   });
 
@@ -3131,6 +3132,7 @@ describe("problems panel and Ctrl+J (spec 0012 M4)", () => {
   });
 
   // covers: spec 0012 AC-17, AC-23, AC-24
+  // covers: spec 0027 criterion 5
   it("applies exact pendingJump anchor..head ranges for editSelectionInSource, main/template/draft diagnostics, and CRLF workspace includes", async () => {
     installBrowserGaps();
     const originalClientRects = Range.prototype.getClientRects;
@@ -4700,11 +4702,8 @@ describe("spell corrections menu, Alt+Enter, ignore, and add to dictionary (spec
     const stage = render(NoteStage, { session });
     try {
       await settle();
-      // Split -> source -> page (rendered) all keep the .cm-spell-err mark intact.
+      // Split -> page (rendered) keeps the .cm-spell-err mark intact.
       expect(session.viewMode).toBe("split");
-      expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(1);
-      session.setView("source");
-      await settle();
       expect(document.querySelectorAll(".cm-spell-err")).toHaveLength(1);
       session.setView("rendered");
       await settle();
@@ -4895,7 +4894,7 @@ describe("spell corrections menu, Alt+Enter, ignore, and add to dictionary (spec
       session.closePalette();
 
       await openOne();
-      session.setView("source");
+      session.setView("rendered");
       expect(session.spellMenu).toBeNull();
 
       await openOne();
@@ -5244,8 +5243,8 @@ describe("link dialog in session (spec 0016 M1)", () => {
       expect(session.linkDialogOpen).toBe(false);
       expect(session.linkContext).toBeNull();
 
-      // Ctrl+K works across source, split, and rendered (page) views.
-      for (const viewMode of ["source", "split", "rendered"] as const) {
+      // Ctrl+K works across split and rendered (page) views.
+      for (const viewMode of ["split", "rendered"] as const) {
         session.setView(viewMode);
         await settle();
         const content = document.querySelector<HTMLElement>(".cm-content")!;
@@ -5600,7 +5599,7 @@ describe("table widget flush and locale refresh in session (spec 0016 M4)", () =
       cell2.focus();
       cell2.value = "view-val";
       cell2.dispatchEvent(new Event("input", { bubbles: true }));
-      session.setView("source");
+      session.setView("split");
       await settle();
       expect(session.editor!.getText()).toContain("[save-val], [view-val],");
     } finally {

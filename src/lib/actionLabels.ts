@@ -39,7 +39,6 @@ export function actionCopy(): ActionCopy {
     sb_start: m.sb_start(),
     menu_close_folder: m.menu_close_folder(),
     view_page: m.view_page(),
-    view_source_mode: m.view_source_mode(),
     view_split_mode: m.view_split_mode(),
     search_label: m.search_label(),
     show_shortcuts: m.show_shortcuts(),

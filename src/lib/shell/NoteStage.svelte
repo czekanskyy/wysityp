@@ -106,6 +106,7 @@
   const splitMax = $derived(Math.round(splitLimits.max * 100));
 
   const activeZoomState = $derived(session.activePageView);
+  const vtbPin = $derived(session.pinInfo("vtb"));
   const effectiveZoom = $derived(
     computePageZoom(activeZoomState, scrollWidth, scrollHeight),
   );
@@ -218,7 +219,7 @@
 
   function updatePageNumber() {
     const sc = pgScrollEl;
-    if (!sc || session.viewMode === "source") return;
+    if (!sc) return;
     if (session.viewMode === "rendered") {
       const top = pageSheetEl
         ? pageSheetEl.getBoundingClientRect().top -
@@ -429,11 +430,7 @@
 
   // Float mode: reveal unpinned page view bar when pointer nears the right preview edge (spec 0020 AC-6).
   $effect(() => {
-    if (
-      session.uiStyle !== "float" ||
-      !session.vtbAutohide ||
-      session.viewMode === "source"
-    ) {
+    if (session.uiStyle !== "float" || !session.vtbAutohide) {
       session.setFloatShow("vtb", false);
       return;
     }
@@ -639,7 +636,6 @@
           aria-label={session.viewMode === "rendered"
             ? session.labels.editor
             : session.labels.preview}
-          inert={session.viewMode === "source"}
         >
           <div
             class="pg-scroll"
@@ -689,35 +685,32 @@
         <ErrorBox {session} />
       </div>
     </div>
-    {#if session.viewMode !== "source"}
-      {@const vtbPin = session.pinInfo("vtb")}
-      <div
-        class={["rail", { "vtb-show": session.floatShowVtb }]}
-        bind:this={railEl}
-      >
-        <PageViewBar
-          copy={pvCopy}
-          fit={activeZoomState.fit}
-          zoom={effectiveZoom}
-          outside={session.pageView.outside}
-          round={session.pageView.round}
-          currentPage={shownPage}
-          {totalPages}
-          onFitWidth={() => session.setPageFit("width", effectiveZoom)}
-          onFitPage={() => session.setPageFit("page", effectiveZoom)}
-          onZoomIn={() => session.stepPageZoom(effectiveZoom, 1)}
-          onZoomOut={() => session.stepPageZoom(effectiveZoom, -1)}
-          onSelectZoom={(zoom) => session.setPageZoom(zoom)}
-          onToggleOutside={() => session.togglePageOutside()}
-          onToggleRound={() => session.togglePageRound()}
-          onMenuClose={() => session.editor?.focus()}
-          pinned={vtbPin.pinned}
-          pinLabel={vtbPin.label}
-          pinTip={vtbPin.tip}
-          onTogglePin={() => void session.togglePanelPin("vtb")}
-        />
-      </div>
-    {/if}
+    <div
+      class={["rail", { "vtb-show": session.floatShowVtb }]}
+      bind:this={railEl}
+    >
+      <PageViewBar
+        copy={pvCopy}
+        fit={activeZoomState.fit}
+        zoom={effectiveZoom}
+        outside={session.pageView.outside}
+        round={session.pageView.round}
+        currentPage={shownPage}
+        {totalPages}
+        onFitWidth={() => session.setPageFit("width", effectiveZoom)}
+        onFitPage={() => session.setPageFit("page", effectiveZoom)}
+        onZoomIn={() => session.stepPageZoom(effectiveZoom, 1)}
+        onZoomOut={() => session.stepPageZoom(effectiveZoom, -1)}
+        onSelectZoom={(zoom) => session.setPageZoom(zoom)}
+        onToggleOutside={() => session.togglePageOutside()}
+        onToggleRound={() => session.togglePageRound()}
+        onMenuClose={() => session.editor?.focus()}
+        pinned={vtbPin.pinned}
+        pinLabel={vtbPin.label}
+        pinTip={vtbPin.tip}
+        onTogglePin={() => void session.togglePanelPin("vtb")}
+      />
+    </div>
     {#if session.viewMode === "rendered" && session.selectionToolbar}
       <SelectionToolbar
         selection={session.selectionToolbar}

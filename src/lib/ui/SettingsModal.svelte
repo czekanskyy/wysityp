@@ -207,7 +207,6 @@
   ] as SegmentOptions);
 
   const viewOptions = $derived([
-    { value: "source", label: copy.views.source },
     { value: "split", label: copy.views.split },
     { value: "rendered", label: copy.views.rendered },
   ] as SegmentOptions);
@@ -881,11 +880,7 @@
                 options={viewOptions}
                 value={view.startView}
                 onchange={(next) => {
-                  if (
-                    next === "source" ||
-                    next === "split" ||
-                    next === "rendered"
-                  )
+                  if (next === "split" || next === "rendered")
                     onStartView(next);
                   return false;
                 }}

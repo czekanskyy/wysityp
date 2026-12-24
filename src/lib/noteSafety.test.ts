@@ -10,7 +10,6 @@ import {
   diskCheckStillOpen,
   shouldApplySaveResult,
   shouldRunSave,
-  showsRendered,
   showsSource,
   type OpenNote,
   type SaveTicket,
@@ -23,13 +22,9 @@ function ticket(over: Partial<SaveTicket> = {}): SaveTicket {
 }
 
 describe("note views", () => {
-  it("shows source, the page, or both", () => {
-    expect(showsSource("source")).toBe(true);
-    expect(showsRendered("source")).toBe(false);
+  it("shows source in split and not on the page", () => {
     expect(showsSource("rendered")).toBe(false);
-    expect(showsRendered("rendered")).toBe(true);
     expect(showsSource("split")).toBe(true);
-    expect(showsRendered("split")).toBe(true);
   });
 });
 

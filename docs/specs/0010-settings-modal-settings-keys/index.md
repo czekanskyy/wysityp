@@ -45,8 +45,8 @@ Ogólne and Wygląd
 Edytor źródła and Strona
 - **AC-16**: Source font, source size (11 to 20 px), and ligatures apply to the source pane at once.
 - **AC-17**: Page font, page text size (13 to 24 px), line height (1.30 to 2.00), and alignment apply to the in app rendered page at once. They never change the note file or the PDF.
-- **AC-18**: The app starts in the view stored in `view` (`source`, `split`, or `page`, where `page` is the app's rendered view). Changing it in settings switches the current view at once. Switching the view from the toolbar or a shortcut holds for the session and is not written.
-- **AC-19**: `line_numbers` shows or hides line numbers in the source pane (source and split views). The rendered view never shows them. `wrap` turns line wrapping on or off in the source pane. The rendered page always wraps.
+- **AC-18**: The app starts in the view stored in `view` (`split` or `page`, where `page` is the app's rendered view). A stored `source`, left from the removed source only view, reads as `split` and stays in the file ([spec 0027](../0027-typeset-page-editing.md)). Changing it in settings switches the current view at once. Switching the view from the toolbar or a shortcut holds for the session and is not written.
+- **AC-19**: `line_numbers` shows or hides line numbers in the source pane (split view). The rendered view never shows them. `wrap` turns line wrapping on or off in the source pane. The rendered page always wraps.
 - **AC-20**: With `autopair` on, typing `$`, `(`, `[`, or `"` also inserts its closer, and typing the closer over an auto inserted one steps over it. Off, nothing extra is inserted.
 - **AC-21**: With `list_continue` on, Enter at the end of a `- ` or `+ ` item starts a new item with the same marker, Enter on a `N. ` item starts `N+1. `, and Enter on an empty item removes its marker. Off, Enter only breaks the line.
 - **AC-22**: With `autosave` on, a note saves `autosave_delay` seconds (0.5, 1, 2, or 5) after typing stops. Off, there is no timed save and no save when the window loses focus, while `Ctrl+S`, the tab close prompt, and the window close flush still work.
@@ -107,7 +107,7 @@ Read rule for every key: the value must have the JSON type shown and pass the ch
 | `render_size` | number, whole, 13 to 24 | 17 | yes |
 | `line_height` | number, 1.30 to 2.00 on a 0.05 grid (tolerance 0.001) | 1.65 | yes |
 | `align` | string, `left`, `justify` | `left` | yes |
-| `view` | string, `source`, `split`, `page` | `split` | yes |
+| `view` | string, `split`, `page` ([spec 0027](../0027-typeset-page-editing.md) removed `source`) | `split` | yes |
 | `line_numbers`, `wrap`, `autopair`, `list_continue` | bool | `true` | yes |
 | `autosave` | bool | `true` | yes |
 | `autosave_delay` | number, one of 0.5, 1, 2, 5 | 1 | yes |
@@ -164,7 +164,7 @@ Out of range numbers read as the default. They are not clamped. `ai_*` keys are 
 | UI size | zoom 0.92, 1, 1.15 | `ui_size`, mapped in the page |
 | Accent colours | light and dark token values | `design/prototype/css/app.css` lines 17 to 40 |
 | Font lists | the choices | the existing `AppearanceDialog` lists and custom font input |
-| Startup view | `source`, `split`, `rendered` | `view` (`page` maps to `rendered`) |
+| Startup view | `split`, `rendered` | `view` (`page` maps to `rendered`) |
 | Autosave wait | milliseconds | `autosave_delay` × 1000, replacing `AUTOSAVE_WAIT_MS` |
 | Effective shortcut of an action | combination or none | `keys[id]` if valid, else the default table |
 | Default shortcut shown as "domyślnie X" | combination or "brak" | `ACTION_SPECS` |
@@ -198,7 +198,6 @@ Existing chords not listed here stay as they are.
 | `search-notes` | `Ctrl+Shift+F` | new |
 | `view-split` | `Ctrl+Alt+D` | new |
 | `view-page` | `Ctrl+Alt+R` | new |
-| `view-source` | `Ctrl+Alt+K` | new, the prototype's `Ctrl+Alt+S` is AltGr+S (ś) |
 | `format:bullet` | `Ctrl+Shift+8` | new |
 | `format:numbered` | `Ctrl+Shift+7` | new |
 | `save-as` | `Ctrl+Shift+S` | unchanged, the prototype's Symbol chord waits |
@@ -229,7 +228,7 @@ Actions with no feature (subscript, superscript, symbol, clear formatting) are n
 - The settings file viewer shows the raw file as it is on disk, not a filtered JSON.
 - Prototype toasts become inline messages in the section (there is no toast system). *(Spec 0011 adds toasts for the shell; the modal keeps its inline messages.)*
 - Font pickers keep the app's custom font input next to the list.
-- `view-source` is `Ctrl+Alt+K`, `toggle-sidebar` is `Ctrl+Alt+B`, subscript is `Ctrl+=`.
+- `toggle-sidebar` is `Ctrl+Alt+B`, subscript is `Ctrl+=`. There is no source only view and no `view-source` action, so `Ctrl+Alt+K` is free ([spec 0027](../0027-typeset-page-editing.md)). A stored `view-source` entry under `keys` stays in the file.
 - UI size scales the chrome, not the editor pane, so CodeMirror measurement stays exact.
 - Only `.typ` files directly in the drafts folder are drafts. Notes in its subfolders are ordinary files the gate does not allow on the drafts rule.
 - `choose_drafts_dir` refuses a folder that already holds a `.typ` file, a drive root, and the home folder, each with its own message. It also refuses an `.assets` folder that is or holds a folder link or junction, before anything moves. The move never replaces an existing file, and a rollback removes only what the move made. The default drafts folder behaves as before.
@@ -316,7 +315,7 @@ Skateboard: step 1 and step 2 together give a usable whole (the new modal doing 
 - [ ] Bring back "Kodowanie i końce wierszy" now that line endings are kept.
 - [ ] Store scroll in the session, then bring back the full `restore_tabs` hint.
 - [ ] A licence dialog for the "Licencje" button.
-- [ ] Product owner calls to confirm: `split` as the default view, `Ctrl+Alt+K` and `Ctrl+Alt+B`, A5 in `pdf_paper`, the drafts move behaviour, and holding back `confirm_delete`.
+- [ ] Product owner calls to confirm: `split` as the default view, `Ctrl+Alt+B`, A5 in `pdf_paper`, the drafts move behaviour, and holding back `confirm_delete`.
 
 ## Rationale
 

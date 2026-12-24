@@ -932,15 +932,17 @@ describe("Edytor źródła", () => {
     });
   });
 
-  // covers: AC-18
-  it("sends the chosen start view", async () => {
+  // covers: AC-18, spec 0027 criterion 1
+  it("offers Split and Page as the start view and sends the chosen one", async () => {
     const { props } = await openModal();
     await goTo("Edytor źródła");
-    const [source, , rendered] = radios(copy.startViewLabel);
-    rendered?.click();
+    const views = radios(copy.startViewLabel);
+    expect(views.map((view) => view.textContent?.trim())).toEqual([
+      copy.views.split,
+      copy.views.rendered,
+    ]);
+    views[1]?.click();
     expect(props.onStartView).toHaveBeenLastCalledWith("rendered");
-    source?.click();
-    expect(props.onStartView).toHaveBeenLastCalledWith("source");
     expect(props.onSetting).not.toHaveBeenCalled();
   });
 
