@@ -1,3 +1,4 @@
+use crate::page_map::{PageHit, PagePlace};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -24,7 +25,7 @@ use crate::settings::{self, PdfDefaults, Settings};
 use crate::spellcheck::{self, SpellIssue};
 use crate::symbols::{self, SymbolInfo};
 use crate::templates;
-use crate::typst_engine::{Engine, RenderResult};
+use crate::typst_engine::{Engine, RenderResult, TypesetRequest, TypesetResult};
 
 fn root_or_err(state: &AppState) -> Result<PathBuf, String> {
     state
@@ -748,6 +749,74 @@ pub fn note_changed_on_disk(state: State<'_, AppState>, path: String) -> Result<
     }
 }
 
+/// The root and root relative path a preview compiles. An empty path is the
+/// buffer while a template is open. It is not a file, and includes still
+/// resolve inside the open folder.
+fn preview_target(state: &AppState, path: &str) -> Result<(PathBuf, String), String> {
+    if path.trim().is_empty() {
+        return Ok((root_or_err(state)?, String::new()));
+    }
+    let resolved = resolve_note(state, path)?;
+    Ok((resolved.root, resolved.relative))
+}
+
+/// Typeset the note as the PDF export would write it (spec 0027).
+#[tauri::command]
+#[specta::specta]
+#[expect(clippy::too_many_arguments, reason = "the page sends flat arguments")]
+pub async fn typeset_note(
+    state: State<'_, AppState>,
+    path: String,
+    source: String,
+    revision: u32,
+    caret: Option<u32>,
+    have: Vec<String>,
+    first: u32,
+    last: u32,
+) -> Result<TypesetResult, String> {
+    let (root, note_path) = preview_target(&state, &path)?;
+    let defaults = settings::pdf_defaults(&settings_file(&state)?).map_err(String::from)?;
+    let engine = state.engine.clone();
+    let request = TypesetRequest {
+        source,
+        revision,
+        caret,
+        have,
+        first,
+        last,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        engine.typeset(&root, &note_path, &request, &defaults)
+    })
+    .await
+    .map_err(|err| AppError::Message(err.to_string()).to_string())?
+    .map_err(String::from)
+}
+
+/// What a click on the shown page leads to.
+#[tauri::command]
+#[specta::specta]
+pub async fn page_hit(
+    state: State<'_, AppState>,
+    revision: u32,
+    page: u32,
+    x: f64,
+    y: f64,
+) -> Result<Option<PageHit>, String> {
+    Ok(state.engine.page_hit(revision, page, x, y))
+}
+
+/// Where a note offset is on the shown page.
+#[tauri::command]
+#[specta::specta]
+pub async fn page_caret(
+    state: State<'_, AppState>,
+    revision: u32,
+    offset: u32,
+) -> Result<Option<PagePlace>, String> {
+    Ok(state.engine.page_caret(revision, offset))
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn render_note(
@@ -756,14 +825,7 @@ pub async fn render_note(
     source: String,
     revision: u32,
 ) -> Result<RenderResult, String> {
-    let (root, note_path) = if path.trim().is_empty() {
-        // An empty path is the buffer while a template is open. It is not a
-        // file, and includes still resolve inside the open folder.
-        (root_or_err(&state)?, String::new())
-    } else {
-        let resolved = resolve_note(&state, &path)?;
-        (resolved.root, resolved.relative)
-    };
+    let (root, note_path) = preview_target(&state, &path)?;
     let engine: Arc<crate::typst_engine::Engine> = state.engine.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         engine.render(&root, &note_path, &source, revision)
@@ -1694,7 +1756,7 @@ pub struct SettingsFileText {
 mod tests {
     use super::{
         close_workspace_in, export_open_note, index_note_refs_in, map_open_paths,
-        note_full_path_in, remember_opened, save_note_in,
+        note_full_path_in, preview_target, remember_opened, save_note_in,
     };
     use crate::AppState;
 
@@ -1726,6 +1788,31 @@ mod tests {
         // After close folder the relative key names nothing.
         close_workspace_in(&state).unwrap();
         assert!(note_full_path_in(&state, "notatki/a.typ").is_err());
+    }
+
+    // covers: spec 0027, typeset_note checks its path as render_note does
+    #[test]
+    fn a_preview_refuses_a_path_outside_the_folder_drafts_and_allow_list() {
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "a.typ", "= A\n").unwrap();
+        crate::files::write_note(other.path(), "b.typ", "= B\n").unwrap();
+        let (state, canonical) = open_state(root.path(), drafts.path());
+
+        assert_eq!(
+            preview_target(&state, "a.typ").unwrap(),
+            (canonical.clone(), "a.typ".to_string())
+        );
+        assert_eq!(
+            preview_target(&state, "").unwrap(),
+            (canonical, String::new())
+        );
+        let foreign = other.path().join("b.typ");
+        assert!(preview_target(&state, &foreign.to_string_lossy()).is_err());
+        assert!(preview_target(&state, "../b.typ").is_err());
+        close_workspace_in(&state).unwrap();
+        assert!(preview_target(&state, "").is_err());
     }
 
     // covers: spec 0011 AC-40, close folder refuses relative paths and keeps
