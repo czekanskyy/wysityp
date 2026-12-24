@@ -229,3 +229,64 @@ Also found:
   items and cells, images and shapes.
 - Hashing page frames was stable enough to send only changed pages: the Rust test counted 1.0
   changed pages per keystroke on average (rounded to one decimal) at each of the three places.
+
+## Investigation after the no-go
+
+Added after the verdict above, which stands for the code in this branch. The question was whether
+the two large costs can be removed. Both can, for this fixture. Nothing here is in the branch: the
+code was temporary.
+
+### Compile: the cause is `figure`, not the charts
+
+A `figure` with no `kind` searches its whole body for a table, a raw block or an image, to choose
+the kind (`query_first_naive` in `typst-library` 0.15.1, `model/figure.rs`; the same code was on
+Typst's `main` branch). A chart drawn from shapes holds none of them, so every one of its curve
+segments is visited, several times per letter, for all 22 charts. A trace of one letter showed
+135 of 161 ms in `realize`.
+
+Median compile time of one letter on the middle page, Rust only, release build without `lto`:
+
+| Variant of the fixture | Compile |
+|---|---|
+| As it is | 184 ms |
+| `#set figure(kind: image)` added | 28 ms |
+| Charts outside `figure` | 28 ms |
+| Chart bodies behind `context` | 31 ms |
+| Charts replaced by empty boxes | 23 ms |
+| Charts drawn with CeTZ 0.4.2 and cetz-plot 0.1.3, inside `figure` | 45 ms |
+| Charts drawn with Lilaq 0.5.0, inside `figure` | 187 ms |
+
+- The note cannot be given the `#set` line by the app: it would number a figure that holds a
+  table as a picture.
+- A patch of a few lines that memoizes the search (`comemo`) made the unchanged fixture as fast as
+  the `#set` line does (40 to 44 ms against 42 to 44 ms, side by side, in a slower build than the
+  table's). It was not measured in the window, and it would mean carrying a patched
+  `typst-library` until Typst has a fix.
+- Lilaq has another cause, which this patch does not touch. Its time is spread over evaluation,
+  page layout and introspection.
+
+### Picture: a bitmap is fast enough
+
+`typst-render` 0.15.1 draws one page of the fixture in 1 to 3 ms (1.33 and 2 pixels per point),
+and one typed letter changes a rectangle of 14 to 65 KB of raw pixels. The temporary path kept the
+last pixels of each page in Rust, sent the changed rectangle as a binary answer and drew it on a
+canvas with `putImageData`.
+In the window, drawing, comparing and copying the pages in view took a median of 6 ms at 1.33
+pixels per point and 13 ms at 2.
+
+In the app window, 360 single letters per row (120 at each of the three places) and a burst of 60 at
+each place. Every row ends a letter at the second animation frame, so the SVG row is comparable
+with the 226 and 317 ms given under "Machine and method", not with 247 and 344 ms. Release build
+without `lto`, window visible and focused throughout, 13.4 ms frames.
+
+| Picture | Note | Single letters: median / p95 / max | Burst: median / p95 |
+|---|---|---|---|
+| SVG, as in the branch | with the `#set` line | 103 / 184 / 279 ms | 154 / 340 ms |
+| Bitmap, 1.33 px per pt | as it is | 199 / 226 / 332 ms | 325 / 423 ms |
+| **Bitmap, 1.33 px per pt** | with the `#set` line | **79 / 79 / 106 ms** | 67 / 81 ms |
+| Bitmap, 2 px per pt | with the `#set` line | 79 / 79 / 119 ms | 72 / 85 ms |
+
+With both changes the fixture falls in D1's middle band: a go only with the typed letter drawn at
+once. It is not under 50 ms.
+
+Neither change is enough alone. A bitmap renderer is a new library, which D11 leaves to the user.
