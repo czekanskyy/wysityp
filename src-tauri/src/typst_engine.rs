@@ -39,6 +39,43 @@ pub struct RenderResult {
     pub diagnostics: Vec<RenderDiagnostic>,
 }
 
+/// What the page sends to typeset the open note. Offsets are UTF 8 bytes
+/// in `source`, page numbers count from 0.
+#[derive(Debug, Clone, Default)]
+pub struct TypesetRequest {
+    pub source: String,
+    pub revision: u32,
+    pub caret: Option<u32>,
+    /// Hashes of the pages the page already has a picture of.
+    pub have: Vec<String>,
+    /// First and last page in view.
+    pub first: u32,
+    pub last: u32,
+}
+
+/// One page of the typeset note. Sizes are in points.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct PageInfo {
+    pub hash: String,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct PageSvg {
+    pub page: u32,
+    pub svg: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
+pub struct TypesetResult {
+    pub revision: u32,
+    pub pages: Vec<PageInfo>,
+    /// Pictures of the pages in view that the page does not have yet.
+    pub svgs: Vec<PageSvg>,
+    pub diagnostics: Vec<RenderDiagnostic>,
+}
+
 /// The bundled font families come first, so they win over a system
 /// family with the same name. They are the families Typst itself
 /// ships: Libertinus Serif and New Computer Modern for text,
@@ -127,7 +164,7 @@ struct NoteWorld {
     time: Time,
     root: PathBuf,
     note_path: String,
-    last_document: Option<PagedDocument>,
+    last_document: Option<Arc<PagedDocument>>,
     /// Source that `last_document` was compiled from.
     /// Export reuses that document when the editor still has this source,
     /// so the PDF keeps the date pinned for that compile.
@@ -323,7 +360,7 @@ impl Engine {
                     .collect();
                 world.compiled_source = Some(source.to_string());
                 world.compiled_main = None;
-                world.last_document = Some(document);
+                world.last_document = Some(Arc::new(document));
                 pages
             }
             Err(errors) => {
@@ -346,6 +383,21 @@ impl Engine {
             pages,
             diagnostics,
         })
+    }
+
+    /// The document the last successful typeset compiled.
+    pub fn shown_document(&self) -> Option<Arc<PagedDocument>> {
+        None
+    }
+
+    pub fn typeset(
+        &self,
+        _root: &Path,
+        _note_path: &str,
+        _request: &TypesetRequest,
+        _defaults: &PdfDefaults,
+    ) -> AppResult<TypesetResult> {
+        Ok(TypesetResult::default())
     }
 
     /// Compile the editor source and return PDF bytes.
@@ -533,7 +585,7 @@ fn export_from_world(
             let bytes = pdf_bytes(world, &document);
             world.compiled_source = Some(source.to_string());
             world.compiled_main = Some(main);
-            world.last_document = Some(document);
+            world.last_document = Some(Arc::new(document));
             bytes
         }
         Err(errors) => {
@@ -591,6 +643,7 @@ impl Default for Engine {
 mod tests {
     use super::*;
     use crate::files::SAMPLE_TEXT;
+    use typst_library::visualize::{CurveItem, Geometry};
 
     #[test]
     fn renders_polish_and_math_to_svg() {
@@ -1258,5 +1311,122 @@ entrypoint = \"lib.typ\"
                 result.diagnostics
             );
         }
+    }
+
+    const HEAVY: &str = include_str!("../fixtures/heavy-30-pages.typ");
+
+    /// An engine that refuses every package download.
+    fn packageless_engine() -> Engine {
+        Engine::with_packages(PackageSource::new(Arc::new(AtomicBool::new(false))))
+    }
+
+    /// Longest single paths and the image count of one frame and its groups.
+    fn count_drawn(frame: &Frame, long_paths: &mut usize, images: &mut usize) {
+        for (_, item) in frame.items() {
+            match item {
+                FrameItem::Group(group) => count_drawn(&group.frame, long_paths, images),
+                FrameItem::Shape(shape, _) => {
+                    if let Geometry::Curve(curve) = &shape.geometry {
+                        let segments = curve
+                            .0
+                            .iter()
+                            .filter(|item| {
+                                matches!(item, CurveItem::Line(_) | CurveItem::Cubic(..))
+                            })
+                            .count();
+                        if segments >= 1000 {
+                            *long_paths += 1;
+                        }
+                    }
+                }
+                FrameItem::Image(..) => *images += 1,
+                _ => {}
+            }
+        }
+    }
+
+    // covers: spec 0027 criterion 7
+    #[test]
+    fn the_heavy_fixture_is_thirty_pages_of_drawings_and_text_without_packages() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = packageless_engine();
+        let request = TypesetRequest {
+            source: HEAVY.to_string(),
+            revision: 1,
+            ..TypesetRequest::default()
+        };
+        let result = engine
+            .typeset(dir.path(), "note.typ", &request, &PdfDefaults::default())
+            .unwrap();
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .all(|diag| diag.severity != "error"),
+            "diagnostics: {:?}",
+            result.diagnostics
+        );
+        assert!(result.pages.len() >= 30, "pages: {}", result.pages.len());
+
+        let document = engine.shown_document().expect("a shown document");
+        let (mut long_paths, mut images) = (0, 0);
+        for page in document.pages() {
+            count_drawn(&page.frame, &mut long_paths, &mut images);
+        }
+        assert!(long_paths >= 12, "drawings of 1000 segments: {long_paths}");
+        assert_eq!(images, 1);
+
+        for letter in ["ą", "ć", "ę", "ł", "ń", "ó", "ś", "ź", "ż"] {
+            assert!(HEAVY.contains(letter), "no {letter}");
+        }
+        let lf = HEAVY.replace("\r\n", "\n");
+        assert!(lf.contains("\n\n\n\n"), "no run of empty lines");
+        assert!(lf.contains("#table("), "no table");
+        assert!(lf.contains("$ "), "no formula");
+        assert!(
+            lf.contains("image(bytes("),
+            "the image is written in the note"
+        );
+        assert!(!lf.contains("image(\""), "no image file");
+        assert!(!lf.contains("#import"), "no import");
+    }
+
+    // covers: spec 0027 criterion 11
+    #[test]
+    fn an_export_after_typesetting_writes_that_very_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "= Wykład\n\nPierwsza.\n\n#pagebreak()\n\nDruga.\n";
+        let page = defaults("A5", 2.0, true);
+        let request = TypesetRequest {
+            source: source.to_string(),
+            revision: 1,
+            ..TypesetRequest::default()
+        };
+        let typed = engine
+            .typeset(dir.path(), "note.typ", &request, &page)
+            .unwrap();
+        assert_eq!(typed.pages.len(), 2, "{:?}", typed.diagnostics);
+        for sheet in &typed.pages {
+            // A5 is 148 by 210 mm.
+            assert!((sheet.width - 419.53).abs() < 0.01, "{}", sheet.width);
+            assert!((sheet.height - 595.28).abs() < 0.01, "{}", sheet.height);
+        }
+        let shown = engine.shown_document().expect("a shown document");
+
+        engine
+            .export_pdf(dir.path(), "note.typ", source, &page)
+            .unwrap();
+
+        let slot = engine.world.lock().unwrap();
+        let exported = slot
+            .as_ref()
+            .and_then(|world| world.last_document.clone())
+            .expect("an exported document");
+        assert!(
+            Arc::ptr_eq(&shown, &exported),
+            "the export compiled a second document"
+        );
+        assert_eq!(exported.pages().len(), 2);
     }
 }
