@@ -63,6 +63,8 @@
   let keyAt: number | null = null;
   let wanted = false;
   let running: Promise<void> | null = null;
+  /** True while the benchmark types, which asks for compiles itself. */
+  let measuring = false;
 
   const encoder = new TextEncoder();
   const byteOffset = (source: string, offset: number) =>
@@ -303,6 +305,7 @@
   }
 
   async function measure() {
+    measuring = true;
     let hidden = document.visibilityState === "visible" ? 0 : 1;
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") hidden += 1;
@@ -364,6 +367,7 @@
       pages: sheets.length,
     };
     report = JSON.stringify(results, null, 2);
+    measuring = false;
     Object.assign(window, { pageBench: results });
     console.log(report);
     message = "Done";
@@ -411,7 +415,7 @@
           if (update.docChanged) {
             pending.push(keyAt ?? performance.now());
             keyAt = null;
-            if (!bench) void request().then(scrollToCaret);
+            if (!measuring) void request().then(scrollToCaret);
           } else if (update.selectionSet) {
             void moveCaret().then(scrollToCaret);
           }
