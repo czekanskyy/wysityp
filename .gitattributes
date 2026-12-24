@@ -1,3 +1,7 @@
 # The shipped templates are compiled into the app (include_str!), so their
 # line endings must not depend on the machine that checks them out.
 src-tauri/templates/*.typ text eol=lf
+
+# The Rust build rewrites the generated bindings with LF. A CRLF checkout would
+# then look changed, and the local gate refuses a tree that changes under it.
+src/bindings.ts text eol=lf

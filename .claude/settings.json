@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "superflow": {
+      "source": {
+        "source": "github",
+        "repo": "czekanskyy/superflow",
+        "ref": "v1.0.5"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "superflow@superflow": true
+  }
+}
