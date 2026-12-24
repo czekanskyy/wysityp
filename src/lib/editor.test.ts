@@ -121,7 +121,7 @@ describe("rendered editor state", () => {
     expect(structureResult(prose, "Tab", false, true).consume).toBe(false);
   });
 
-  it("inserts a blank line on Enter in rendered prose and a single newline in source view", () => {
+  it("inserts a blank line on Enter in rendered prose and a single newline in the source editor", () => {
     const page = createEditorState("Pierwsza linia", { rendered: true });
     const pageAtEnd = page.update({
       selection: { anchor: page.doc.length },

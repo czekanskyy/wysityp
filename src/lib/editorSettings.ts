@@ -42,7 +42,6 @@ export function atMax(value: number, range: StepRange): boolean {
 
 /** The note view the saved `view` word stands for. `page` is the rendered page. */
 export function viewFromSetting(value: string | undefined): NoteView {
-  if (value === "source") return "source";
   if (value === "page") return "rendered";
   return "split";
 }

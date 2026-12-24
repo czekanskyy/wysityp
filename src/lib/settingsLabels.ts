@@ -118,7 +118,6 @@ export function settingsCopy() {
     typingHeading: m.settings_typing(),
     startViewLabel: m.settings_start_view(),
     views: {
-      source: m.settings_view_source(),
       split: m.settings_view_split(),
       rendered: m.settings_view_page(),
     },

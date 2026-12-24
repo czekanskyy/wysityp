@@ -10,7 +10,7 @@ export type SavePhase = "saved" | "saving" | "unsaved";
 
 export type SaveOrigin = "auto" | "manual" | "force";
 
-export type NoteView = "source" | "rendered" | "split";
+export type NoteView = "rendered" | "split";
 
 /** Identity of the note open in the page. `revision` rises on each edit. */
 export type OpenNote = {
@@ -54,10 +54,6 @@ export const EDITOR_PLACE_START: EditorPlace = {
 
 export function showsSource(view: NoteView): boolean {
   return view !== "rendered";
-}
-
-export function showsRendered(view: NoteView): boolean {
-  return view !== "source";
 }
 
 /**

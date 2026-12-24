@@ -757,7 +757,6 @@ export class Session {
       searchFailed: m.search_failed(),
       searchSearching: m.search_searching(),
       viewSwitch: m.view_switch(),
-      viewSource: m.view_source(),
       viewRendered: m.view_rendered(),
       viewSplit: m.view_split(),
       conflictBody: m.conflict_body(),
@@ -855,7 +854,6 @@ export class Session {
 
   get viewOptions(): SegmentOptions {
     return [
-      { value: "source", label: this.labels.viewSource },
       { value: "split", label: this.labels.viewSplit },
       { value: "rendered", label: this.labels.viewRendered },
     ];
@@ -3742,10 +3740,6 @@ export class Session {
         return false;
       case "view-page":
         this.setView("rendered");
-        this.editor?.focus();
-        return false;
-      case "view-source":
-        this.setView("source");
         this.editor?.focus();
         return false;
       case "view-split":

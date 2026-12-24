@@ -64,7 +64,6 @@
       undo: m.undo(),
       redo: m.redo(),
       view: m.tb_view(),
-      source: m.view_source(),
       split: m.view_split(),
       page: m.view_rendered(),
       colorText: m.color_text(),
@@ -182,7 +181,6 @@
   const imageReady = $derived(Boolean(session.editor));
 
   const viewOptions = $derived<SegmentOptions>([
-    { value: "source", label: copy.source, icon: "code", iconOnly: true },
     { value: "split", label: copy.split, icon: "split", iconOnly: true },
     { value: "rendered", label: copy.page, icon: "eye", iconOnly: true },
   ]);
@@ -245,7 +243,7 @@
   }
 
   function setView(value: string) {
-    if (value === "source" || value === "split" || value === "rendered") {
+    if (value === "split" || value === "rendered") {
       session.setView(value as NoteView);
     }
     focusEditor();

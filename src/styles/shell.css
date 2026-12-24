@@ -2742,8 +2742,7 @@ nav.sidebar .tree-row:focus-visible,
   flex: 0 0 var(--split, 50%);
 }
 
-.editor[data-view="page"] .pane-src,
-.editor[data-view="source"] .pane-page {
+.editor[data-view="page"] .pane-src {
   display: none;
 }
 
