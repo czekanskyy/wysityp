@@ -529,9 +529,9 @@ describe("NoteStage split divider (.ed-gutter)", () => {
 
 describe("NoteStage single .editor-host reparenting and view attributes", () => {
   // covers: spec 0012 AC-5
-  it("keeps one persistent .editor-host across source, split, and page without re-invoking attachEditor", () => {
+  it("keeps one persistent .editor-host across split and page without re-invoking attachEditor", () => {
     const { session, editor, attachEditor } = fakeSession({
-      viewMode: "source",
+      viewMode: "split",
     });
 
     expect(attachEditor).toHaveBeenCalledTimes(1);
@@ -543,13 +543,6 @@ describe("NoteStage single .editor-host reparenting and view attributes", () => 
     const cmContent = host.querySelector<HTMLElement>(".cm-content")!;
     cmContent.focus();
     expect(document.activeElement).toBe(cmContent);
-
-    // Switch source -> split (stays in .pane-src).
-    session.viewMode = "split";
-    flushSync();
-    expect(attachEditor).toHaveBeenCalledTimes(1);
-    expect(document.querySelector(".editor-host")).toBe(host);
-    expect(host.closest(".pane-src")).not.toBeNull();
 
     // Switch split -> rendered (reparented into .pg-sheet-live, requestMeasure + focus restored).
     session.viewMode = "rendered";
@@ -574,7 +567,7 @@ describe("NoteStage single .editor-host reparenting and view attributes", () => 
   });
 
   // covers: spec 0012 AC-6, AC-8, AC-10, AC-12
-  it("sets data-page, data-pages, data-out, data-round, split-only data-slide, and hides .rail in source", () => {
+  it("sets data-page, data-pages, data-out, data-round, and split-only data-slide", () => {
     const { session } = fakeSession({
       viewMode: "split",
       pageColor: "graphite",
@@ -623,11 +616,6 @@ describe("NoteStage single .editor-host reparenting and view attributes", () => 
     expect(ed.dataset.out).toBe("page");
     expect(ed.dataset.round).toBe("0");
     expect(ed.dataset.page).toBe("oled");
-
-    // Source view hides the right rail.
-    session.viewMode = "source";
-    flushSync();
-    expect(document.querySelector(".rail")).toBeNull();
   });
 });
 

@@ -46,7 +46,6 @@ describe("stepValue", () => {
 
 describe("view mapping", () => {
   it("reads the saved word as a note view", () => {
-    expect(viewFromSetting("source")).toBe("source");
     expect(viewFromSetting("split")).toBe("split");
     expect(viewFromSetting("page")).toBe("rendered");
   });
@@ -54,11 +53,12 @@ describe("view mapping", () => {
   it("falls back to split", () => {
     expect(viewFromSetting(undefined)).toBe("split");
     expect(viewFromSetting("rendered")).toBe("split");
+    // The removed source only view (spec 0027 criterion 2).
+    expect(viewFromSetting("source")).toBe("split");
     expect(viewFromSetting("")).toBe("split");
   });
 
   it("writes a note view back as the saved word", () => {
-    expect(settingFromView("source")).toBe("source");
     expect(settingFromView("split")).toBe("split");
     expect(settingFromView("rendered")).toBe("page");
   });

@@ -421,3 +421,27 @@ describe("shell copy", () => {
     ).toBe("Created wyklad-copy.typ");
   });
 });
+
+// covers: spec 0027 criterion 6
+describe("the removed source only view", () => {
+  it("leaves no message of its own and keeps the other source messages", () => {
+    for (const [language, messages] of [
+      ["pl", polish],
+      ["en", english],
+    ] as const) {
+      const removed = [
+        "view_source",
+        "view_source_mode",
+        "settings_view_source",
+      ].filter((key) => key in messages);
+      expect(removed, language).toEqual([]);
+      for (const kept of [
+        "float_tb_edit_source",
+        "tbl_show_source",
+        "settings_preview_source",
+      ]) {
+        expect(messages, language).toHaveProperty(kept);
+      }
+    }
+  });
+});

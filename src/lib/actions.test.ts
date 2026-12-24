@@ -87,7 +87,6 @@ describe("action registry", () => {
       "search-notes": "Ctrl+Shift+F",
       "view-split": "Ctrl+Alt+D",
       "view-page": "Ctrl+Alt+R",
-      "view-source": "Ctrl+Alt+K",
       "format:bullet": "Ctrl+Shift+8",
       "format:numbered": "Ctrl+Shift+7",
       "save-as": "Ctrl+Shift+S",
@@ -203,6 +202,33 @@ describe("action registry", () => {
     expect(ids).not.toContain("appearance");
     const settings = ACTION_SPECS.find((spec) => spec.id === "settings");
     expect(settings?.key).toBe("Ctrl+,");
+  });
+
+  // covers: spec 0027 criterion 1
+  it("offers only the Page and Split views and leaves Ctrl+Alt+K free", () => {
+    const labels = new Proxy({} as Record<LabelKey, string>, {
+      get: (_, name) => String(name),
+    });
+    const groups = new Proxy({} as Record<ActionGroup, string>, {
+      get: (_, name) => String(name),
+    });
+    const views = (ids: string[]) => ids.filter((id) => id.startsWith("view-"));
+    expect(views(ACTION_SPECS.map((spec) => spec.id))).toEqual([
+      "view-page",
+      "view-split",
+    ]);
+    expect(
+      views(paletteCommands(labels, groups).map((entry) => entry.id)),
+    ).toEqual(["view-page", "view-split"]);
+    expect(views(shortcutRows().map((entry) => entry.id))).toEqual([
+      "view-page",
+      "view-split",
+    ]);
+    expect(
+      windowActionId(
+        key({ ctrlKey: true, altKey: true, code: "KeyK", key: "k" }),
+      ),
+    ).toBe(null);
   });
 
   it("puts the same shortcuts on the sheet and the formatting toolbar", () => {
