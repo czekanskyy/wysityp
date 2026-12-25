@@ -2133,12 +2133,34 @@ entrypoint = \"lib.typ\"
         let cached = Arc::downgrade(&remembered(7001));
         assert!(cached.upgrade().is_some(), "nothing was cached");
         let mut pictures = Pictures::with_cache_budget(90_000);
-        let drawn = pictures.draw(&document, &[0, 1, 2], 1.0, &[]);
+        // Every density makes buffers of its own, so each passes the budget.
+        for density in [1.0, 1.1, 1.2, 1.3, 1.4] {
+            let drawn = pictures.draw(&document, &[0, 1, 2], density, &[]);
+            assert_eq!(pages_of(&drawn.patches), [0, 1, 2]);
+            assert!(drawn.undrawn.is_empty());
+        }
 
-        assert_eq!(pages_of(&drawn.patches), [0, 1, 2]);
-        assert!(drawn.undrawn.is_empty());
-        assert_eq!(pictures.freed(), 1);
+        assert!(pictures.freed() >= 4, "{}", pictures.freed());
         assert!(cached.upgrade().is_none(), "the caches still hold");
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn freeing_the_draw_caches_spares_what_was_just_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request(THREE_GRADIENTS, 1, 1.0));
+        let document = engine.shown_document().expect("a shown document");
+        // Other tests age the same caches while this one runs, so it has a
+        // few tries. Dropping everything would fail all of them.
+        let spared = (0..20).any(|attempt| {
+            let used = Arc::downgrade(&remembered(8000 + attempt));
+            let mut pictures = Pictures::with_cache_budget(90_000);
+            pictures.draw(&document, &[0, 1, 2], 1.0, &[]);
+            assert_eq!(pictures.freed(), 1);
+            used.upgrade().is_some()
+        });
+        assert!(spared, "what was just used was dropped");
     }
 
     // covers: spec 0027 criterion 52
