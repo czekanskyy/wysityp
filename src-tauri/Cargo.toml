@@ -58,3 +58,9 @@ strip = true
 
 [dev-dependencies]
 tempfile = "3"
+
+# A copy with one change, the memoized search for a figure's kind (spec 0027,
+# D24). See vendor/typst-library/WYSITYP-CHANGES.md. Drop it once a Typst
+# release has a fix.
+[patch.crates-io]
+typst-library = { path = "vendor/typst-library" }
