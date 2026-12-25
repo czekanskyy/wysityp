@@ -4,7 +4,7 @@
 //! The page says which picture it holds for each page, and gets the rectangle
 //! that differs from exactly that picture, or the whole page.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -16,7 +16,7 @@ use typst_layout::{Page, PagedDocument};
 use typst_render::{RenderOptions, render};
 use typst_utils::Scalar;
 
-use crate::page_guard::{LIMITS, fits};
+use crate::page_guard::{Buffers, LIMITS, buffers};
 
 /// The most pixels one page picture may have. A denser request is drawn at a
 /// lower density.
@@ -36,6 +36,9 @@ const DENSITIES: (f64, f64) = (0.1, 8.0);
 const MAX_PAGE_POINTS: f64 = 1e6;
 /// The most bytes of pictures kept between answers.
 const MAX_KEPT_BYTES: usize = 1 << 28;
+/// The most bytes of textures, gradients and glyph bitmaps that drawing
+/// leaves in the memoized caches before they are freed.
+const MAX_CACHED_BYTES: u64 = 1 << 29;
 
 /// One picture the page holds on screen.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -136,20 +139,23 @@ fn measure(page: &Page, wanted: f64) -> Option<(f64, u64)> {
     Some((density, side(width) * side(height)))
 }
 
+/// What drawing the page caches, or none when it asks for too large a buffer.
+fn inspect(page: &Page, density: f64) -> Option<Buffers> {
+    catch_unwind(AssertUnwindSafe(|| buffers(page, density, LIMITS)))
+        .ok()
+        .flatten()
+}
+
 /// The picture of a page as opaque RGBA. A page with no fill is put on white,
 /// as a PDF viewer shows it.
 ///
-/// There is none when the page asks for too large a buffer, or when
-/// `typst-render` panics on it. It has `unwrap`s that note content reaches, a
-/// tile under one pixel or a transform that flattens among them.
+/// There is none when `typst-render` panics on the page. It has `unwrap`s that
+/// note content reaches, a tile under one pixel or a transform that flattens
+/// among them.
 fn picture(page: &Page, density: f64) -> Option<(u32, u32, Vec<u8>)> {
     // `render` only reads the page, and its memoized caches take a result
     // only once it is whole.
-    catch_unwind(AssertUnwindSafe(|| {
-        fits(page, density, LIMITS).then(|| opaque(page, density))
-    }))
-    .ok()
-    .flatten()
+    catch_unwind(AssertUnwindSafe(|| opaque(page, density))).ok()
 }
 
 fn opaque(page: &Page, density: f64) -> (u32, u32, Vec<u8>) {
@@ -220,6 +226,12 @@ pub struct Drawn {
 pub struct Pictures {
     kept: HashMap<usize, Kept>,
     budget: usize,
+    /// The textures and gradients in the caches, by their keys.
+    cached: HashSet<u128>,
+    /// Their bytes, and roughly those of the glyph bitmaps.
+    cached_bytes: u64,
+    cache_budget: u64,
+    freed: usize,
 }
 
 impl Default for Pictures {
@@ -227,6 +239,10 @@ impl Default for Pictures {
         Self {
             kept: HashMap::new(),
             budget: MAX_KEPT_BYTES,
+            cached: HashSet::new(),
+            cached_bytes: 0,
+            cache_budget: MAX_CACHED_BYTES,
+            freed: 0,
         }
     }
 }
@@ -243,14 +259,17 @@ impl Pictures {
 
     /// A store that frees the draw caches past this many bytes of buffers.
     #[cfg(test)]
-    pub fn with_cache_budget(_bytes: u64) -> Self {
-        Self::default()
+    pub fn with_cache_budget(bytes: u64) -> Self {
+        Self {
+            cache_budget: bytes,
+            ..Self::default()
+        }
     }
 
     /// How often the draw caches were freed.
     #[cfg(test)]
     pub fn freed(&self) -> usize {
-        0
+        self.freed
     }
 
     /// The pages a picture is kept for, in order.
@@ -259,6 +278,28 @@ impl Pictures {
         let mut pages: Vec<usize> = self.kept.keys().copied().collect();
         pages.sort_unstable();
         pages
+    }
+
+    /// Count what drawing a page left in the memoized caches, and free them
+    /// once that passes the budget. `typst-render`'s caches cannot be freed
+    /// apart from those of the compiler, so the next compile starts cold.
+    /// Glyphs are counted for pages drawn whole: what typing redraws is
+    /// freed by the eviction after each compile.
+    fn count(&mut self, buffers: Buffers, whole: bool) {
+        for (key, bytes) in buffers.cached {
+            if self.cached.insert(key) {
+                self.cached_bytes = self.cached_bytes.saturating_add(bytes);
+            }
+        }
+        if whole {
+            self.cached_bytes = self.cached_bytes.saturating_add(buffers.glyphs);
+        }
+        if self.cached_bytes > self.cache_budget {
+            comemo::evict(0);
+            self.cached.clear();
+            self.cached_bytes = 0;
+            self.freed += 1;
+        }
     }
 
     /// What brings the page's pictures of `pages` up to date: nothing for a
@@ -295,7 +336,12 @@ impl Pictures {
             if drawn + count > MAX_ANSWER_PIXELS {
                 break;
             }
+            let Some(buffers) = inspect(page, used) else {
+                out.undrawn.push(index as u32);
+                continue;
+            };
             let Some((width, height, rgba)) = picture(page, used) else {
+                self.count(buffers, true);
                 out.undrawn.push(index as u32);
                 continue;
             };
@@ -311,6 +357,7 @@ impl Pictures {
                 Some(kept) => difference(&kept.rgba, &rgba, width),
                 None => (0, 0, width, height),
             };
+            let whole = base.is_none();
             for line in y..y + h {
                 let at = (line as usize * width as usize + x as usize) * 4;
                 out.pixels.extend_from_slice(&rgba[at..at + w as usize * 4]);
@@ -327,6 +374,7 @@ impl Pictures {
                 page_width: width,
                 page_height: height,
             });
+            self.count(buffers, whole);
             self.kept.insert(
                 index,
                 Kept {
