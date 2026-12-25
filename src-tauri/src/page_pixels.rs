@@ -173,7 +173,7 @@ fn opaque(page: &Page, density: f64) -> (u32, u32, Vec<u8>) {
     let pixmap = render(page, &options);
     let (width, height) = (pixmap.width(), pixmap.height());
     let mut rgba = pixmap.take();
-    for pixel in rgba.chunks_exact_mut(4) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
         let clear = 255 - pixel[3];
         if clear != 0 {
             for channel in pixel {
