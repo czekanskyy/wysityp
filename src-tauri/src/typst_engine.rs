@@ -2146,6 +2146,20 @@ entrypoint = \"lib.typ\"
 
     // covers: spec 0027 criterion 52
     #[test]
+    fn a_page_of_many_budgets_frees_as_much_as_that_many_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request(THREE_GRADIENTS, 1, 1.0));
+        let document = engine.shown_document().expect("a shown document");
+        let cached = Arc::downgrade(&remembered(7002));
+        // One page of 40 000 bytes is more than four budgets of 9 000.
+        let mut pictures = Pictures::with_cache_budget(9_000);
+        pictures.draw(&document, &[0], 1.0, &[]);
+        assert!(cached.upgrade().is_none(), "the caches still hold");
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
     fn freeing_the_draw_caches_spares_what_was_just_used() {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new();
