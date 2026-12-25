@@ -784,6 +784,7 @@ pub async fn typeset_note(
         have,
         first,
         last,
+        ..TypesetRequest::default()
     };
     tauri::async_runtime::spawn_blocking(move || {
         engine.typeset(&root, &note_path, &request, &defaults)

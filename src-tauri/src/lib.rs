@@ -11,6 +11,7 @@ mod media;
 mod metadata;
 mod packages;
 mod page_map;
+mod page_pixels;
 mod refs;
 mod settings;
 mod spellcheck;

@@ -383,6 +383,49 @@ export type PageInfo = {
 	height: number | null,
 };
 
+/**  A rectangle of RGBA pixels of one page. Lengths are pixels. */
+export type PagePatch = PagePatch_Serialize | PagePatch_Deserialize;
+
+/**  A rectangle of RGBA pixels of one page. Lengths are pixels. */
+export type PagePatch_Deserialize = {
+	page: number,
+	/**  The hash of the page once the rectangle is in place. */
+	hash: string,
+	/**
+	 *  The hash of the picture the rectangle goes over, or none when the
+	 *  rectangle is the whole page.
+	 */
+	base?: string | null,
+	/**  The pixels per point the page asked for, as Rust read them. */
+	density: number | null,
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+	page_width: number,
+	page_height: number,
+};
+
+/**  A rectangle of RGBA pixels of one page. Lengths are pixels. */
+export type PagePatch_Serialize = {
+	page: number,
+	/**  The hash of the page once the rectangle is in place. */
+	hash: string,
+	/**
+	 *  The hash of the picture the rectangle goes over, or none when the
+	 *  rectangle is the whole page.
+	 */
+	base: string | null,
+	/**  The pixels per point the page asked for, as Rust read them. */
+	density: number | null,
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+	page_width: number,
+	page_height: number,
+};
+
 /**  A point on one page. */
 export type PagePlace = {
 	page: number,
@@ -629,6 +672,8 @@ export type TypesetResult_Deserialize = {
 	caret?: PagePlace | null,
 	diagnostics: RenderDiagnostic[],
 	timings: TypesetTimings,
+	/**  What changed in the pictures of the pages in view. */
+	patches: PagePatch_Deserialize[],
 };
 
 export type TypesetResult_Serialize = {
@@ -640,6 +685,8 @@ export type TypesetResult_Serialize = {
 	caret: PagePlace | null,
 	diagnostics: RenderDiagnostic[],
 	timings: TypesetTimings,
+	/**  What changed in the pictures of the pages in view. */
+	patches: PagePatch_Serialize[],
 };
 
 /**  Where the time of one typeset went in Rust, for the latency report. */

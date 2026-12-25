@@ -127,6 +127,13 @@ export const api = {
       ),
     );
   },
+  async pagePixels(
+    _revision: number,
+    _pages: number[],
+    _density: number,
+  ): Promise<{ patches: { page: number; pixels: Uint8ClampedArray }[] }> {
+    return { patches: [] };
+  },
   async pageHit(revision: number, page: number, x: number, y: number) {
     return unwrap(await commands.pageHit(revision, page, x, y));
   },
