@@ -23,7 +23,7 @@ use typst_utils::LazyHash;
 use crate::error::{AppError, AppResult};
 use crate::packages::PackageSource;
 use crate::page_map::{PageHit, PagePlace, Shown};
-use crate::page_pixels::{self, HeldPicture, PagePatch, PagePictures, Pictures};
+use crate::page_pixels::{self, Drawn, HeldPicture, PagePatch, PagePictures, Pictures};
 use crate::settings::PdfDefaults;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -443,7 +443,9 @@ impl Engine {
         };
         if let Some(shown) = self.shown().filter(|shown| shown.revision == revision) {
             let pages = page_pixels::chosen(pages, shown.document.pages().len());
-            (answer.patches, answer.pixels) = self.draw(&shown.document, &pages, density, &[]);
+            let drawn = self.draw(&shown.document, &pages, density, &[]);
+            (answer.patches, answer.pixels) = (drawn.patches, drawn.pixels);
+            answer.undrawn = drawn.undrawn;
         }
         answer
     }
@@ -454,7 +456,7 @@ impl Engine {
         pages: &[usize],
         density: f64,
         held: &[HeldPicture],
-    ) -> (Vec<PagePatch>, Vec<u8>) {
+    ) -> Drawn {
         // A poisoned lock still holds whole pictures, and the page names the
         // one it has before any of them is used.
         let mut pictures = self.pictures.lock().unwrap_or_else(|err| err.into_inner());
@@ -528,8 +530,9 @@ impl Engine {
                 }
                 let view: Vec<usize> =
                     page_pixels::view(request.first, request.last, result.pages.len()).collect();
-                (result.patches, result.pixels) =
-                    self.draw(&document, &view, request.density, &request.held);
+                let drawn = self.draw(&document, &view, request.density, &request.held);
+                (result.patches, result.pixels) = (drawn.patches, drawn.pixels);
+                result.undrawn = drawn.undrawn;
                 result.timings.draw_ms = millis(drawing.elapsed());
 
                 let shown = Arc::new(Shown::new(
@@ -792,7 +795,8 @@ impl Default for Engine {
 mod tests {
     use super::*;
     use crate::files::SAMPLE_TEXT;
-    use crate::page_pixels::{Limits, MAX_PAGE_PIXELS, Pictures, fits};
+    use crate::page_guard::{Limits, fits};
+    use crate::page_pixels::{MAX_PAGE_PIXELS, Pictures};
     use typst_library::visualize::{CurveItem, Geometry};
 
     #[test]
@@ -1925,7 +1929,11 @@ entrypoint = \"lib.typ\"
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new();
         let note = |middle: &str| format!("A\n#pagebreak()\nB {middle}\n#pagebreak()\nC");
-        let first = typed(&engine, dir.path(), &request(&note(""), 1, 1.0));
+        let all_in_view = |note: &str, revision| TypesetRequest {
+            last: u32::MAX,
+            ..request(note, revision, 1.0)
+        };
+        let first = typed(&engine, dir.path(), &all_in_view(&note(""), 1));
         assert_eq!(
             pages_of(&first.patches),
             [0, 1, 2],
@@ -1935,7 +1943,7 @@ entrypoint = \"lib.typ\"
         let held: Vec<HeldPicture> = first.patches.iter().map(holding).collect();
 
         let bad = "#skew(ax: 45deg, ay: 45deg)[#box[#box[x]]]";
-        let mut broken = request(&note(bad), 2, 1.0);
+        let mut broken = all_in_view(&note(bad), 2);
         broken.held = held.clone();
         let second = survives(&engine, dir.path(), &broken).expect("drawing panicked");
         assert_eq!(second.undrawn, [1]);
@@ -1945,7 +1953,7 @@ entrypoint = \"lib.typ\"
         assert_eq!(pages_of(&all.patches), [0, 2]);
         assert_eq!(all.undrawn, [1]);
 
-        let mut mended = request(&note("ż"), 3, 1.0);
+        let mut mended = all_in_view(&note("ż"), 3);
         mended.held = held;
         let third = typed(&engine, dir.path(), &mended);
         let (patch, _) = patch_of(&third.patches, &third.pixels, 1).expect("page 2");

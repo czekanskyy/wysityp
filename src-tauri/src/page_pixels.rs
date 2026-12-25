@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -14,6 +15,8 @@ use tauri::ipc::{InvokeResponseBody, IpcResponse};
 use typst_layout::{Page, PagedDocument};
 use typst_render::{RenderOptions, render};
 use typst_utils::Scalar;
+
+use crate::page_guard::{LIMITS, fits};
 
 /// The most pixels one page picture may have. A denser request is drawn at a
 /// lower density.
@@ -28,6 +31,11 @@ const MAX_PAGES: usize = 32;
 const NEAR: u32 = 2;
 /// The pixels per point a page may ask for.
 const DENSITIES: (f64, f64) = (0.1, 8.0);
+/// The longest side of a page, in points, that is drawn. Far past it, sides
+/// stop being finite in the `f32` that `typst-render` counts in.
+const MAX_PAGE_POINTS: f64 = 1e6;
+/// The most bytes of pictures kept between answers.
+const MAX_KEPT_BYTES: usize = 1 << 28;
 
 /// One picture the page holds on screen.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -113,9 +121,38 @@ pub fn chosen(asked: &[u32], pages: usize) -> Vec<usize> {
     chosen
 }
 
+/// The density a page is drawn at and the pixels of its picture, or none for
+/// a page whose size cannot be drawn.
+fn measure(page: &Page, wanted: f64) -> Option<(f64, u64)> {
+    let size = page.frame.size();
+    let (width, height) = (size.x.to_pt(), size.y.to_pt());
+    let sane = |side: f64| side > 0.0 && side <= MAX_PAGE_POINTS;
+    if !sane(width) || !sane(height) {
+        return None;
+    }
+    let density = drawn_density(wanted, width, height);
+    // Each side is rounded as `render` rounds it, in `f32`.
+    let side = |length: f64| (density as f32 * length as f32).round().max(1.0) as u64;
+    Some((density, side(width) * side(height)))
+}
+
 /// The picture of a page as opaque RGBA. A page with no fill is put on white,
 /// as a PDF viewer shows it.
-fn picture(page: &Page, density: f64) -> (u32, u32, Vec<u8>) {
+///
+/// There is none when the page asks for too large a buffer, or when
+/// `typst-render` panics on it. It has `unwrap`s that note content reaches, a
+/// tile under one pixel or a transform that flattens among them.
+fn picture(page: &Page, density: f64) -> Option<(u32, u32, Vec<u8>)> {
+    // `render` only reads the page, and its memoized caches take a result
+    // only once it is whole.
+    catch_unwind(AssertUnwindSafe(|| {
+        fits(page, density, LIMITS).then(|| opaque(page, density))
+    }))
+    .ok()
+    .flatten()
+}
+
+fn opaque(page: &Page, density: f64) -> (u32, u32, Vec<u8>) {
     let options = RenderOptions {
         pixel_per_pt: Scalar::new(density),
         ..RenderOptions::default()
@@ -169,31 +206,39 @@ struct Kept {
     rgba: Vec<u8>,
 }
 
-/// The most bytes the buffers a page needs beside its picture may take.
-#[derive(Debug, Clone, Copy)]
-pub struct Limits {
-    /// Any one buffer.
-    pub one: u64,
-    /// All the buffers that stay cached after the page is drawn.
-    pub all: u64,
-}
-
-/// Whether drawing this page stays within the limits.
-pub fn fits(_page: &Page, _density: f64, _limits: Limits) -> bool {
-    true
+/// What one drawing of pages brings.
+#[derive(Default)]
+pub struct Drawn {
+    pub patches: Vec<PagePatch>,
+    /// The rectangles of `patches`, one after another.
+    pub pixels: Vec<u8>,
+    /// Pages that could not be drawn.
+    pub undrawn: Vec<u32>,
 }
 
 /// The last pictures of the pages near the window, by page index.
-#[derive(Default)]
 pub struct Pictures {
     kept: HashMap<usize, Kept>,
+    budget: usize,
+}
+
+impl Default for Pictures {
+    fn default() -> Self {
+        Self {
+            kept: HashMap::new(),
+            budget: MAX_KEPT_BYTES,
+        }
+    }
 }
 
 impl Pictures {
     /// A store that keeps at most this many bytes of pictures.
     #[cfg(test)]
-    pub fn with_budget(_bytes: usize) -> Self {
-        Self::default()
+    pub fn with_budget(bytes: usize) -> Self {
+        Self {
+            budget: bytes,
+            ..Self::default()
+        }
     }
 
     /// The pages a picture is kept for, in order.
@@ -206,7 +251,8 @@ impl Pictures {
 
     /// What brings the page's pictures of `pages` up to date: nothing for a
     /// page it already holds, the changed rectangle when it holds the picture
-    /// kept here, and the whole page otherwise. `pages` come from [`view`] or
+    /// kept here, and the whole page otherwise. A page that cannot be drawn is
+    /// named, and its kept picture stays. `pages` come from [`view`] or
     /// [`chosen`].
     pub fn draw(
         &mut self,
@@ -214,13 +260,13 @@ impl Pictures {
         pages: &[usize],
         density: f64,
         held: &[HeldPicture],
-    ) -> (Vec<PagePatch>, Vec<u8>) {
+    ) -> Drawn {
         let wanted = wanted_density(density);
         let held: HashMap<u32, (&str, f64)> = held
             .iter()
             .map(|h| (h.page, (h.hash.as_str(), wanted_density(h.density))))
             .collect();
-        let (mut patches, mut pixels, mut drawn) = (Vec::new(), Vec::new(), 0);
+        let (mut out, mut drawn) = (Drawn::default(), 0);
         for &index in pages {
             let Some(page) = document.pages().get(index) else {
                 continue;
@@ -230,17 +276,19 @@ impl Pictures {
             if on_screen == Some((hash.as_str(), wanted)) {
                 continue;
             }
-            let size = page.frame.size();
-            let used = drawn_density(wanted, size.x.to_pt(), size.y.to_pt());
-            // `render` rounds each side the same way, and fails on neither.
-            let count = (used * size.x.to_pt()).round().max(1.0) as u64
-                * (used * size.y.to_pt()).round().max(1.0) as u64;
+            let Some((used, count)) = measure(page, wanted) else {
+                out.undrawn.push(index as u32);
+                continue;
+            };
             if drawn + count > MAX_ANSWER_PIXELS {
                 break;
             }
+            let Some((width, height, rgba)) = picture(page, used) else {
+                out.undrawn.push(index as u32);
+                continue;
+            };
             drawn += count;
 
-            let (width, height, rgba) = picture(page, used);
             let base = self.kept.get(&index).filter(|kept| {
                 on_screen == Some((kept.hash.as_str(), kept.density))
                     && kept.density == wanted
@@ -253,9 +301,9 @@ impl Pictures {
             };
             for line in y..y + h {
                 let at = (line as usize * width as usize + x as usize) * 4;
-                pixels.extend_from_slice(&rgba[at..at + w as usize * 4]);
+                out.pixels.extend_from_slice(&rgba[at..at + w as usize * 4]);
             }
-            patches.push(PagePatch {
+            out.patches.push(PagePatch {
                 page: index as u32,
                 hash: hash.clone(),
                 base: base.map(|kept| kept.hash.clone()),
@@ -277,17 +325,33 @@ impl Pictures {
                 },
             );
         }
-        (patches, pixels)
+        out
     }
 
-    /// Forget the pictures of pages far from `pages`.
+    /// Forget the pictures of pages far from every one of `pages`, and then
+    /// the farthest ones until the rest fit the byte budget.
     pub fn keep_near(&mut self, pages: &[usize]) {
-        let (Some(&low), Some(&high)) = (pages.iter().min(), pages.iter().max()) else {
+        if pages.is_empty() {
             return;
-        };
-        let near = NEAR as usize;
-        let (low, high) = (low.saturating_sub(near), high + near);
-        self.kept.retain(|page, _| (low..=high).contains(page));
+        }
+        let distance = |page: usize| pages.iter().map(|&asked| page.abs_diff(asked)).min();
+        let mut near: Vec<(usize, usize)> = self
+            .kept
+            .keys()
+            .filter_map(|&page| Some((distance(page)?, page)))
+            .filter(|&(away, _)| away <= NEAR as usize)
+            .collect();
+        near.sort_unstable();
+        let mut bytes = 0;
+        let keep: Vec<usize> = near
+            .into_iter()
+            .map(|(_, page)| page)
+            .take_while(|page| {
+                bytes += self.kept[page].rgba.len();
+                bytes <= self.budget
+            })
+            .collect();
+        self.kept.retain(|page, _| keep.contains(page));
     }
 }
 

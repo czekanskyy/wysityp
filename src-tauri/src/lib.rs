@@ -10,6 +10,7 @@ mod math_render;
 mod media;
 mod metadata;
 mod packages;
+mod page_guard;
 mod page_map;
 mod page_pixels;
 mod refs;

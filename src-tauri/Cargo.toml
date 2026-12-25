@@ -53,7 +53,9 @@ comemo = "0.5"
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+# Unwinding, so that a panic of `typst-render` on note content is caught and
+# leaves one page undrawn instead of closing the app.
+panic = "unwind"
 strip = true
 
 [dev-dependencies]
