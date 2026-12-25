@@ -39,9 +39,9 @@ const MAX_KEPT_BYTES: usize = 1 << 28;
 /// The most bytes of textures, gradients and glyph bitmaps that drawing adds
 /// to the memoized caches before the old entries are freed.
 const MAX_CACHED_BYTES: u64 = 1 << 28;
-/// The evictions an unused entry outlives when the caches are freed, so at
-/// most about four budgets of bytes stay. The compiler's caches are freed by
-/// the same call. At 1 or less the next compile of the heavy fixture took
+/// The evictions an unused entry outlives. The caches are aged once for each
+/// budget of new bytes, so about four budgets and the last page's own buffers
+/// stay at most. The compiler's caches are aged by the same call. At 1 or less the next compile of the heavy fixture took
 /// 700 ms in place of 40, and at 3 it took no longer than before.
 const SPARED_AGE: usize = 3;
 
@@ -300,7 +300,11 @@ impl Pictures {
             self.cached_bytes = self.cached_bytes.saturating_add(buffers.glyphs);
         }
         if self.cached_bytes > self.cache_budget {
-            comemo::evict(SPARED_AGE);
+            // A page of several budgets ages them as far as several pages.
+            let budgets = self.cached_bytes / self.cache_budget.max(1);
+            for _ in 0..budgets.min(SPARED_AGE as u64 + 1) {
+                comemo::evict(SPARED_AGE);
+            }
             self.cached.clear();
             self.cached_bytes = 0;
             self.freed += 1;
