@@ -344,12 +344,10 @@ impl Synthesize for Packed<FigureElem> {
         let numbering = elem.numbering.get_ref(styles);
 
         // Determine the figure's kind.
-        let kind = elem.kind.get_cloned(styles).unwrap_or_else(|| {
-            elem.body
-                .query_first_naive(&Selector::can::<dyn Figurable>())
-                .map(|elem| FigureKind::Elem(elem.func()))
-                .unwrap_or_else(|| FigureKind::Elem(ImageElem::ELEM))
-        });
+        let kind = elem
+            .kind
+            .get_cloned(styles)
+            .unwrap_or_else(|| FigureKind::Elem(detect_kind(&elem.body)));
 
         // Resolve the supplement.
         let supplement = match elem.supplement.get_ref(styles).as_ref() {
@@ -676,3 +674,14 @@ cast! {
 ///
 /// This trait is used to determine the type of a figure.
 pub trait Figurable {}
+
+/// The element a figure's body is about.
+///
+/// Changed by WYSITyp (see `WYSITYP-CHANGES.md`): memoized, because the search
+/// visits the whole body, and the content caches its own hash.
+#[comemo::memoize]
+fn detect_kind(body: &Content) -> Element {
+    body.query_first_naive(&Selector::can::<dyn Figurable>())
+        .map(|elem| elem.func())
+        .unwrap_or(ImageElem::ELEM)
+}
