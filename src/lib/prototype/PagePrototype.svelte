@@ -41,6 +41,10 @@
     frames: number;
     pictures: number;
     kilobytes: number;
+    /** Further requests for pages the first answer did not bring. */
+    fetches: number;
+    /** 1 when the sample ended without the caret's page painted. */
+    missed: number;
   };
 
   let sheets = $state<Sheet[]>([]);
@@ -59,6 +63,8 @@
   let density = SCALE * window.devicePixelRatio;
   const canvases: (HTMLCanvasElement | undefined)[] = [];
   const held: (Held | undefined)[] = [];
+  /** Pages that could not be drawn, which are not asked for again. */
+  const undrawn: ({ hash: string; asked: number } | undefined)[] = [];
   let redraw = false;
   let pending: number[] = [];
   let samples: Sample[] = [];
@@ -121,8 +127,12 @@
 
   /** True when the canvas of this page does not show it as asked. */
   function lacks(page: number): boolean {
+    const hash = sheets[page]?.hash;
+    if (hash === undefined) return false;
+    const failed = undrawn[page];
+    if (failed?.hash === hash && failed.asked === density) return false;
     const picture = held[page];
-    return picture?.hash !== sheets[page].hash || picture.asked !== density;
+    return picture?.hash !== hash || picture.asked !== density;
   }
 
   function canvasAt(node: HTMLCanvasElement, page: number) {
@@ -138,8 +148,13 @@
   /**
    * Put the patches on their canvases. A rectangle goes only over the very
    * picture it was compared with. Otherwise the page is asked for whole.
+   * Answers with how many were put.
    */
-  function paint(patches: Patch[], asked: number) {
+  function paint(patches: Patch[], failed: number[], asked: number): number {
+    let put = 0;
+    for (const page of failed) {
+      undrawn[page] = { hash: sheets[page]?.hash, asked };
+    }
     for (const patch of patches) {
       const canvas = canvases[patch.page];
       const context = canvas?.getContext("2d");
@@ -159,29 +174,49 @@
         context.putImageData(image, patch.x, patch.y);
       }
       held[patch.page] = { hash: patch.hash, density: shownDensity, asked };
+      put += 1;
     }
     // A page that changed and got no patch, being out of view, is left empty
-    // rather than out of date.
+    // rather than out of date. A page that cannot be drawn keeps its last
+    // picture.
     for (const [page, picture] of held.entries()) {
       if (!picture || picture.hash === sheets[page]?.hash) continue;
+      if (undrawn[page] && undrawn[page].hash === sheets[page]?.hash) continue;
       const canvas = canvases[page];
       if (canvas) canvas.width = canvas.width;
       held[page] = undefined;
     }
+    return put;
+  }
+
+  /**
+   * Ask for the pages in view, and the caret's, that the canvases do not show
+   * yet, until they do or an answer brings nothing. A compile can move the
+   * layout, and the student can scroll or move the caret while one runs.
+   * Answers with the number of requests made.
+   */
+  async function fill(): Promise<number> {
+    let fetches = 0;
+    while (sheets.length > 0) {
+      const [first, last] = inView();
+      const near: number[] = [];
+      for (let page = first; page <= last; page += 1) near.push(page);
+      if (caret && (caret.page < first || caret.page > last)) {
+        near.push(caret.page);
+      }
+      const pages = near.filter(lacks);
+      if (pages.length === 0) break;
+      const asked = density;
+      const answer = await api.pagePixels(shownRevision, pages, asked);
+      fetches += 1;
+      if (answer.revision !== shownRevision) break;
+      if (paint(answer.patches, answer.undrawn, asked) === 0) break;
+    }
+    return fetches;
   }
 
   async function drawAgain() {
-    if (view.state.doc.toString() !== shownSource || sheets.length === 0)
-      return;
-    const [first, last] = inView();
-    const pages = [];
-    for (let page = first; page <= last; page += 1) {
-      if (lacks(page)) pages.push(page);
-    }
-    if (pages.length === 0) return;
-    const asked = density;
-    const answer = await api.pagePixels(shownRevision, pages, asked);
-    if (answer.revision === shownRevision) paint(answer.patches, asked);
+    if (view.state.doc.toString() === shownSource) await fill();
   }
 
   /** One compile at a time, and the newest text wins. */
@@ -233,8 +268,10 @@
       shownRevision = result.revision;
       shownSource = source;
       await tick();
-      paint(result.patches, asked);
+      paint(result.patches, result.undrawn, asked);
+      const fetches = await fill();
       const painted = performance.now();
+      const missed = caret && lacks(caret.page) ? 1 : 0;
       await nextFrame();
       const framed = await nextFrame();
 
@@ -257,6 +294,8 @@
           frames: framed - painted,
           pictures: result.patches.length,
           kilobytes,
+          fetches,
+          missed,
         });
       }
     }
@@ -353,6 +392,8 @@
       "frames",
       "pictures",
       "kilobytes",
+      "fetches",
+      "missed",
     ] as const;
     return {
       keys: taken.length,
