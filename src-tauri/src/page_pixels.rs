@@ -36,9 +36,14 @@ const DENSITIES: (f64, f64) = (0.1, 8.0);
 const MAX_PAGE_POINTS: f64 = 1e6;
 /// The most bytes of pictures kept between answers.
 const MAX_KEPT_BYTES: usize = 1 << 28;
-/// The most bytes of textures, gradients and glyph bitmaps that drawing
-/// leaves in the memoized caches before they are freed.
-const MAX_CACHED_BYTES: u64 = 1 << 29;
+/// The most bytes of textures, gradients and glyph bitmaps that drawing adds
+/// to the memoized caches before the old entries are freed.
+const MAX_CACHED_BYTES: u64 = 1 << 28;
+/// The evictions an unused entry outlives when the caches are freed, so at
+/// most about four budgets of bytes stay. The compiler's caches are freed by
+/// the same call. At 1 or less the next compile of the heavy fixture took
+/// 700 ms in place of 40, and at 3 it took no longer than before.
+const SPARED_AGE: usize = 3;
 
 /// One picture the page holds on screen.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -280,9 +285,9 @@ impl Pictures {
         pages
     }
 
-    /// Count what drawing a page left in the memoized caches, and free them
-    /// once that passes the budget. `typst-render`'s caches cannot be freed
-    /// apart from those of the compiler, so the next compile starts cold.
+    /// Count what drawing a page left in the memoized caches, and free the old
+    /// entries once that passes the budget. `typst-render`'s caches cannot be
+    /// freed apart from those of the compiler.
     /// Glyphs are counted for pages drawn whole: what typing redraws is
     /// freed by the eviction after each compile.
     fn count(&mut self, buffers: Buffers, whole: bool) {
@@ -295,7 +300,7 @@ impl Pictures {
             self.cached_bytes = self.cached_bytes.saturating_add(buffers.glyphs);
         }
         if self.cached_bytes > self.cache_budget {
-            comemo::evict(0);
+            comemo::evict(SPARED_AGE);
             self.cached.clear();
             self.cached_bytes = 0;
             self.freed += 1;
