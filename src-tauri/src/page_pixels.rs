@@ -40,9 +40,11 @@ const MAX_KEPT_BYTES: usize = 1 << 28;
 /// to the memoized caches before the old entries are freed.
 const MAX_CACHED_BYTES: u64 = 1 << 28;
 /// The evictions an unused entry outlives. The caches are aged once for each
-/// budget of new bytes, so about four budgets and the last page's own buffers
-/// stay at most. The compiler's caches are aged by the same call. At 1 or less the next compile of the heavy fixture took
-/// 700 ms in place of 40, and at 3 it took no longer than before.
+/// whole budget of new bytes, the rest is dropped from the count, so what stays
+/// can reach nearly twice four budgets. The compiler's caches are aged by the
+/// same call. At 1 or less the next compile of the heavy fixture took 700 ms in
+/// place of 40. At 3 one or two evictions cost nothing, but four with no compile
+/// between them still throw the compiler's entries out.
 const SPARED_AGE: usize = 3;
 
 /// One picture the page holds on screen.
