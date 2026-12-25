@@ -2029,6 +2029,149 @@ entrypoint = \"lib.typ\"
         assert!(result.undrawn.is_empty());
     }
 
+    /// Whether the first page of `source` is drawn at one pixel per point
+    /// within these limits.
+    fn within(source: &str, limits: Limits) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let result = typed(&engine, dir.path(), &request(source, 1, 0.1));
+        let document = engine.shown_document();
+        let document = document.unwrap_or_else(|| panic!("{:?}", result.diagnostics));
+        fits(&document.pages()[0], 1.0, limits)
+    }
+
+    /// A square of 100 pt filled with `levels` tiles of 100 pt, each inside
+    /// the one before.
+    fn nested_tiles(levels: u32) -> String {
+        format!(
+            "#set page(width: 100pt, height: 100pt, margin: 0pt)\n#let p = red\n#for _ in range({levels}) {{ p = tiling(size: (100pt, 100pt), rect(fill: p)) }}\n#rect(width: 100pt, height: 100pt, fill: p)"
+        )
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn tiles_inside_tiles_count_together() {
+        // Each tile is 40 000 bytes, and all of them are held at once.
+        let limits = Limits {
+            one: 100_000,
+            all: 1 << 20,
+        };
+        assert!(within(&nested_tiles(2), limits));
+        assert!(!within(&nested_tiles(3), limits));
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_clip_mask_held_around_a_tile_counts_with_it() {
+        let limits = Limits {
+            one: 45_000,
+            all: 1 << 20,
+        };
+        let tiled =
+            "#rect(width: 100pt, height: 100pt, fill: tiling(size: (100pt, 100pt), rect()))";
+        let page = "#set page(width: 100pt, height: 100pt, margin: 0pt)\n";
+        assert!(within(&format!("{page}{tiled}"), limits));
+        // The mask of the clip is another 10 000 bytes.
+        assert!(!within(
+            &format!("{page}#box(clip: true, {})", &tiled[1..]),
+            limits
+        ));
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn tiles_nest_four_deep_and_no_deeper() {
+        let limits = Limits {
+            one: 1 << 20,
+            all: 1 << 20,
+        };
+        assert!(within(&nested_tiles(4), limits));
+        assert!(!within(&nested_tiles(5), limits));
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn gradients_that_are_cached_apart_are_counted_apart() {
+        let limits = Limits {
+            one: 1 << 20,
+            all: 100_000,
+        };
+        let note = |sign: &str| {
+            let mut note = String::from("#set page(width: 100pt, height: 400pt, margin: 0pt)\n");
+            for width in ["99.2", "99.4", "99.6"] {
+                note.push_str(&format!(
+                    "#rect(width: {sign}{width}pt, height: 100pt, fill: gradient.linear(red, blue))\n"
+                ));
+            }
+            note
+        };
+        // Each buffer is 100 by 100 pixels. Widths that round up to the same
+        // one share it, unless they are negative: then the exact width is in
+        // the cache key too.
+        assert!(within(&note(""), limits));
+        assert!(!within(&note("-"), limits));
+    }
+
+    #[comemo::memoize]
+    fn remembered(value: u64) -> Arc<u64> {
+        Arc::new(value)
+    }
+
+    /// Three pages of 100 pt with a gradient of their own, 40 000 bytes each
+    /// at one pixel per point.
+    const THREE_GRADIENTS: &str = "#set page(width: 100pt, height: 100pt, margin: 0pt)\n#for colour in (blue, green, black) { rect(width: 100pt, height: 100pt, fill: gradient.linear(red, colour)) }";
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn the_draw_caches_are_freed_past_their_budget_and_every_page_is_drawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request(THREE_GRADIENTS, 1, 1.0));
+        let document = engine.shown_document().expect("a shown document");
+        assert_eq!(document.pages().len(), 3);
+
+        let cached = Arc::downgrade(&remembered(7001));
+        assert!(cached.upgrade().is_some(), "nothing was cached");
+        let mut pictures = Pictures::with_cache_budget(90_000);
+        let drawn = pictures.draw(&document, &[0, 1, 2], 1.0, &[]);
+
+        assert_eq!(pages_of(&drawn.patches), [0, 1, 2]);
+        assert!(drawn.undrawn.is_empty());
+        assert_eq!(pictures.freed(), 1);
+        assert!(cached.upgrade().is_none(), "the caches still hold");
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_buffer_drawn_again_is_counted_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request(THREE_GRADIENTS, 1, 1.0));
+        let document = engine.shown_document().expect("a shown document");
+        // The three gradients and nothing else fit.
+        let mut pictures = Pictures::with_cache_budget(130_000);
+        for _ in 0..4 {
+            pictures.draw(&document, &[0, 1, 2], 1.0, &[]);
+        }
+        assert_eq!(pictures.freed(), 0);
+        // Another density makes other buffers.
+        pictures.draw(&document, &[0, 1, 2], 1.5, &[]);
+        assert!(pictures.freed() > 0);
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn glyphs_of_pages_drawn_whole_count_towards_the_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request(&"słowo ".repeat(200), 1, 2.0));
+        let document = engine.shown_document().expect("a shown document");
+        // A thousand glyphs, each some hundreds of bytes as a bitmap.
+        let mut pictures = Pictures::with_cache_budget(100_000);
+        pictures.draw(&document, &[0], 2.0, &[]);
+        assert_eq!(pictures.freed(), 1);
+    }
+
     // covers: spec 0027 criterion 51
     #[test]
     fn a_figure_with_no_kind_is_numbered_by_what_its_body_holds() {

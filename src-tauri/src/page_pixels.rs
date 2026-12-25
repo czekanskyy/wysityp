@@ -241,6 +241,18 @@ impl Pictures {
         }
     }
 
+    /// A store that frees the draw caches past this many bytes of buffers.
+    #[cfg(test)]
+    pub fn with_cache_budget(_bytes: u64) -> Self {
+        Self::default()
+    }
+
+    /// How often the draw caches were freed.
+    #[cfg(test)]
+    pub fn freed(&self) -> usize {
+        0
+    }
+
     /// The pages a picture is kept for, in order.
     #[cfg(test)]
     pub fn kept_pages(&self) -> Vec<usize> {
