@@ -63,6 +63,8 @@ pub struct PagePatch {
 pub struct PagePictures {
     pub revision: u32,
     pub patches: Vec<PagePatch>,
+    /// Pages that could not be drawn. The page keeps what it shows of them.
+    pub undrawn: Vec<u32>,
     #[serde(skip)]
     pub pixels: Vec<u8>,
 }
@@ -167,6 +169,20 @@ struct Kept {
     rgba: Vec<u8>,
 }
 
+/// The most bytes the buffers a page needs beside its picture may take.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// Any one buffer.
+    pub one: u64,
+    /// All the buffers that stay cached after the page is drawn.
+    pub all: u64,
+}
+
+/// Whether drawing this page stays within the limits.
+pub fn fits(_page: &Page, _density: f64, _limits: Limits) -> bool {
+    true
+}
+
 /// The last pictures of the pages near the window, by page index.
 #[derive(Default)]
 pub struct Pictures {
@@ -174,6 +190,20 @@ pub struct Pictures {
 }
 
 impl Pictures {
+    /// A store that keeps at most this many bytes of pictures.
+    #[cfg(test)]
+    pub fn with_budget(_bytes: usize) -> Self {
+        Self::default()
+    }
+
+    /// The pages a picture is kept for, in order.
+    #[cfg(test)]
+    pub fn kept_pages(&self) -> Vec<usize> {
+        let mut pages: Vec<usize> = self.kept.keys().copied().collect();
+        pages.sort_unstable();
+        pages
+    }
+
     /// What brings the page's pictures of `pages` up to date: nothing for a
     /// page it already holds, the changed rectangle when it holds the picture
     /// kept here, and the whole page otherwise. `pages` come from [`view`] or

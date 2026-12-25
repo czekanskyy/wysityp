@@ -455,6 +455,8 @@ export type PagePictures = PagePictures_Serialize | PagePictures_Deserialize;
 export type PagePictures_Deserialize = {
 	revision: number,
 	patches: PagePatch_Deserialize[],
+	/**  Pages that could not be drawn. The page keeps what it shows of them. */
+	undrawn: number[],
 };
 
 /**
@@ -464,6 +466,8 @@ export type PagePictures_Deserialize = {
 export type PagePictures_Serialize = {
 	revision: number,
 	patches: PagePatch_Serialize[],
+	/**  Pages that could not be drawn. The page keeps what it shows of them. */
+	undrawn: number[],
 };
 
 /**  A point on one page. */
@@ -707,6 +711,8 @@ export type TypesetResult_Deserialize = {
 	timings: TypesetTimings,
 	/**  What changed in the pictures of the pages in view. */
 	patches: PagePatch_Deserialize[],
+	/**  Pages in view that could not be drawn. */
+	undrawn: number[],
 };
 
 export type TypesetResult_Serialize = {
@@ -718,6 +724,8 @@ export type TypesetResult_Serialize = {
 	timings: TypesetTimings,
 	/**  What changed in the pictures of the pages in view. */
 	patches: PagePatch_Serialize[],
+	/**  Pages in view that could not be drawn. */
+	undrawn: number[],
 };
 
 /**  Where the time of one typeset went in Rust, for the latency report. */
