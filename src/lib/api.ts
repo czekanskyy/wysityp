@@ -1,4 +1,12 @@
-import { commands, type MathFormula, type SettingChange } from "../bindings";
+import {
+  commands,
+  type HeldPicture,
+  type MathFormula,
+  type PagePatch_Serialize,
+  type PagePictures_Serialize,
+  type SettingChange,
+  type TypesetResult_Serialize,
+} from "../bindings";
 
 type SpectaResult<T> =
   { status: "ok"; data: T } | { status: "error"; error: string };
@@ -16,6 +24,32 @@ function unwrap<T>(value: T | SpectaResult<T>): T {
     return result.data;
   }
   return value as T;
+}
+
+type Patched<T> = Omit<T, "patches"> & {
+  patches: (PagePatch_Serialize & {
+    pixels: Uint8ClampedArray<ArrayBuffer>;
+  })[];
+};
+
+/**
+ * Read a binary answer: the length of the header, the header as JSON, then the
+ * RGBA pixels of its patches one after another.
+ */
+function pixelAnswer<T extends { patches: PagePatch_Serialize[] }>(
+  buffer: ArrayBuffer,
+): Patched<T> {
+  const length = new DataView(buffer).getUint32(0, true);
+  const json = new Uint8Array(buffer, 4, length);
+  const header = JSON.parse(new TextDecoder().decode(json)) as T;
+  let at = 4 + length;
+  const patches = header.patches.map((patch) => {
+    const size = patch.width * patch.height * 4;
+    const pixels = new Uint8ClampedArray(buffer, at, size);
+    at += size;
+    return { ...patch, pixels };
+  });
+  return { ...header, patches };
 }
 
 export const api = {
@@ -111,28 +145,30 @@ export const api = {
     source: string,
     revision: number,
     caret: number | null,
-    have: string[],
+    held: HeldPicture[],
     first: number,
     last: number,
+    density: number,
   ) {
-    return unwrap(
-      await commands.typesetNote(
-        path,
-        source,
-        revision,
-        caret,
-        have,
-        first,
-        last,
+    return pixelAnswer<TypesetResult_Serialize>(
+      unwrap(
+        await commands.typesetNote(
+          path,
+          source,
+          revision,
+          caret,
+          held,
+          first,
+          last,
+          density,
+        ),
       ),
     );
   },
-  async pagePixels(
-    _revision: number,
-    _pages: number[],
-    _density: number,
-  ): Promise<{ patches: { page: number; pixels: Uint8ClampedArray }[] }> {
-    return { patches: [] };
+  async pagePixels(revision: number, pages: number[], density: number) {
+    return pixelAnswer<PagePictures_Serialize>(
+      unwrap(await commands.pagePixels(revision, pages, density)),
+    );
   },
   async pageHit(revision: number, page: number, x: number, y: number) {
     return unwrap(await commands.pageHit(revision, page, x, y));

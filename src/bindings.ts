@@ -41,12 +41,20 @@ export const commands = {
 	/**  Compare the open note with the bytes on disk. Does not change the baseline. */
 	noteChangedOnDisk: (path: string) => typedError<boolean, string>(__TAURI_INVOKE("note_changed_on_disk", { path })),
 	renderNote: (path: string, source: string, revision: number) => typedError<RenderResult, string>(__TAURI_INVOKE("render_note", { path, source, revision })),
-	/**  Typeset the note as the PDF export would write it (spec 0027). */
-	typesetNote: (path: string, source: string, revision: number, caret: number | null, have: string[], first: number, last: number) => typedError<TypesetResult_Serialize, string>(__TAURI_INVOKE("typeset_note", { path, source, revision, caret, have, first, last })),
+	/**
+	 *  Typeset the note as the PDF export would write it (spec 0027). The answer
+	 *  is a `TypesetResult` header with the changed pixels behind it.
+	 */
+	typesetNote: (path: string, source: string, revision: number, caret: number | null, held: HeldPicture[], first: number, last: number, density: number | null) => typedError<ArrayBuffer, string>(__TAURI_INVOKE("typeset_note", { path, source, revision, caret, held, first, last, density })),
 	/**  What a click on the shown page leads to. */
 	pageHit: (revision: number, page: number, x: number | null, y: number | null) => typedError<PageHit_Serialize | null, string>(__TAURI_INVOKE("page_hit", { revision, page, x, y })),
 	/**  Where a note offset is on the shown page. */
 	pageCaret: (revision: number, offset: number) => typedError<PagePlace | null, string>(__TAURI_INVOKE("page_caret", { revision, offset })),
+	/**
+	 *  Whole pictures of shown pages, drawn without a compile. The answer is a
+	 *  `PagePictures` header with the pixels behind it.
+	 */
+	pagePixels: (revision: number, pages: number[], density: number | null) => typedError<ArrayBuffer, string>(__TAURI_INVOKE("page_pixels", { revision, pages, density })),
 	exportPdf: (path: string, source: string) => typedError<string, string>(__TAURI_INVOKE("export_pdf", { path, source })),
 	renderMath: (path: string, preamble: string, formulas: MathFormula[]) => typedError<MathSvg[], string>(__TAURI_INVOKE("render_math", { path, preamble, formulas })),
 	readNoteImage: (path: string, imagePath: string) => typedError<NoteImageBytes, string>(__TAURI_INVOKE("read_note_image", { path, imagePath })),
@@ -212,6 +220,14 @@ export type FileRefs_Deserialize = {
 export type FileRefs_Serialize = {
 	path: string,
 	targets: RefTarget_Serialize[],
+};
+
+/**  One picture the page holds on screen. */
+export type HeldPicture = {
+	page: number,
+	hash: string,
+	/**  Pixels per point, as the patch that drew it said. */
+	density: number | null,
 };
 
 export type ItemDeco = ItemDeco_Serialize | ItemDeco_Deserialize;
@@ -426,16 +442,35 @@ export type PagePatch_Serialize = {
 	page_height: number,
 };
 
+/**
+ *  Pictures of shown pages. `pixels` holds the rectangles of `patches` one
+ *  after another and travels beside the JSON, never inside it.
+ */
+export type PagePictures = PagePictures_Serialize | PagePictures_Deserialize;
+
+/**
+ *  Pictures of shown pages. `pixels` holds the rectangles of `patches` one
+ *  after another and travels beside the JSON, never inside it.
+ */
+export type PagePictures_Deserialize = {
+	revision: number,
+	patches: PagePatch_Deserialize[],
+};
+
+/**
+ *  Pictures of shown pages. `pixels` holds the rectangles of `patches` one
+ *  after another and travels beside the JSON, never inside it.
+ */
+export type PagePictures_Serialize = {
+	revision: number,
+	patches: PagePatch_Serialize[],
+};
+
 /**  A point on one page. */
 export type PagePlace = {
 	page: number,
 	x: number | null,
 	y: number | null,
-};
-
-export type PageSvg = {
-	page: number,
-	svg: string,
 };
 
 /**
@@ -666,8 +701,6 @@ export type TypesetResult = TypesetResult_Serialize | TypesetResult_Deserialize;
 export type TypesetResult_Deserialize = {
 	revision: number,
 	pages: PageInfo[],
-	/**  Pictures of the pages in view that the page does not have yet. */
-	svgs: PageSvg[],
 	/**  Where the requested caret offset is on the page. */
 	caret?: PagePlace | null,
 	diagnostics: RenderDiagnostic[],
@@ -679,8 +712,6 @@ export type TypesetResult_Deserialize = {
 export type TypesetResult_Serialize = {
 	revision: number,
 	pages: PageInfo[],
-	/**  Pictures of the pages in view that the page does not have yet. */
-	svgs: PageSvg[],
 	/**  Where the requested caret offset is on the page. */
 	caret: PagePlace | null,
 	diagnostics: RenderDiagnostic[],
@@ -692,8 +723,8 @@ export type TypesetResult_Serialize = {
 /**  Where the time of one typeset went in Rust, for the latency report. */
 export type TypesetTimings = {
 	compile_ms: number | null,
-	/**  Hashing the pages and writing the SVG of the changed ones. */
-	svg_ms: number | null,
+	/**  Hashing the pages, drawing the changed ones and comparing them. */
+	draw_ms: number | null,
 	/**  The whole call, with waiting for a running compile. */
 	total_ms: number | null,
 };

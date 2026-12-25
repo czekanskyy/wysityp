@@ -8,11 +8,10 @@
   import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
   import { EditorView, keymap } from "@codemirror/view";
   import { onMount, tick } from "svelte";
-  import { SvelteMap } from "svelte/reactivity";
 
   import fixture from "../../../src-tauri/fixtures/heavy-30-pages.typ?raw";
   import { api } from "../api";
-  import { byteOffsetToUtf16, svgBlobUrl } from "../render";
+  import { byteOffsetToUtf16 } from "../render";
 
   let { bench = false }: { bench?: boolean } = $props();
 
@@ -20,26 +19,26 @@
   const SCALE = 96 / 72;
   const GAP = 16;
 
-  type Sheet = {
-    hash: string;
-    width: number;
-    height: number;
-    url: string | undefined;
-  };
+  type Sheet = { hash: string; width: number; height: number };
+  /** The picture a canvas holds, and the density that was asked for it. */
+  type Held = { hash: string; density: number; asked: number };
+  type Patch = Awaited<ReturnType<typeof api.pagePixels>>["patches"][number];
   type Place = { page: number; x: number; y: number };
   type Sample = {
-    /** Key press to the frame that shows the new picture. */
+    /** Key press to the second animation frame after the pixels are drawn. */
     total: number;
-    /** The same, ended two animation frames after the DOM update. */
-    frames: number;
     /** Waiting for the compile of an earlier key. */
     wait: number;
     compile: number;
-    svg: number;
+    /** Hashing the pages, drawing and comparing the changed ones. */
+    draw: number;
     /** Caret lookup, cache eviction and waiting inside the Rust call. */
     other: number;
     transfer: number;
+    /** From the answer to the pixels on the canvases. */
     paint: number;
+    /** From there to the second animation frame. */
+    frames: number;
     pictures: number;
     kilobytes: number;
   };
@@ -56,8 +55,11 @@
   let revision = 0;
   let shownRevision = 0;
   let shownSource = "";
-  const pictures = new SvelteMap<string, string>();
-  const presented = new SvelteMap<string, number>();
+  /** Pixels per point of the page pictures. */
+  let density = SCALE * window.devicePixelRatio;
+  const canvases: (HTMLCanvasElement | undefined)[] = [];
+  const held: (Held | undefined)[] = [];
+  let redraw = false;
   let pending: number[] = [];
   let samples: Sample[] = [];
   let keyAt: number | null = null;
@@ -100,19 +102,101 @@
     return [Math.max(first, 0), last];
   }
 
-  function request(): Promise<void> {
-    wanted = true;
+  function run(): Promise<void> {
     running ??= pump().finally(() => (running = null));
     return running;
   }
 
+  /** Typeset the note as it is now. */
+  function request(): Promise<void> {
+    wanted = true;
+    return run();
+  }
+
+  /** Draw the shown pages in view again where needed, without a compile. */
+  function repaint(): Promise<void> {
+    redraw = true;
+    return run();
+  }
+
+  /** True when the canvas of this page does not show it as asked. */
+  function lacks(page: number): boolean {
+    const picture = held[page];
+    return picture?.hash !== sheets[page].hash || picture.asked !== density;
+  }
+
+  function canvasAt(node: HTMLCanvasElement, page: number) {
+    canvases[page] = node;
+    return {
+      destroy() {
+        canvases[page] = undefined;
+        held[page] = undefined;
+      },
+    };
+  }
+
+  /**
+   * Put the patches on their canvases. A rectangle goes only over the very
+   * picture it was compared with. Otherwise the page is asked for whole.
+   */
+  function paint(patches: Patch[], asked: number) {
+    for (const patch of patches) {
+      const canvas = canvases[patch.page];
+      const context = canvas?.getContext("2d");
+      if (!canvas || !context) continue;
+      const on = held[patch.page];
+      const shownDensity = patch.density ?? 0;
+      if (patch.base === null) {
+        canvas.width = patch.page_width;
+        canvas.height = patch.page_height;
+      } else if (on?.hash !== patch.base || on.density !== shownDensity) {
+        held[patch.page] = undefined;
+        redraw = true;
+        continue;
+      }
+      if (patch.width > 0 && patch.height > 0) {
+        const image = new ImageData(patch.pixels, patch.width, patch.height);
+        context.putImageData(image, patch.x, patch.y);
+      }
+      held[patch.page] = { hash: patch.hash, density: shownDensity, asked };
+    }
+    // A page that changed and got no patch, being out of view, is left empty
+    // rather than out of date.
+    for (const [page, picture] of held.entries()) {
+      if (!picture || picture.hash === sheets[page]?.hash) continue;
+      const canvas = canvases[page];
+      if (canvas) canvas.width = canvas.width;
+      held[page] = undefined;
+    }
+  }
+
+  async function drawAgain() {
+    if (view.state.doc.toString() !== shownSource || sheets.length === 0)
+      return;
+    const [first, last] = inView();
+    const pages = [];
+    for (let page = first; page <= last; page += 1) {
+      if (lacks(page)) pages.push(page);
+    }
+    if (pages.length === 0) return;
+    const asked = density;
+    const answer = await api.pagePixels(shownRevision, pages, asked);
+    if (answer.revision === shownRevision) paint(answer.patches, asked);
+  }
+
   /** One compile at a time, and the newest text wins. */
   async function pump() {
-    while (wanted) {
+    while (wanted || redraw) {
+      redraw = false;
+      if (!wanted) {
+        await drawAgain();
+        continue;
+      }
       wanted = false;
       const source = view.state.doc.toString();
       const keys = pending.splice(0);
       const [first, last] = inView();
+      const asked = density;
       revision += 1;
       const sent = performance.now();
       const result = await api.typesetNote(
@@ -120,31 +204,24 @@
         source,
         revision,
         byteOffset(source, view.state.selection.main.head),
-        [...pictures.keys()],
+        held.flatMap((picture, page) =>
+          picture && picture.asked === asked
+            ? [{ page, hash: picture.hash, density: picture.density }]
+            : [],
+        ),
         first,
         last,
+        asked,
       );
       const received = performance.now();
       const errors = result.diagnostics.filter((d) => d.severity === "error");
       message = errors.map((d) => d.message).join("; ");
       if (result.pages.length === 0) continue;
 
-      const added: string[] = [];
-      let kilobytes = 0;
-      for (const { page, svg } of result.svgs) {
-        const url = svgBlobUrl(svg);
-        const image = new Image();
-        image.src = url;
-        await image.decode();
-        pictures.set(result.pages[page].hash, url);
-        added.push(url);
-        kilobytes += svg.length / 1024;
-      }
       sheets = result.pages.map((page) => ({
         hash: page.hash,
         width: page.width ?? 0,
         height: page.height ?? 0,
-        url: pictures.get(page.hash),
       }));
       caret = result.caret
         ? {
@@ -156,55 +233,33 @@
       shownRevision = result.revision;
       shownSource = source;
       await tick();
+      paint(result.patches, asked);
+      const painted = performance.now();
       await nextFrame();
       const framed = await nextFrame();
-      const shownAt = await presentedAt(added, framed);
 
       const rust = result.timings.total_ms ?? 0;
       const compile = result.timings.compile_ms ?? 0;
-      const svg = result.timings.svg_ms ?? 0;
+      const draw = result.timings.draw_ms ?? 0;
+      const kilobytes = result.patches.reduce(
+        (sum, patch) => sum + patch.pixels.length / 1024,
+        0,
+      );
       for (const key of keys) {
         samples.push({
-          total: shownAt - key,
-          frames: framed - key,
+          total: framed - key,
           wait: sent - key,
           compile,
-          svg,
-          other: rust - compile - svg,
+          draw,
+          other: rust - compile - draw,
           transfer: received - sent - rust,
-          paint: shownAt - received,
-          pictures: result.svgs.length,
+          paint: painted - received,
+          frames: framed - painted,
+          pictures: result.patches.length,
           kilobytes,
         });
       }
-
-      const kept = new Set(sheets.map((sheet) => sheet.hash));
-      for (const [hash, url] of pictures) {
-        if (kept.has(hash)) continue;
-        URL.revokeObjectURL(url);
-        pictures.delete(hash);
-      }
     }
-  }
-
-  /**
-   * When the new pictures reached the screen, as Element Timing reports it,
-   * or the animation frame when it reports nothing.
-   */
-  async function presentedAt(urls: string[], framed: number): Promise<number> {
-    const shown = urls.filter((url) =>
-      sheets.some((sheet) => sheet.url === url),
-    );
-    const until = performance.now() + 250;
-    while (
-      shown.some((url) => !presented.has(url)) &&
-      performance.now() < until
-    ) {
-      await sleep(4);
-    }
-    const times = shown.map((url) => presented.get(url) ?? framed);
-    shown.forEach((url) => presented.delete(url));
-    return times.length > 0 ? Math.max(...times) : framed;
   }
 
   function scrollToCaret() {
@@ -218,8 +273,11 @@
 
   function scrolled() {
     const [first, last] = inView();
-    if (sheets.slice(first, last + 1).some((sheet) => !sheet.url)) {
-      void request();
+    for (let page = first; page <= last && page < sheets.length; page += 1) {
+      if (lacks(page)) {
+        void repaint();
+        return;
+      }
     }
   }
 
@@ -286,13 +344,13 @@
   function summary(taken: Sample[]) {
     const stages = [
       "total",
-      "frames",
       "wait",
       "compile",
-      "svg",
+      "draw",
       "other",
       "transfer",
       "paint",
+      "frames",
       "pictures",
       "kilobytes",
     ] as const;
@@ -315,49 +373,60 @@
     const frameMs = spread(stamps.slice(1).map((t, i) => t - stamps[i]));
 
     const results: Record<string, unknown> = {};
-    const letters: Sample[] = [];
-    const bursts: Sample[] = [];
-    for (const place of PLACES) {
-      const at = view.state.doc.toString().indexOf(place.after);
-      view.dispatch({ selection: { anchor: at + place.after.length } });
+    for (const config of [SCALE, 2]) {
+      density = config;
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: fixture },
+      });
       await request();
-      scrollToCaret();
-      await request();
-      for (const key of "rozgrzewka ") {
-        insert(key);
-        await request();
-      }
-      const page = caret ? caret.page + 1 : null;
-
-      samples = [];
-      for (const [index, key] of KEYS.entries()) {
-        message = `${place.name}: letter ${index + 1}`;
-        insert(key);
+      const letters: Sample[] = [];
+      const bursts: Sample[] = [];
+      const places: Record<string, unknown> = {};
+      for (const place of PLACES) {
+        const at = view.state.doc.toString().indexOf(place.after);
+        view.dispatch({ selection: { anchor: at + place.after.length } });
         await request();
         scrollToCaret();
-      }
-      const single = samples;
+        await request();
+        for (const key of "rozgrzewka ") {
+          insert(key);
+          await request();
+        }
+        const page = caret ? caret.page + 1 : null;
 
-      samples = [];
-      const start = performance.now();
-      for (let index = 0; index < 60; index += 1) {
-        await sleep(start + index * 100 - performance.now());
-        insert(KEYS[index]);
-        void request();
-      }
-      await request();
-      const burst = samples;
+        samples = [];
+        for (const [index, key] of KEYS.entries()) {
+          message = `${config.toFixed(2)} ${place.name}: letter ${index + 1}`;
+          insert(key);
+          await request();
+          scrollToCaret();
+        }
+        const single = samples;
 
-      letters.push(...single);
-      bursts.push(...burst);
-      results[place.name] = {
-        page,
-        single: summary(single),
-        burst: summary(burst),
+        samples = [];
+        const start = performance.now();
+        for (let index = 0; index < 60; index += 1) {
+          await sleep(start + index * 100 - performance.now());
+          insert(KEYS[index]);
+          void request();
+        }
+        await request();
+        const burst = samples;
+
+        letters.push(...single);
+        bursts.push(...burst);
+        places[place.name] = {
+          page,
+          single: summary(single),
+          burst: summary(burst),
+        };
+      }
+      results[`density ${config.toFixed(2)}`] = {
+        ...places,
+        all: { single: summary(letters), burst: summary(bursts) },
       };
       report = JSON.stringify(results, null, 2);
     }
-    results.all = { single: summary(letters), burst: summary(bursts) };
     results.window = {
       hiddenTimes: hidden,
       focused: document.hasFocus(),
@@ -389,16 +458,17 @@
   }
 
   onMount(() => {
-    const observer = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        const { url, renderTime } = entry as PerformanceEntry & {
-          url: string;
-          renderTime: number;
-        };
-        if (renderTime > 0) presented.set(url, renderTime);
-      }
-    });
-    observer.observe({ type: "element" });
+    // Moving the window to a screen of another density draws the pages again.
+    let screen: MediaQueryList;
+    const follow = () => {
+      screen?.removeEventListener("change", follow);
+      screen = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      screen.addEventListener("change", follow);
+      if (measuring) return;
+      density = SCALE * window.devicePixelRatio;
+      if (sheets.length > 0) void repaint();
+    };
+    follow();
     view = new EditorView({
       parent: holder,
       doc: fixture,
@@ -424,7 +494,7 @@
     });
     void start().catch((error) => (message = String(error)));
     return () => {
-      observer.disconnect();
+      screen.removeEventListener("change", follow);
       view.destroy();
     };
   });
@@ -445,16 +515,7 @@
         onmousedown={(event) => event.preventDefault()}
         onclick={(event) => clicked(event, page)}
       >
-        {#if sheet.url}
-          {#key sheet.url}
-            <img
-              src={sheet.url}
-              alt="Page {page + 1}"
-              draggable="false"
-              {...{ elementtiming: "page" }}
-            />
-          {/key}
-        {/if}
+        <canvas use:canvasAt={page} aria-label="Page {page + 1}"></canvas>
         {#if caret?.page === page}
           <span
             class="caret"
@@ -505,7 +566,7 @@
     background: #fff;
     cursor: text;
   }
-  img {
+  canvas {
     display: block;
     width: 100%;
     height: 100%;

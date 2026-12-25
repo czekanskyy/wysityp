@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -23,7 +23,7 @@ use typst_utils::LazyHash;
 use crate::error::{AppError, AppResult};
 use crate::packages::PackageSource;
 use crate::page_map::{PageHit, PagePlace, Shown};
-use crate::page_pixels::{HeldPicture, PagePatch, PagePictures};
+use crate::page_pixels::{self, HeldPicture, PagePatch, PagePictures, Pictures};
 use crate::settings::PdfDefaults;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -50,8 +50,6 @@ pub struct TypesetRequest {
     pub source: String,
     pub revision: u32,
     pub caret: Option<u32>,
-    /// Hashes of the pages the page already has a picture of.
-    pub have: Vec<String>,
     /// First and last page in view.
     pub first: u32,
     pub last: u32,
@@ -69,18 +67,10 @@ pub struct PageInfo {
     pub height: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
-pub struct PageSvg {
-    pub page: u32,
-    pub svg: String,
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 pub struct TypesetResult {
     pub revision: u32,
     pub pages: Vec<PageInfo>,
-    /// Pictures of the pages in view that the page does not have yet.
-    pub svgs: Vec<PageSvg>,
     /// Where the requested caret offset is on the page.
     pub caret: Option<PagePlace>,
     pub diagnostics: Vec<RenderDiagnostic>,
@@ -96,8 +86,8 @@ pub struct TypesetResult {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 pub struct TypesetTimings {
     pub compile_ms: f64,
-    /// Hashing the pages and writing the SVG of the changed ones.
-    pub svg_ms: f64,
+    /// Hashing the pages, drawing the changed ones and comparing them.
+    pub draw_ms: f64,
     /// The whole call, with waiting for a running compile.
     pub total_ms: f64,
 }
@@ -331,6 +321,7 @@ pub struct Engine {
     /// The last typeset document. It has its own lock, so a click never
     /// waits for a running compile.
     shown: Mutex<Option<Arc<Shown>>>,
+    pictures: Mutex<Pictures>,
 }
 
 impl Engine {
@@ -346,6 +337,7 @@ impl Engine {
             world: Mutex::new(None),
             gate: Mutex::new(()),
             shown: Mutex::new(None),
+            pictures: Mutex::new(Pictures::default()),
         }
     }
 
@@ -442,11 +434,31 @@ impl Engine {
     }
 
     /// Whole pictures of shown pages, drawn without a compile.
-    pub fn page_pixels(&self, revision: u32, _pages: &[u32], _density: f64) -> PagePictures {
-        PagePictures {
+    pub fn page_pixels(&self, revision: u32, pages: &[u32], density: f64) -> PagePictures {
+        let mut answer = PagePictures {
             revision,
             ..PagePictures::default()
+        };
+        if let Some(shown) = self.shown().filter(|shown| shown.revision == revision) {
+            let pages = page_pixels::chosen(pages, shown.document.pages().len());
+            (answer.patches, answer.pixels) = self.draw(&shown.document, &pages, density, &[]);
         }
+        answer
+    }
+
+    fn draw(
+        &self,
+        document: &PagedDocument,
+        pages: &[usize],
+        density: f64,
+        held: &[HeldPicture],
+    ) -> (Vec<PagePatch>, Vec<u8>) {
+        // A poisoned lock still holds whole pictures, and the page names the
+        // one it has before any of them is used.
+        let mut pictures = self.pictures.lock().unwrap_or_else(|err| err.into_inner());
+        let drawn = pictures.draw(document, pages, density, held);
+        pictures.keep_near(pages);
+        drawn
     }
 
     /// What a click on the shown page leads to. A revision that is not the
@@ -463,8 +475,8 @@ impl Engine {
     }
 
     /// Compile the note through the PDF main file, so the page is the PDF.
-    /// Only the pages in view that the page has no picture of come back as
-    /// SVG. An export of the same source with the same defaults writes this
+    /// Only what changed in the pictures of the pages in view comes back, as
+    /// pixels. An export of the same source with the same defaults writes this
     /// very document.
     pub fn typeset(
         &self,
@@ -505,25 +517,18 @@ impl Engine {
                 world.last_document = Some(document.clone());
 
                 let drawing = Instant::now();
-                let have: HashSet<&str> = request.have.iter().map(String::as_str).collect();
-                for (index, page) in document.pages().iter().enumerate() {
-                    let index = index as u32;
-                    let hash = format!("{:032x}", typst_utils::hash128(page));
-                    if (request.first..=request.last).contains(&index)
-                        && !have.contains(hash.as_str())
-                    {
-                        result.svgs.push(PageSvg {
-                            page: index,
-                            svg: typst_svg::svg(page, &typst_svg::SvgOptions::default()),
-                        });
-                    }
+                for page in document.pages() {
                     result.pages.push(PageInfo {
-                        hash,
+                        hash: page_pixels::page_hash(page),
                         width: page.frame.width().to_pt(),
                         height: page.frame.height().to_pt(),
                     });
                 }
-                result.timings.svg_ms = millis(drawing.elapsed());
+                let view: Vec<usize> =
+                    page_pixels::view(request.first, request.last, result.pages.len()).collect();
+                (result.patches, result.pixels) =
+                    self.draw(&document, &view, request.density, &request.held);
+                result.timings.draw_ms = millis(drawing.elapsed());
 
                 let shown = Arc::new(Shown::new(
                     request.revision,
@@ -1783,6 +1788,18 @@ entrypoint = \"lib.typ\"
         assert_eq!(pixels.len() as u64, count * 4);
     }
 
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_page_with_no_fill_is_drawn_on_white() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "#set page(width: 40pt, height: 20pt, fill: none, margin: 0pt)\n";
+        let result = typed(&engine, dir.path(), &request(source, 1, 1.0));
+        assert_eq!(result.patches.len(), 1, "{:?}", result.diagnostics);
+        assert!(result.pixels.iter().all(|&channel| channel == 255));
+        assert_eq!(result.pixels.len(), 40 * 20 * 4);
+    }
+
     // covers: spec 0027 criterion 51
     #[test]
     fn a_figure_with_no_kind_is_numbered_by_what_its_body_holds() {
@@ -1872,20 +1889,20 @@ entrypoint = \"lib.typ\"
             let opened = typeset(&request);
             let page = opened.caret.expect("a caret place").page;
             (request.first, request.last) = (page, page);
-            request.have = opened.pages.iter().map(|page| page.hash.clone()).collect();
-            request.have.remove(page as usize);
+            request.density = 2.0;
             let first = typeset(&request);
             println!(
-                "{name}: page {} of {}, open {:.0} ms, SVG of that page {} KB",
+                "{name}: page {} of {}, open {:.0} ms, that page {} KB of pixels",
                 page + 1,
                 opened.pages.len(),
                 opened.timings.total_ms,
-                first.svgs.first().map_or(0, |svg| svg.svg.len() / 1024),
+                first.pixels.len() / 1024,
             );
 
-            let (mut compile, mut svg, mut total) = (Vec::new(), Vec::new(), Vec::new());
-            let mut pictures = 0;
+            let (mut compile, mut draw, mut total) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut pictures, mut bytes) = (0, 0);
             let mut hashes: Vec<String> = first.pages.iter().map(|p| p.hash.clone()).collect();
+            let mut held: Vec<HeldPicture> = first.patches.iter().map(holding).collect();
             let mut changed = 0;
             for letter in LETTERS.chars().cycle().take(240) {
                 source.insert(at, letter);
@@ -1893,22 +1910,27 @@ entrypoint = \"lib.typ\"
                 request.source = source.clone();
                 request.revision += 1;
                 request.caret = Some(at as u32);
-                request.have = hashes.clone();
+                request.held = held.clone();
                 let result = typeset(&request);
                 compile.push(result.timings.compile_ms);
-                svg.push(result.timings.svg_ms);
+                draw.push(result.timings.draw_ms);
                 total.push(result.timings.total_ms);
-                pictures += result.svgs.len();
+                pictures += result.patches.len();
+                bytes += result.pixels.len();
+                if let Some(patch) = result.patches.first() {
+                    held = vec![holding(patch)];
+                }
                 let next: Vec<String> = result.pages.iter().map(|p| p.hash.clone()).collect();
                 changed += next.iter().filter(|hash| !hashes.contains(hash)).count();
                 hashes = next;
             }
             println!("  compile: {}", spread(&compile));
-            println!("  hash and SVG: {}", spread(&svg));
+            println!("  hash, draw and compare: {}", spread(&draw));
             println!("  whole call: {}", spread(&total));
             println!(
-                "  240 keystrokes: {pictures} pictures sent, {:.1} pages changed per keystroke",
-                changed as f64 / 240.0
+                "  240 keystrokes: {pictures} pictures sent, {:.1} pages changed per keystroke, {} KB of pixels per keystroke",
+                changed as f64 / 240.0,
+                bytes / 240 / 1024
             );
         }
     }
