@@ -574,7 +574,7 @@ impl Walk {
     fn make_lines(&mut self, text: &str) {
         let mut lines: Vec<Line> = Vec::new();
         for (index, item) in self.items.iter().enumerate() {
-            let (Some(letter), Origin::Note(range)) = (item.letter(), &item.origin) else {
+            let (Some(letter), Origin::Note(_)) = (item.letter(), &item.origin) else {
                 continue;
             };
             let bounds = item.bounds(letter);
