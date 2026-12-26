@@ -114,10 +114,13 @@ export component PageView inherits Rectangle {
         // One pixel wide and transparent. It holds the source line with the
         // caret. Its text is moved left by the width before its cursor, so the
         // candidate window of an input method opens at the caret.
+        // Slint scrolls a focused input, or its moved cursor, into view. While
+        // the proxy still sits at the old caret that would move the page under
+        // the pointer, so it is held inside the window when the caret is not.
         proxy := TextInput {
             property <length> cursor-left;
             x: Page.caret-x - self.cursor-left;
-            y: Page.caret-y;
+            y: clamp(Page.caret-y, -scroll.content-y, -scroll.content-y + scroll.visible-height - 2 * self.height);
             width: 1px;
             height: max(Page.caret-height, 1px);
             font-size: max(Page.caret-height * 0.8, 1px);

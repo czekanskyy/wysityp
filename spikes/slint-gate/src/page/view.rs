@@ -276,15 +276,11 @@ impl App {
             .expect("the engine thread is alive");
     }
 
-    /// Put the line of the caret into the proxy. Slint scrolls a moved cursor
-    /// of a focused input into view, while the proxy still sits at the old
-    /// caret, so the scroll position is kept.
+    /// Put the line of the caret into the proxy.
     pub fn show_line(&self) {
         let (start, end) = line_at(&self.text, self.caret);
         let ui = self.ui();
-        let at = ui.get_content_y();
         ui.invoke_set_proxy(self.text[start..end].into(), (self.caret - start) as i32);
-        ui.set_content_y(at);
     }
 
     fn edited(&mut self, proxy: &str, cursor: usize) {
