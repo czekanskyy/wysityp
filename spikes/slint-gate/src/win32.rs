@@ -1,15 +1,22 @@
 //! The only `unsafe` of the prototype: the window, the screen and the keyboard.
 
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
+
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, ClientToScreen, CreateCompatibleBitmap,
     CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
     SRCCOPY, SelectObject,
 };
-use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows::Win32::System::Threading::{
+    AttachThreadInput, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
@@ -21,10 +28,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, GWL_EXSTYLE, GetClientRect, GetForegroundWindow, GetWindowLongW,
     GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_MINIMIZE,
-    SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos,
-    ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
+    SetWindowPos, ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
-use windows::core::BOOL;
+use windows::core::{BOOL, PWSTR};
 
 fn handle(window: isize) -> HWND {
     HWND(window as *mut core::ffi::c_void)
@@ -49,12 +56,13 @@ pub fn is_front(window: isize) -> bool {
     }
 }
 
-/// Put the window on top and ask for the keys. Call it on the thread of the
-/// window. No input is sent to any program.
+/// Put the window on top and ask for the keys. For an own window call it on the
+/// thread of the window. No input is sent to any program.
 pub fn bring_to_front(window: isize) {
     let target = handle(window);
-    // SAFETY: the calls take a live window handle of this process, and thread
-    // ids read just before. The input queues are detached again at once.
+    // SAFETY: the calls take any window handle and fail on one that is gone,
+    // and thread ids read just before. The input queues are detached again at
+    // once. A window of another process that hangs can make them wait.
     unsafe {
         // Each of these may be refused, and `is_front` tells the truth after.
         let _ = SetWindowPos(
@@ -155,7 +163,30 @@ pub fn process_of(window: isize) -> u32 {
     process
 }
 
-/// Undo the "on top" of `bring_to_front`.
+/// The program file of a process.
+pub fn program_of(process: u32) -> Result<PathBuf, String> {
+    let mut path = [0u16; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: the process handle is opened here and closed here. `length` is
+    // the size of `path`, and both live for the whole call.
+    let read = unsafe {
+        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).and_then(|opened| {
+            let read = QueryFullProcessImageNameW(
+                opened,
+                PROCESS_NAME_WIN32,
+                PWSTR(path.as_mut_ptr()),
+                &mut length,
+            );
+            let _ = CloseHandle(opened);
+            read
+        })
+    };
+    read.map_err(|error| format!("process {process} cannot be read: {error}"))?;
+    Ok(OsString::from_wide(&path[..length as usize]).into())
+}
+
+/// Undo the "on top" of `bring_to_front`. It does not wait for the thread of
+/// the window, which may hang.
 pub fn not_topmost(window: isize) {
     // SAFETY: the call takes any handle and fails on one that is gone.
     let done = unsafe {
@@ -166,7 +197,7 @@ pub fn not_topmost(window: isize) {
             0,
             0,
             0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
         )
     };
     if let Err(error) = done {

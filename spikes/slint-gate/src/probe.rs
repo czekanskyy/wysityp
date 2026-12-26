@@ -2,11 +2,12 @@
 //! of the Tauri app, from outside. It sends plain letters to the one window of
 //! that process with `SendInput`, and times each from the send to the first
 //! changed pixel of the window's client area, read from the screen. A title
-//! would not do: the real app has the title of its prototype.
+//! would not do: the real app has the title of its prototype. Only a release
+//! build out of a `target` folder is taken, so close the real app if it is one.
 //!
 //! The caret has to be in the note already, at the same place in both.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::stats::spread;
@@ -62,7 +63,27 @@ fn only(found: &[isize], process: u32) -> Result<isize, String> {
     }
 }
 
+/// Whether a program is a release build of one of the two prototypes. It keeps
+/// the letters out of the installed app and out of any other program.
+fn is_build(program: &Path) -> bool {
+    let named = |path: Option<&Path>, name: &str| {
+        path.and_then(Path::file_name)
+            .is_some_and(|found| found.eq_ignore_ascii_case(name))
+    };
+    let folder = program.parent();
+    (named(Some(program), "slint-gate.exe") || named(Some(program), "wysityp.exe"))
+        && named(folder, "release")
+        && named(folder.and_then(Path::parent), "target")
+}
+
 pub fn target(process: u32) -> Result<isize, String> {
+    let program = win32::program_of(process)?;
+    if !is_build(&program) {
+        return Err(format!(
+            "process {process} is not a release build of a prototype: {}",
+            program.display()
+        ));
+    }
     only(&win32::windows_of(process)?, process)
 }
 
@@ -75,7 +96,8 @@ fn send(window: isize, process: u32, character: char) -> Result<(), String> {
     keys::press(window, character)
 }
 
-/// Takes the window off the top again, however the probe ends.
+/// Takes the window off the top again when the probe ends. On the time limit
+/// `main` does it. Ctrl+C leaves the window on top.
 struct OnTop(isize);
 
 impl Drop for OnTop {
@@ -158,5 +180,20 @@ mod tests {
         assert_eq!(only(&[7], 42), Ok(7));
         assert!(only(&[], 42).is_err());
         assert!(only(&[7, 8], 42).is_err());
+    }
+
+    #[test]
+    fn only_a_release_build_of_a_prototype_is_typed_into() {
+        let build = |path: &str| is_build(Path::new(path));
+        assert!(build(
+            r"C:\dev\app\spikes\slint-gate\target\release\slint-gate.exe"
+        ));
+        assert!(build(r"C:\dev\app\src-tauri\target\release\WYSITyp.exe"));
+        // The installed app, and the one of `tauri dev`.
+        assert!(!build(r"C:\Users\a\AppData\Local\WYSITyp\wysityp.exe"));
+        assert!(!build(r"C:\dev\app\src-tauri\target\debug\wysityp.exe"));
+        assert!(!build(r"C:\dev\other\target\release\editor.exe"));
+        assert!(!build(r"C:\release\wysityp.exe"));
+        assert!(!build("wysityp.exe"));
     }
 }
