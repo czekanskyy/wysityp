@@ -27,6 +27,17 @@ import { api } from "./lib/api";
 import { initLocale } from "./lib/locale";
 
 async function start() {
+  // The typeset page prototype of spec 0027, task 2. The condition is false
+  // in a build, so the bundler drops the import and the page with it.
+  if (import.meta.env.DEV && import.meta.env.VITE_PAGE_PROTOTYPE) {
+    const { default: PagePrototype } =
+      await import("./lib/prototype/PagePrototype.svelte");
+    const target = document.getElementById("app");
+    if (!target) throw new Error("app root is missing");
+    const bench = import.meta.env.VITE_PAGE_PROTOTYPE === "bench";
+    mount(PagePrototype, { target, props: { bench } });
+    return;
+  }
   let locale = "pl";
   let startup: StartupAppearance;
   try {

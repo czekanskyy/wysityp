@@ -106,6 +106,33 @@ export const api = {
   async renderNote(path: string, source: string, revision: number) {
     return unwrap(await commands.renderNote(path, source, revision));
   },
+  async typesetNote(
+    path: string,
+    source: string,
+    revision: number,
+    caret: number | null,
+    have: string[],
+    first: number,
+    last: number,
+  ) {
+    return unwrap(
+      await commands.typesetNote(
+        path,
+        source,
+        revision,
+        caret,
+        have,
+        first,
+        last,
+      ),
+    );
+  },
+  async pageHit(revision: number, page: number, x: number, y: number) {
+    return unwrap(await commands.pageHit(revision, page, x, y));
+  },
+  async pageCaret(revision: number, offset: number) {
+    return unwrap(await commands.pageCaret(revision, offset));
+  },
   async exportPdf(path: string, source: string) {
     return unwrap(await commands.exportPdf(path, source));
   },

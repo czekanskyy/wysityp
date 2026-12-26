@@ -41,6 +41,12 @@ export const commands = {
 	/**  Compare the open note with the bytes on disk. Does not change the baseline. */
 	noteChangedOnDisk: (path: string) => typedError<boolean, string>(__TAURI_INVOKE("note_changed_on_disk", { path })),
 	renderNote: (path: string, source: string, revision: number) => typedError<RenderResult, string>(__TAURI_INVOKE("render_note", { path, source, revision })),
+	/**  Typeset the note as the PDF export would write it (spec 0027). */
+	typesetNote: (path: string, source: string, revision: number, caret: number | null, have: string[], first: number, last: number) => typedError<TypesetResult_Serialize, string>(__TAURI_INVOKE("typeset_note", { path, source, revision, caret, have, first, last })),
+	/**  What a click on the shown page leads to. */
+	pageHit: (revision: number, page: number, x: number | null, y: number | null) => typedError<PageHit_Serialize | null, string>(__TAURI_INVOKE("page_hit", { revision, page, x, y })),
+	/**  Where a note offset is on the shown page. */
+	pageCaret: (revision: number, offset: number) => typedError<PagePlace | null, string>(__TAURI_INVOKE("page_caret", { revision, offset })),
 	exportPdf: (path: string, source: string) => typedError<string, string>(__TAURI_INVOKE("export_pdf", { path, source })),
 	renderMath: (path: string, preamble: string, formulas: MathFormula[]) => typedError<MathSvg[], string>(__TAURI_INVOKE("render_math", { path, preamble, formulas })),
 	readNoteImage: (path: string, imagePath: string) => typedError<NoteImageBytes, string>(__TAURI_INVOKE("read_note_image", { path, imagePath })),
@@ -335,6 +341,61 @@ export type PackageInfo = {
 };
 
 /**
+ *  What a click on the page found. At most one of `offset`, `link` and
+ *  `target` is set.
+ */
+export type PageHit = PageHit_Serialize | PageHit_Deserialize;
+
+/**
+ *  What a click on the page found. At most one of `offset`, `link` and
+ *  `target` is set.
+ */
+export type PageHit_Deserialize = {
+	/**  A place in the note, or in `file` when that is set. */
+	offset?: number | null,
+	/**  The included file the clicked text comes from. */
+	file?: string | null,
+	/**  The web address of a clicked link. */
+	link?: string | null,
+	/**  The place in the document a clicked link leads to. */
+	target?: PagePlace | null,
+};
+
+/**
+ *  What a click on the page found. At most one of `offset`, `link` and
+ *  `target` is set.
+ */
+export type PageHit_Serialize = {
+	/**  A place in the note, or in `file` when that is set. */
+	offset: number | null,
+	/**  The included file the clicked text comes from. */
+	file: string | null,
+	/**  The web address of a clicked link. */
+	link: string | null,
+	/**  The place in the document a clicked link leads to. */
+	target: PagePlace | null,
+};
+
+/**  One page of the typeset note. Sizes are in points. */
+export type PageInfo = {
+	hash: string,
+	width: number | null,
+	height: number | null,
+};
+
+/**  A point on one page. */
+export type PagePlace = {
+	page: number,
+	x: number | null,
+	y: number | null,
+};
+
+export type PageSvg = {
+	page: number,
+	svg: string,
+};
+
+/**
  *  One matching line for the command palette `?` mode (spec 0021, AC-9).
  *  `line` and `col` are 1 based; `col` counts UTF-16 code units on the line.
  */
@@ -555,6 +616,39 @@ export type TreeNode = {
 	/**  `folder` or `note`. */
 	kind: string,
 	children: TreeNode[],
+};
+
+export type TypesetResult = TypesetResult_Serialize | TypesetResult_Deserialize;
+
+export type TypesetResult_Deserialize = {
+	revision: number,
+	pages: PageInfo[],
+	/**  Pictures of the pages in view that the page does not have yet. */
+	svgs: PageSvg[],
+	/**  Where the requested caret offset is on the page. */
+	caret?: PagePlace | null,
+	diagnostics: RenderDiagnostic[],
+	timings: TypesetTimings,
+};
+
+export type TypesetResult_Serialize = {
+	revision: number,
+	pages: PageInfo[],
+	/**  Pictures of the pages in view that the page does not have yet. */
+	svgs: PageSvg[],
+	/**  Where the requested caret offset is on the page. */
+	caret: PagePlace | null,
+	diagnostics: RenderDiagnostic[],
+	timings: TypesetTimings,
+};
+
+/**  Where the time of one typeset went in Rust, for the latency report. */
+export type TypesetTimings = {
+	compile_ms: number | null,
+	/**  Hashing the pages and writing the SVG of the changed ones. */
+	svg_ms: number | null,
+	/**  The whole call, with waiting for a running compile. */
+	total_ms: number | null,
 };
 
 /**  One completion item read from bundled Typst `0.15` or the keyword table. */

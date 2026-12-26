@@ -10,6 +10,7 @@ mod math_render;
 mod media;
 mod metadata;
 mod packages;
+mod page_map;
 mod refs;
 mod settings;
 mod spellcheck;
@@ -103,6 +104,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::save_note,
         commands::note_changed_on_disk,
         commands::render_note,
+        commands::typeset_note,
+        commands::page_hit,
+        commands::page_caret,
         commands::export_pdf,
         math_render::render_math,
         media::read_note_image,

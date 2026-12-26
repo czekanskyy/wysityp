@@ -1,6 +1,8 @@
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration as StdDuration, Instant};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -20,6 +22,7 @@ use typst_utils::LazyHash;
 
 use crate::error::{AppError, AppResult};
 use crate::packages::PackageSource;
+use crate::page_map::{PageHit, PagePlace, Shown};
 use crate::settings::PdfDefaults;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -37,6 +40,60 @@ pub struct RenderResult {
     pub revision: u32,
     pub pages: Vec<String>,
     pub diagnostics: Vec<RenderDiagnostic>,
+}
+
+/// What the page sends to typeset the open note. Offsets are UTF 8 bytes
+/// in `source`, page numbers count from 0.
+#[derive(Debug, Clone, Default)]
+pub struct TypesetRequest {
+    pub source: String,
+    pub revision: u32,
+    pub caret: Option<u32>,
+    /// Hashes of the pages the page already has a picture of.
+    pub have: Vec<String>,
+    /// First and last page in view.
+    pub first: u32,
+    pub last: u32,
+}
+
+/// One page of the typeset note. Sizes are in points.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct PageInfo {
+    pub hash: String,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct PageSvg {
+    pub page: u32,
+    pub svg: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
+pub struct TypesetResult {
+    pub revision: u32,
+    pub pages: Vec<PageInfo>,
+    /// Pictures of the pages in view that the page does not have yet.
+    pub svgs: Vec<PageSvg>,
+    /// Where the requested caret offset is on the page.
+    pub caret: Option<PagePlace>,
+    pub diagnostics: Vec<RenderDiagnostic>,
+    pub timings: TypesetTimings,
+}
+
+/// Where the time of one typeset went in Rust, for the latency report.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
+pub struct TypesetTimings {
+    pub compile_ms: f64,
+    /// Hashing the pages and writing the SVG of the changed ones.
+    pub svg_ms: f64,
+    /// The whole call, with waiting for a running compile.
+    pub total_ms: f64,
+}
+
+fn millis(duration: StdDuration) -> f64 {
+    duration.as_secs_f64() * 1000.0
 }
 
 /// The bundled font families come first, so they win over a system
@@ -127,7 +184,7 @@ struct NoteWorld {
     time: Time,
     root: PathBuf,
     note_path: String,
-    last_document: Option<PagedDocument>,
+    last_document: Option<Arc<PagedDocument>>,
     /// Source that `last_document` was compiled from.
     /// Export reuses that document when the editor still has this source,
     /// so the PDF keeps the date pinned for that compile.
@@ -261,6 +318,9 @@ pub struct Engine {
     packages: PackageSource,
     world: Mutex<Option<NoteWorld>>,
     gate: Mutex<()>,
+    /// The last typeset document. It has its own lock, so a click never
+    /// waits for a running compile.
+    shown: Mutex<Option<Arc<Shown>>>,
 }
 
 impl Engine {
@@ -275,6 +335,7 @@ impl Engine {
             packages,
             world: Mutex::new(None),
             gate: Mutex::new(()),
+            shown: Mutex::new(None),
         }
     }
 
@@ -288,24 +349,7 @@ impl Engine {
         // The gate guards nothing but turn taking, so a panicked
         // compile must not disable every later render: take it back.
         let _gate = self.gate.lock().unwrap_or_else(|err| err.into_inner());
-        let mut world = {
-            let mut slot = self
-                .world
-                .lock()
-                .map_err(|_| AppError::Message("world lock was poisoned".to_string()))?;
-            match slot.take() {
-                Some(existing) if existing.root == root && existing.note_path == note_path => {
-                    existing
-                }
-                _ => NoteWorld::new(
-                    self.fonts.clone(),
-                    self.packages.build(),
-                    root,
-                    note_path,
-                    source,
-                )?,
-            }
-        };
+        let mut world = self.take_world(root, note_path, source)?;
         world.update(source);
 
         let warned = typst::compile::<PagedDocument>(&world as &dyn World);
@@ -323,7 +367,7 @@ impl Engine {
                     .collect();
                 world.compiled_source = Some(source.to_string());
                 world.compiled_main = None;
-                world.last_document = Some(document);
+                world.last_document = Some(Arc::new(document));
                 pages
             }
             Err(errors) => {
@@ -336,16 +380,158 @@ impl Engine {
         };
         comemo::evict(30);
 
-        let mut slot = self
-            .world
-            .lock()
-            .map_err(|_| AppError::Message("world lock was poisoned".to_string()))?;
-        *slot = Some(world);
+        self.put_world(world)?;
         Ok(RenderResult {
             revision,
             pages,
             diagnostics,
         })
+    }
+
+    /// The world of this note, kept from the last compile or built anew.
+    fn take_world(&self, root: &Path, note_path: &str, source: &str) -> AppResult<NoteWorld> {
+        let mut slot = self
+            .world
+            .lock()
+            .map_err(|_| AppError::Message("world lock was poisoned".to_string()))?;
+        match slot.take() {
+            Some(existing) if existing.root == root && existing.note_path == note_path => {
+                Ok(existing)
+            }
+            _ => NoteWorld::new(
+                self.fonts.clone(),
+                self.packages.build(),
+                root,
+                note_path,
+                source,
+            ),
+        }
+    }
+
+    fn put_world(&self, world: NoteWorld) -> AppResult<()> {
+        let mut slot = self
+            .world
+            .lock()
+            .map_err(|_| AppError::Message("world lock was poisoned".to_string()))?;
+        *slot = Some(world);
+        Ok(())
+    }
+
+    pub(crate) fn shown(&self) -> Option<Arc<Shown>> {
+        // A poisoned lock still holds a whole document or nothing.
+        self.shown
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .clone()
+    }
+
+    /// The document the last successful typeset compiled.
+    #[cfg(test)]
+    pub fn shown_document(&self) -> Option<Arc<PagedDocument>> {
+        self.shown().map(|shown| shown.document.clone())
+    }
+
+    /// What a click on the shown page leads to. A revision that is not the
+    /// shown one finds nothing.
+    pub fn page_hit(&self, revision: u32, page: u32, x: f64, y: f64) -> Option<PageHit> {
+        let shown = self.shown().filter(|shown| shown.revision == revision)?;
+        shown.hit(page, x, y)
+    }
+
+    /// Where a note offset is on the shown page.
+    pub fn page_caret(&self, revision: u32, offset: u32) -> Option<PagePlace> {
+        let shown = self.shown().filter(|shown| shown.revision == revision)?;
+        shown.caret(offset)
+    }
+
+    /// Compile the note through the PDF main file, so the page is the PDF.
+    /// Only the pages in view that the page has no picture of come back as
+    /// SVG. An export of the same source with the same defaults writes this
+    /// very document.
+    pub fn typeset(
+        &self,
+        root: &Path,
+        note_path: &str,
+        request: &TypesetRequest,
+        defaults: &PdfDefaults,
+    ) -> AppResult<TypesetResult> {
+        let started = Instant::now();
+        let _gate = self.gate.lock().unwrap_or_else(|err| err.into_inner());
+        let mut world = self.take_world(root, note_path, &request.source)?;
+
+        // A template buffer has no path, so it is included by its virtual one.
+        let included = if note_path.is_empty() {
+            world.main_id.vpath().get_without_slash()
+        } else {
+            note_path
+        };
+        let main = pdf_main_source(included, defaults);
+        world.load(&request.source, Some(main.clone()));
+        world.time.reset();
+
+        let compiling = Instant::now();
+        let warned = typst::compile::<PagedDocument>(&world as &dyn World);
+        let compile_ms = millis(compiling.elapsed());
+        let mut result = TypesetResult {
+            revision: request.revision,
+            ..TypesetResult::default()
+        };
+        result
+            .diagnostics
+            .extend(warned.warnings.iter().map(|d| map_diagnostic(&world, d)));
+        match warned.output {
+            Ok(document) => {
+                let document = Arc::new(document);
+                world.compiled_source = Some(request.source.clone());
+                world.compiled_main = Some(main);
+                world.last_document = Some(document.clone());
+
+                let drawing = Instant::now();
+                let have: HashSet<&str> = request.have.iter().map(String::as_str).collect();
+                for (index, page) in document.pages().iter().enumerate() {
+                    let index = index as u32;
+                    let hash = format!("{:032x}", typst_utils::hash128(page));
+                    if (request.first..=request.last).contains(&index)
+                        && !have.contains(hash.as_str())
+                    {
+                        result.svgs.push(PageSvg {
+                            page: index,
+                            svg: typst_svg::svg(page, &typst_svg::SvgOptions::default()),
+                        });
+                    }
+                    result.pages.push(PageInfo {
+                        hash,
+                        width: page.frame.width().to_pt(),
+                        height: page.frame.height().to_pt(),
+                    });
+                }
+                result.timings.svg_ms = millis(drawing.elapsed());
+
+                let shown = Arc::new(Shown::new(
+                    request.revision,
+                    document,
+                    world.main_id,
+                    typst_sources(&mut world),
+                    world.library.clone(),
+                    self.fonts.clone(),
+                ));
+                result.caret = request.caret.and_then(|offset| shown.caret(offset));
+                *self.shown.lock().unwrap_or_else(|err| err.into_inner()) = Some(shown);
+            }
+            Err(errors) => {
+                result
+                    .diagnostics
+                    .extend(errors.iter().map(|d| map_diagnostic(&world, d)));
+                world.compiled_source = None;
+                world.compiled_main = None;
+                world.last_document = None;
+            }
+        }
+        comemo::evict(30);
+        self.put_world(world)?;
+        result.timings.compile_ms = compile_ms;
+        result.timings.total_ms = millis(started.elapsed());
+        Ok(result)
     }
 
     /// Compile the editor source and return PDF bytes.
@@ -364,32 +550,11 @@ impl Engine {
         defaults: &PdfDefaults,
     ) -> AppResult<Vec<u8>> {
         let _gate = self.gate.lock().unwrap_or_else(|err| err.into_inner());
-        let mut world = {
-            let mut slot = self
-                .world
-                .lock()
-                .map_err(|_| AppError::Message("world lock was poisoned".to_string()))?;
-            match slot.take() {
-                Some(existing) if existing.root == root && existing.note_path == note_path => {
-                    existing
-                }
-                _ => NoteWorld::new(
-                    self.fonts.clone(),
-                    self.packages.build(),
-                    root,
-                    note_path,
-                    source,
-                )?,
-            }
-        };
+        let mut world = self.take_world(root, note_path, source)?;
 
         let result = export_from_world(&mut world, source, defaults);
         comemo::evict(30);
-        let mut slot = self
-            .world
-            .lock()
-            .map_err(|_| AppError::Message("world lock was poisoned".to_string()))?;
-        *slot = Some(world);
+        self.put_world(world)?;
         result
     }
 
@@ -506,6 +671,17 @@ fn formula_baseline(frame: &Frame) -> Option<f64> {
     walk(frame, 0.0)
 }
 
+/// The Typst files the last compile read, as it read them.
+fn typst_sources(world: &mut NoteWorld) -> HashMap<FileId, Source> {
+    let (_, read) = world.files.dependencies();
+    let ids: Vec<FileId> = read
+        .filter(|id| id.vpath().get_without_slash().ends_with(".typ"))
+        .collect();
+    ids.into_iter()
+        .filter_map(|id| Some((id, world.files.source(id).ok()?)))
+        .collect()
+}
+
 fn export_from_world(
     world: &mut NoteWorld,
     source: &str,
@@ -533,7 +709,7 @@ fn export_from_world(
             let bytes = pdf_bytes(world, &document);
             world.compiled_source = Some(source.to_string());
             world.compiled_main = Some(main);
-            world.last_document = Some(document);
+            world.last_document = Some(Arc::new(document));
             bytes
         }
         Err(errors) => {
@@ -591,6 +767,7 @@ impl Default for Engine {
 mod tests {
     use super::*;
     use crate::files::SAMPLE_TEXT;
+    use typst_library::visualize::{CurveItem, Geometry};
 
     #[test]
     fn renders_polish_and_math_to_svg() {
@@ -1256,6 +1433,206 @@ entrypoint = \"lib.typ\"
                     .all(|diag| diag.severity != "error"),
                 "sample {idx} had errors: {:?}",
                 result.diagnostics
+            );
+        }
+    }
+
+    const HEAVY: &str = include_str!("../fixtures/heavy-30-pages.typ");
+
+    /// An engine that refuses every package download.
+    fn packageless_engine() -> Engine {
+        Engine::with_packages(PackageSource::new(Arc::new(AtomicBool::new(false))))
+    }
+
+    /// Longest single paths and the image count of one frame and its groups.
+    fn count_drawn(frame: &Frame, long_paths: &mut usize, images: &mut usize) {
+        for (_, item) in frame.items() {
+            match item {
+                FrameItem::Group(group) => count_drawn(&group.frame, long_paths, images),
+                FrameItem::Shape(shape, _) => {
+                    if let Geometry::Curve(curve) = &shape.geometry {
+                        let segments = curve
+                            .0
+                            .iter()
+                            .filter(|item| {
+                                matches!(item, CurveItem::Line(_) | CurveItem::Cubic(..))
+                            })
+                            .count();
+                        if segments >= 1000 {
+                            *long_paths += 1;
+                        }
+                    }
+                }
+                FrameItem::Image(..) => *images += 1,
+                _ => {}
+            }
+        }
+    }
+
+    // covers: spec 0027 criterion 7
+    #[test]
+    fn the_heavy_fixture_is_thirty_pages_of_drawings_and_text_without_packages() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = packageless_engine();
+        let request = TypesetRequest {
+            source: HEAVY.to_string(),
+            revision: 1,
+            ..TypesetRequest::default()
+        };
+        let result = engine
+            .typeset(dir.path(), "note.typ", &request, &PdfDefaults::default())
+            .unwrap();
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .all(|diag| diag.severity != "error"),
+            "diagnostics: {:?}",
+            result.diagnostics
+        );
+        assert!(result.pages.len() >= 30, "pages: {}", result.pages.len());
+
+        let document = engine.shown_document().expect("a shown document");
+        let (mut long_paths, mut images) = (0, 0);
+        for page in document.pages() {
+            count_drawn(&page.frame, &mut long_paths, &mut images);
+        }
+        assert!(long_paths >= 12, "drawings of 1000 segments: {long_paths}");
+        assert_eq!(images, 1);
+
+        for letter in ["ą", "ć", "ę", "ł", "ń", "ó", "ś", "ź", "ż"] {
+            assert!(HEAVY.contains(letter), "no {letter}");
+        }
+        let lf = HEAVY.replace("\r\n", "\n");
+        assert!(lf.contains("\n\n\n\n"), "no run of empty lines");
+        assert!(lf.contains("#table("), "no table");
+        assert!(lf.contains("$ "), "no formula");
+        assert!(
+            lf.contains("image(bytes("),
+            "the image is written in the note"
+        );
+        assert!(!lf.contains("image(\""), "no image file");
+        assert!(!lf.contains("#import"), "no import");
+    }
+
+    // covers: spec 0027 criterion 11
+    #[test]
+    fn an_export_after_typesetting_writes_that_very_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "= Wykład\n\nPierwsza.\n\n#pagebreak()\n\nDruga.\n";
+        let page = defaults("A5", 2.0, true);
+        let request = TypesetRequest {
+            source: source.to_string(),
+            revision: 1,
+            ..TypesetRequest::default()
+        };
+        let typed = engine
+            .typeset(dir.path(), "note.typ", &request, &page)
+            .unwrap();
+        assert_eq!(typed.pages.len(), 2, "{:?}", typed.diagnostics);
+        for sheet in &typed.pages {
+            // A5 is 148 by 210 mm.
+            assert!((sheet.width - 419.53).abs() < 0.01, "{}", sheet.width);
+            assert!((sheet.height - 595.28).abs() < 0.01, "{}", sheet.height);
+        }
+        let shown = engine.shown_document().expect("a shown document");
+
+        engine
+            .export_pdf(dir.path(), "note.typ", source, &page)
+            .unwrap();
+
+        let slot = engine.world.lock().unwrap();
+        let exported = slot
+            .as_ref()
+            .and_then(|world| world.last_document.clone())
+            .expect("an exported document");
+        assert!(
+            Arc::ptr_eq(&shown, &exported),
+            "the export compiled a second document"
+        );
+        assert_eq!(exported.pages().len(), 2);
+    }
+
+    /// Median, 95th percentile (nearest rank) and maximum.
+    fn spread(values: &[f64]) -> String {
+        let mut sorted = values.to_vec();
+        sorted.sort_by(f64::total_cmp);
+        let rank = |part: f64| sorted[((sorted.len() as f64 * part).ceil() as usize).max(1) - 1];
+        format!(
+            "median {:.1} ms, p95 {:.1} ms, max {:.1} ms",
+            rank(0.5),
+            rank(0.95),
+            rank(1.0)
+        )
+    }
+
+    /// The Rust half of spec 0027 criterion 8. It prints numbers and asserts
+    /// none.
+    #[test]
+    #[ignore = "timing, run in a release build"]
+    fn typeset_latency_on_the_heavy_fixture() {
+        const LETTERS: &str = "zażółć gęślą jaźń ";
+        let dir = tempfile::tempdir().unwrap();
+        for (name, before) in [
+            ("first", "Notatki z całego semestru"),
+            ("middle", "W części 11.1 "),
+            ("last", "Koniec notatek. "),
+        ] {
+            let engine = packageless_engine();
+            let mut source = HEAVY.replace("\r\n", "\n");
+            let mut at = source.find(before).expect("a place to type") + before.len();
+            let mut request = TypesetRequest {
+                source: source.clone(),
+                revision: 1,
+                caret: Some(at as u32),
+                ..TypesetRequest::default()
+            };
+            let typeset = |request: &TypesetRequest| {
+                engine
+                    .typeset(dir.path(), "note.typ", request, &PdfDefaults::default())
+                    .unwrap()
+            };
+            let opened = typeset(&request);
+            let page = opened.caret.expect("a caret place").page;
+            (request.first, request.last) = (page, page);
+            request.have = opened.pages.iter().map(|page| page.hash.clone()).collect();
+            request.have.remove(page as usize);
+            let first = typeset(&request);
+            println!(
+                "{name}: page {} of {}, open {:.0} ms, SVG of that page {} KB",
+                page + 1,
+                opened.pages.len(),
+                opened.timings.total_ms,
+                first.svgs.first().map_or(0, |svg| svg.svg.len() / 1024),
+            );
+
+            let (mut compile, mut svg, mut total) = (Vec::new(), Vec::new(), Vec::new());
+            let mut pictures = 0;
+            let mut hashes: Vec<String> = first.pages.iter().map(|p| p.hash.clone()).collect();
+            let mut changed = 0;
+            for letter in LETTERS.chars().cycle().take(240) {
+                source.insert(at, letter);
+                at += letter.len_utf8();
+                request.source = source.clone();
+                request.revision += 1;
+                request.caret = Some(at as u32);
+                request.have = hashes.clone();
+                let result = typeset(&request);
+                compile.push(result.timings.compile_ms);
+                svg.push(result.timings.svg_ms);
+                total.push(result.timings.total_ms);
+                pictures += result.svgs.len();
+                let next: Vec<String> = result.pages.iter().map(|p| p.hash.clone()).collect();
+                changed += next.iter().filter(|hash| !hashes.contains(hash)).count();
+                hashes = next;
+            }
+            println!("  compile: {}", spread(&compile));
+            println!("  hash and SVG: {}", spread(&svg));
+            println!("  whole call: {}", spread(&total));
+            println!(
+                "  240 keystrokes: {pictures} pictures sent, {:.1} pages changed per keystroke",
+                changed as f64 / 240.0
             );
         }
     }

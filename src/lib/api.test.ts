@@ -24,6 +24,9 @@ vi.mock("../bindings", () => ({
     saveNote: vi.fn(),
     noteChangedOnDisk: vi.fn(),
     renderNote: vi.fn(),
+    typesetNote: vi.fn(),
+    pageHit: vi.fn(),
+    pageCaret: vi.fn(),
     exportPdf: vi.fn(),
     renderMath: vi.fn(),
     readNoteImage: vi.fn(),
@@ -192,6 +195,47 @@ describe("workspace api", () => {
 
     await expect(api.noteChangedOnDisk("notes/one.typ")).resolves.toBe(true);
     expect(mocked.noteChangedOnDisk).toHaveBeenCalledWith("notes/one.typ");
+  });
+
+  it("typesets with the caret, the pictures it has and the pages in view", async () => {
+    const result = { revision: 3, pages: [], svgs: [] };
+    mocked.typesetNote.mockResolvedValue({
+      status: "ok",
+      data: result,
+    } as never);
+
+    await expect(
+      api.typesetNote("a.typ", "= Łódź\n", 3, 2, ["abc"], 4, 5),
+    ).resolves.toEqual(result);
+    expect(mocked.typesetNote).toHaveBeenCalledWith(
+      "a.typ",
+      "= Łódź\n",
+      3,
+      2,
+      ["abc"],
+      4,
+      5,
+    );
+  });
+
+  it("asks what a click on a page leads to, in revision, page, x, y order", async () => {
+    mocked.pageHit.mockResolvedValue({
+      status: "ok",
+      data: { offset: 11 },
+    } as never);
+
+    await expect(api.pageHit(3, 1, 70.5, 90)).resolves.toEqual({ offset: 11 });
+    expect(mocked.pageHit).toHaveBeenCalledWith(3, 1, 70.5, 90);
+  });
+
+  it("throws the words Rust sends when a caret place cannot be asked", async () => {
+    mocked.pageCaret.mockResolvedValue({
+      status: "error",
+      error: "no shown page",
+    } as never);
+
+    await expect(api.pageCaret(3, 11)).rejects.toThrow("no shown page");
+    expect(mocked.pageCaret).toHaveBeenCalledWith(3, 11);
   });
 
   it("exports the open note and returns the PDF path from the root", async () => {
