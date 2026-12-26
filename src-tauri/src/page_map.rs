@@ -1012,7 +1012,11 @@ impl Shown {
             // Spaces at the end of a line are not drawn, so add their width.
             let (item, letter, _) = self.item(prev);
             let along = letter.width + gap.len() as f64 * letter.space;
-            return Some(self.caret_beside(prev, along, item));
+            let mut caret = self.caret_beside(prev, along, item);
+            let sheet = self.document.pages().get(prev.0);
+            let right = sheet.map_or(f64::MAX, |sheet| sheet.frame.width().to_pt());
+            caret.x = caret.x.min(right);
+            return Some(caret);
         }
         // An offset that touches a neighbour was answered before this, so here
         // both sides of a marker are the same place on the page.
