@@ -781,8 +781,16 @@ pub struct TypesetMode {
 
 /// The ticket, root and path of a typeset.
 fn typeset_target(state: &AppState, path: &str) -> Result<(u64, PathBuf, String), String> {
-    let (root, note_path) = preview_target(state, path)?;
-    Ok((state.engine.ticket(), root, note_path))
+    ticketed(&state.engine, || preview_target(state, path))
+}
+
+/// Take a ticket for the path that `check` allows.
+fn ticketed(
+    engine: &Engine,
+    check: impl FnOnce() -> Result<(PathBuf, String), String>,
+) -> Result<(u64, PathBuf, String), String> {
+    let (root, note_path) = check()?;
+    Ok((engine.ticket(), root, note_path))
 }
 
 /// Typeset the note as the PDF export would write it (spec 0027). The answer
@@ -1853,7 +1861,7 @@ pub struct SettingsFileText {
 mod tests {
     use super::{
         activate_workspace, close_workspace_in, export_open_note, index_note_refs_in,
-        map_open_paths, note_full_path_in, preview_target, remember_opened, save_note_in,
+        map_open_paths, note_full_path_in, preview_target, remember_opened, save_note_in, ticketed,
         typeset_target,
     };
     use crate::AppState;
@@ -2017,6 +2025,32 @@ mod tests {
         state
             .engine
             .typeset(&checked, "a.typ", &request, &PdfDefaults::default())
+            .unwrap();
+        assert_stale(&state, 1);
+    }
+
+    // covers: spec 0027, a folder that closes while the path is checked
+    #[test]
+    fn a_folder_closed_right_after_the_path_check_stays_closed() {
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "a.typ", "= A\n").unwrap();
+        let (state, _) = open_state(root.path(), drafts.path());
+        let (ticket, checked, note_path) = ticketed(&state.engine, || {
+            let target = preview_target(&state, "a.typ");
+            close_workspace_in(&state).unwrap();
+            target
+        })
+        .unwrap();
+        let request = TypesetRequest {
+            source: "Ala\n".to_string(),
+            revision: 1,
+            ticket: Some(ticket),
+            ..TypesetRequest::default()
+        };
+        state
+            .engine
+            .typeset(&checked, &note_path, &request, &PdfDefaults::default())
             .unwrap();
         assert_stale(&state, 1);
     }
