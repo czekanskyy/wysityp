@@ -91,9 +91,14 @@ impl Run {
     }
 
     fn report(&mut self) -> Result<Report, String> {
-        self.reports
+        let report = self
+            .reports
             .recv_timeout(PATIENCE)
-            .map_err(|_| "no picture came to the screen".to_string())
+            .map_err(|_| "no picture came to the screen".to_string())?;
+        match &report.failure {
+            Some(failure) => Err(format!("a sample cannot be counted: {failure}")),
+            None => Ok(report),
+        }
     }
 
     /// Ask for something and wait until it is on screen.
@@ -177,6 +182,23 @@ impl Run {
     /// From a key press until the screen itself shows other pixels around the
     /// caret.
     fn cross_check(&mut self) -> Result<Vec<f64>, String> {
+        // The caret moves with each letter. Without it, what changes on the
+        // screen is the page.
+        self.hide_caret(true)?;
+        let times = self.watch_the_screen();
+        self.hide_caret(false)?;
+        times
+    }
+
+    fn hide_caret(&mut self, hidden: bool) -> Result<(), String> {
+        self.settle(move |app, token| {
+            app.hide_caret = hidden;
+            app.look(Some(token));
+        })?;
+        Ok(())
+    }
+
+    fn watch_the_screen(&mut self) -> Result<Vec<f64>, String> {
         let letters = PHRASE.chars().filter(|c| *c != ' ').cycle().take(CROSS);
         let mut times = Vec::new();
         for letter in letters {
@@ -191,18 +213,18 @@ impl Run {
                     window,
                     pixels(page.get_caret_x() - 60.0),
                     pixels(page.get_caret_y() + ui.get_content_y() - 4.0),
-                );
-                (
+                )?;
+                Ok::<_, String>((
                     left,
                     top,
                     pixels(120.0),
                     pixels(page.get_caret_height() + 8.0),
-                )
-            })?;
+                ))
+            })??;
             std::thread::sleep(Duration::from_millis(60));
-            let before = win32::screen_pixels(left, top, width, height);
+            let before = win32::screen_pixels(left, top, width, height)?;
             let key = type_letter(letter)?;
-            while win32::screen_pixels(left, top, width, height) == before {
+            while win32::screen_pixels(left, top, width, height)? == before {
                 if key.elapsed() > Duration::from_secs(5) {
                     return Err("the screen around the caret did not change".to_string());
                 }
@@ -356,32 +378,27 @@ pub fn run(
     run.load(density)?;
     let frames = run.frames()?;
     let mut text = String::new();
-    let mut failure = None;
     let densities = match density {
         Some(density) => vec![Some(density)],
         None => vec![None, Some(2.0)],
     };
     for density in densities {
-        if let Err(error) = one_density(&mut run, density, &mut text) {
-            failure = Some(error);
-            break;
-        }
+        one_density(&mut run, density, &mut text)?;
     }
-    let (size, factor, unfocused, occluded, pages) = on_app(|app| {
+    let (size, factor, unfocused, pages) = on_app(|app| {
         let window = app.ui();
         let window = window.window();
         (
             window.size(),
             window.scale_factor(),
             app.unfocused,
-            app.occluded,
             slint::Model::row_count(&app.ui().global::<Page>().get_sheets()),
         )
     })?;
     let header = format!(
         "## The window\n\n- Inner size {} x {} physical pixels, scale factor {factor}, {pages} pages.\n\
          - Forced redraws came every {} ms (median of 60).\n\
-         - Not in front at {} checks, lost the focus {unfocused} times, occluded {occluded} times.\n",
+         - Not in front at {} checks, lost the focus {unfocused} times.\n",
         size.width,
         size.height,
         number(frames),
@@ -392,5 +409,5 @@ pub fn run(
     if let Some(path) = out {
         std::fs::write(&path, &report).map_err(|error| error.to_string())?;
     }
-    failure.map_or(Ok(()), Err)
+    Ok(())
 }

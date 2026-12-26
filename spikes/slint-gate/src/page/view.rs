@@ -10,8 +10,8 @@ use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use slint_gate::caret::Caret;
 
-use super::proxy::{at_column, difference, line_at};
-use super::worker::{Answer, Job, Msg, Timings, View};
+use super::proxy::{at_column, click_target, difference, lacks_picture, line_at};
+use super::worker::{Answer, Clicked, Job, Msg, Timings, View};
 use crate::{Gate, Page, SheetData, StripData, win32};
 
 /// Logical pixels for one point, the page at 100%.
@@ -35,14 +35,20 @@ pub struct Sample {
     pub missed: bool,
 }
 
+/// Said in the line under the page when a click is dropped.
+const OLD_PAGE: &str = "The page is older than the text: click again once it is up to date";
+
 /// What became of one batch once it was on screen.
 pub struct Report {
     pub tokens: Vec<u64>,
     pub samples: Vec<Sample>,
     pub presented: Instant,
+    /// Why these samples must not be counted.
+    pub failure: Option<String>,
 }
 
 struct Pending {
+    failure: Option<String>,
     keys: Vec<Instant>,
     tokens: Vec<u64>,
     timings: Option<Timings>,
@@ -75,9 +81,14 @@ pub struct App {
     model: Rc<VecModel<SheetData>>,
     pub place: Option<Caret>,
     awaiting: Vec<Pending>,
+    /// Waiting for pages that their layout brought into view.
+    held_back: Vec<Pending>,
+    /// The revision of the pictures on screen.
+    revision: u32,
+    /// The cross check reads the screen, and must see only the page change.
+    pub hide_caret: bool,
     /// What the window reported while a benchmark ran.
     pub unfocused: u32,
-    pub occluded: u32,
 }
 
 thread_local! {
@@ -103,12 +114,15 @@ fn screen_thread(reports: Option<Sender<Report>>) -> Sender<(Vec<Pending>, Insta
     let (sender, frames) = channel::<(Vec<Pending>, Instant)>();
     std::thread::spawn(move || {
         while let Ok((batch, presented)) = frames.recv() {
-            win32::dwm_flush();
+            let mut failure = win32::dwm_flush()
+                .err()
+                .inspect(|error| eprintln!("{error}"));
             let on_screen = Instant::now();
             let mut tokens = Vec::new();
             let mut samples = Vec::new();
             for pending in batch {
                 tokens.extend(pending.tokens);
+                failure = failure.or(pending.failure);
                 let Some(timings) = pending.timings else {
                     continue;
                 };
@@ -132,6 +146,7 @@ fn screen_thread(reports: Option<Sender<Report>>) -> Sender<(Vec<Pending>, Insta
                     tokens,
                     samples,
                     presented,
+                    failure,
                 });
             }
         }
@@ -165,8 +180,10 @@ pub fn connect(ui: &Gate, root: std::path::PathBuf, reports: Option<Sender<Repor
             model,
             place: None,
             awaiting: Vec::new(),
+            held_back: Vec::new(),
+            revision: 0,
+            hide_caret: false,
             unfocused: 0,
-            occluded: 0,
         });
     });
 
@@ -194,9 +211,8 @@ pub fn connect(ui: &Gate, root: std::path::PathBuf, reports: Option<Sender<Repor
             // the present have returned.
             WindowEvent::RedrawRequested => app.drawing(),
             WindowEvent::Ime(Ime::Preedit(text, _)) => app.composing(text),
-            WindowEvent::Ime(Ime::Commit(_)) => app.composing(""),
+            WindowEvent::Ime(Ime::Commit(_) | Ime::Disabled) => app.composing(""),
             WindowEvent::Focused(false) => app.unfocused += 1,
-            WindowEvent::Occluded(true) => app.occluded += 1,
             _ => {}
         });
         EventResult::Propagate
@@ -247,7 +263,11 @@ impl App {
 
     pub fn look(&mut self, token: Option<u64>) {
         let view = self.view();
-        self.send(Msg::Look { view, token });
+        self.send(Msg::Look {
+            view,
+            token,
+            fill: false,
+        });
     }
 
     fn send(&self, message: Msg) {
@@ -256,11 +276,15 @@ impl App {
             .expect("the engine thread is alive");
     }
 
-    /// Put the line of the caret into the proxy.
+    /// Put the line of the caret into the proxy. Slint scrolls a moved cursor
+    /// of a focused input into view, while the proxy still sits at the old
+    /// caret, so the scroll position is kept.
     pub fn show_line(&self) {
         let (start, end) = line_at(&self.text, self.caret);
-        self.ui()
-            .invoke_set_proxy(self.text[start..end].into(), (self.caret - start) as i32);
+        let ui = self.ui();
+        let at = ui.get_content_y();
+        ui.invoke_set_proxy(self.text[start..end].into(), (self.caret - start) as i32);
+        ui.set_content_y(at);
     }
 
     fn edited(&mut self, proxy: &str, cursor: usize) {
@@ -334,6 +358,7 @@ impl App {
         };
         let per_point = sheet.wide / self.factor() / sheet.points.0;
         self.send(Msg::Hit {
+            revision: self.revision,
             page,
             x: x / per_point,
             y: y / per_point,
@@ -416,7 +441,7 @@ impl App {
         page.set_caret_x(whole(sheet.left + place.x * per_point));
         page.set_caret_y(whole(sheet.top + (place.y - 0.85 * place.size) * per_point));
         page.set_caret_height(whole(1.1 * place.size * per_point));
-        page.set_caret_visible(true);
+        page.set_caret_visible(!self.hide_caret);
     }
 
     pub fn scroll_to_caret(&mut self) {
@@ -444,6 +469,7 @@ impl App {
             ui.set_message(message.into());
         }
         if let Some(points) = &answer.pages {
+            self.revision = answer.revision;
             self.lay_out(points);
         }
         for &page in &answer.dropped {
@@ -485,47 +511,82 @@ impl App {
         if moved {
             self.scroll_to_caret();
         }
-        if let Some(hit) = answer.hit {
-            if let Some(file) = hit.file {
-                ui.set_message(format!("Text from {file}").into());
-            } else if let Some(link) = hit.link {
-                ui.set_message(format!("Link to {link}").into());
-            } else if let Some(target) = hit.target {
-                if let Some(sheet) = self.sheets.get(target.page as usize) {
-                    let per_point = sheet.wide / sheet.points.0;
-                    let to = (sheet.top + target.y * per_point) / factor - 40.0;
-                    ui.set_content_y(-to.max(0.0).round() as f32);
-                    self.look(None);
-                }
-            } else if let Some(offset) = hit.offset {
-                let mut at = (offset as usize).min(self.text.len());
-                while !self.text.is_char_boundary(at) {
-                    at -= 1;
-                }
-                self.caret = at;
-                self.show_line();
-                self.send(Msg::Caret { offset: at as u32 });
-            }
+        if answer.stale_click {
+            ui.set_message(OLD_PAGE.into());
         }
-        if answer.timings.is_some() || !answer.tokens.is_empty() {
-            let view = self.view();
-            let missed = (view.first..=view.last).any(|page| {
-                self.sheets
-                    .get(page as usize)
-                    .is_some_and(|sheet| sheet.strips.row_count() == 0)
-            });
-            self.await_frame(Pending {
+        if let Some(clicked) = answer.hit {
+            self.follow(clicked);
+        }
+        let failure = answer.message.filter(|message| !message.is_empty());
+        if answer.timings.is_some() || !answer.tokens.is_empty() || !answer.keys.is_empty() {
+            let pending = Pending {
+                failure,
                 keys: answer.keys,
                 tokens: answer.tokens,
                 timings: answer.timings,
                 taken,
                 kilobytes,
-                missed,
-            });
+                missed: false,
+            };
+            // A compile can bring a page into the window that its request did
+            // not cover. The sample ends on the frame that shows it.
+            if answer.pages.is_some() && self.lacking() {
+                let view = self.view();
+                self.send(Msg::Look {
+                    view,
+                    token: None,
+                    fill: true,
+                });
+                self.held_back.push(pending);
+            } else {
+                self.await_frame(pending);
+            }
+        }
+        if answer.filled {
+            for mut pending in std::mem::take(&mut self.held_back) {
+                pending.kilobytes += kilobytes;
+                self.await_frame(pending);
+            }
         }
     }
 
-    fn await_frame(&mut self, pending: Pending) {
+    fn lacking(&self) -> bool {
+        let view = self.view();
+        let caret = self.place.map(|place| place.page);
+        lacks_picture((view.first, view.last), caret, |page| {
+            let sheet = self.sheets.get(page as usize)?;
+            Some(sheet.strips.row_count() > 0)
+        })
+    }
+
+    /// Do what a click found.
+    fn follow(&mut self, clicked: Clicked) {
+        let ui = self.ui();
+        let hit = clicked.hit;
+        if let Some(file) = hit.file {
+            ui.set_message(format!("Text from {file}").into());
+        } else if let Some(link) = hit.link {
+            ui.set_message(format!("Link to {link}").into());
+        } else if let Some(target) = hit.target {
+            if let Some(sheet) = self.sheets.get(target.page as usize) {
+                let per_point = sheet.wide / sheet.points.0;
+                let to = (sheet.top + target.y * per_point) / self.factor() - 40.0;
+                ui.set_content_y(-to.max(0.0).round() as f32);
+                self.look(None);
+            }
+        } else if let Some(offset) = hit.offset {
+            let Some(at) = click_target(offset as usize, &clicked.source, &self.text) else {
+                ui.set_message(OLD_PAGE.into());
+                return;
+            };
+            self.caret = at;
+            self.show_line();
+            self.send(Msg::Caret { offset: at as u32 });
+        }
+    }
+
+    fn await_frame(&mut self, mut pending: Pending) {
+        pending.missed = self.lacking();
         self.awaiting.push(pending);
         // A letter may change no pixel, a space at a line end for one.
         self.ui().window().request_redraw();
@@ -534,6 +595,7 @@ impl App {
     /// Ask for one frame and report it, to see how often frames come.
     pub fn force_frame(&mut self, token: u64) {
         self.await_frame(Pending {
+            failure: None,
             keys: Vec::new(),
             tokens: vec![token],
             timings: None,

@@ -51,6 +51,31 @@ pub fn at_column(text: &str, line: (usize, usize), column: usize) -> usize {
         .map_or(line.1, |(found, _)| line.0 + found)
 }
 
+/// Where a click moves the caret. Its offset points into the text the page was
+/// compiled from, and means nothing when the text has changed since.
+pub fn click_target(offset: usize, compiled: &str, current: &str) -> Option<usize> {
+    if compiled != current {
+        return None;
+    }
+    // Past the end is no boundary either.
+    let mut at = offset;
+    while !current.is_char_boundary(at) {
+        at -= 1;
+    }
+    Some(at)
+}
+
+/// Whether a page in view, or the caret's page, has no picture yet.
+pub fn lacks_picture(
+    (first, last): (u32, u32),
+    caret_page: Option<u32>,
+    has_picture: impl Fn(u32) -> Option<bool>,
+) -> bool {
+    (first..=last)
+        .chain(caret_page)
+        .any(|page| has_picture(page) == Some(false))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,6 +116,28 @@ mod tests {
         assert_eq!(difference("aa", "aaa"), edit(2, 2, "a"));
         assert_eq!(difference("aaa", "aa"), edit(2, 3, ""));
         assert_eq!(difference("abab", "ab"), edit(2, 4, ""));
+    }
+
+    #[test]
+    fn a_click_on_the_current_text_goes_to_a_char_boundary_inside_it() {
+        assert_eq!(click_target(2, "żó", "żó"), Some(2));
+        assert_eq!(click_target(3, "żó", "żó"), Some(2));
+        assert_eq!(click_target(9, "żó", "żó"), Some(4));
+    }
+
+    #[test]
+    fn a_click_on_a_page_of_another_text_moves_nothing() {
+        assert_eq!(click_target(1, "abc", "abXc"), None);
+    }
+
+    #[test]
+    fn a_page_without_a_picture_in_view_or_under_the_caret_is_lacking() {
+        // Pages 0, 1 and 3 have pictures, page 2 has none, there is no page 4.
+        let held = |page: u32| (page < 4).then_some(page != 2);
+        assert!(!lacks_picture((0, 1), Some(3), held));
+        assert!(lacks_picture((1, 2), None, held));
+        assert!(lacks_picture((0, 1), Some(2), held));
+        assert!(!lacks_picture((3, 4), None, held));
     }
 
     #[test]

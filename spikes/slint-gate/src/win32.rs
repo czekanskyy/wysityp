@@ -82,24 +82,24 @@ pub fn bring_to_front(window: isize) {
 }
 
 /// Wait for the next composition of the desktop.
-pub fn dwm_flush() {
+pub fn dwm_flush() -> Result<(), String> {
     // SAFETY: the call takes nothing.
-    if let Err(error) = unsafe { DwmFlush() } {
-        eprintln!("DwmFlush failed: {error}");
-    }
+    unsafe { DwmFlush() }.map_err(|error| format!("DwmFlush failed: {error}"))
 }
 
 /// A point of the window's client area, in physical pixels of the screen.
-pub fn to_screen(window: isize, x: i32, y: i32) -> (i32, i32) {
+pub fn to_screen(window: isize, x: i32, y: i32) -> Result<(i32, i32), String> {
     let mut point = POINT { x, y };
     // SAFETY: `point` lives for the whole call.
     let done = unsafe { ClientToScreen(handle(window), &mut point) };
-    assert!(done.as_bool(), "the window is gone");
-    (point.x, point.y)
+    done.as_bool()
+        .then_some((point.x, point.y))
+        .ok_or_else(|| "the window is gone".to_string())
 }
 
-/// The pixels of a rectangle as the screen shows it.
-pub fn screen_pixels(x: i32, y: i32, width: i32, height: i32) -> Vec<u8> {
+/// The pixels of a rectangle as the screen shows it. It fails on a locked
+/// screen.
+pub fn screen_pixels(x: i32, y: i32, width: i32, height: i32) -> Result<Vec<u8>, String> {
     let mut pixels = vec![0u8; (width * height * 4) as usize];
     let mut info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
@@ -116,7 +116,7 @@ pub fn screen_pixels(x: i32, y: i32, width: i32, height: i32) -> Vec<u8> {
     // SAFETY: the device contexts and the bitmap are made here and freed here,
     // the bitmap is selected out before `GetDIBits` reads it, and `pixels`
     // holds the `height` rows of 32 bit pixels the header asks for.
-    unsafe {
+    let done = unsafe {
         let screen = GetDC(None);
         let memory = CreateCompatibleDC(Some(screen));
         let bitmap = CreateCompatibleBitmap(screen, width, height);
@@ -135,12 +135,10 @@ pub fn screen_pixels(x: i32, y: i32, width: i32, height: i32) -> Vec<u8> {
         let _ = DeleteObject(bitmap.into());
         let _ = DeleteDC(memory);
         ReleaseDC(None, screen);
-        assert!(
-            copied.is_ok() && rows == height,
-            "the screen cannot be read"
-        );
-    }
-    pixels
+        copied.is_ok() && rows == height
+    };
+    done.then_some(pixels)
+        .ok_or_else(|| "the screen cannot be read".to_string())
 }
 
 /// The keyboard layout of the thread of a window.

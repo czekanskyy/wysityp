@@ -53,11 +53,15 @@ pub enum Msg {
     Look {
         view: View,
         token: Option<u64>,
+        /// Asked after a new layout, for pages that have no picture.
+        fill: bool,
     },
     Caret {
         offset: u32,
     },
+    /// A click on the picture of `revision`.
     Hit {
+        revision: u32,
         page: u32,
         x: f64,
         y: f64,
@@ -91,8 +95,20 @@ pub struct Timings {
     pub done: Instant,
 }
 
+/// What a click found, with the text its offset points into.
+pub struct Clicked {
+    pub hit: PageHit,
+    pub source: Arc<str>,
+}
+
 #[derive(Default)]
 pub struct Answer {
+    /// The revision of the pictures, with `pages`.
+    pub revision: u32,
+    /// The click was on a picture that is no longer the shown one.
+    pub stale_click: bool,
+    /// The answer to a request for the pages a new layout brought into view.
+    pub filled: bool,
     /// Page sizes in points, when a compile changed or confirmed them.
     pub pages: Option<Vec<(f64, f64)>>,
     pub sheets: Vec<SheetUpdate>,
@@ -100,7 +116,7 @@ pub struct Answer {
     pub dropped: Vec<u32>,
     pub caret: Option<Option<Caret>>,
     pub message: Option<String>,
-    pub hit: Option<PageHit>,
+    pub hit: Option<Clicked>,
     pub keys: Vec<Instant>,
     pub tokens: Vec<u64>,
     pub timings: Option<Timings>,
@@ -118,6 +134,8 @@ struct Worker {
     revision: u32,
     /// The revision of the last compile that gave pages, and its page hashes.
     shown: u32,
+    /// The text of that compile, which a click answers into.
+    source: Arc<str>,
     hashes: Vec<String>,
     pictures: HashMap<u32, Picture>,
     view: View,
@@ -208,6 +226,7 @@ impl Worker {
                 density: picture.density,
             })
             .collect();
+        let source: Arc<str> = job.source.as_str().into();
         let request = TypesetRequest {
             source: job.source,
             revision: self.revision,
@@ -242,6 +261,8 @@ impl Worker {
         // No pages means the compile failed: the last good page stays.
         if !result.pages.is_empty() {
             self.shown = result.revision;
+            self.source = source;
+            answer.revision = self.shown;
             answer.caret = Some(locate(&self.engine, self.shown, job.caret));
         }
         let called = Instant::now();
@@ -292,6 +313,20 @@ impl Worker {
         answer
     }
 
+    fn hit(&self, revision: u32, page: u32, x: f64, y: f64) -> Answer {
+        Answer {
+            hit: self
+                .engine
+                .page_hit(revision, page, x, y)
+                .map(|hit| Clicked {
+                    hit,
+                    source: self.source.clone(),
+                }),
+            stale_click: revision != self.shown,
+            ..Answer::default()
+        }
+    }
+
     fn verify(&mut self) -> String {
         let pages: Vec<u32> = (self.view.first..=self.view.last)
             .filter(|&page| (page as usize) < self.hashes.len())
@@ -334,15 +369,20 @@ impl Worker {
             for message in coalesce(waiting) {
                 match message {
                     Msg::Typeset(job) => answer(self.typeset(job)),
-                    Msg::Look { view, token } => answer(self.look(view, token)),
+                    Msg::Look { view, token, fill } => answer(Answer {
+                        filled: fill,
+                        ..self.look(view, token)
+                    }),
                     Msg::Caret { offset } => answer(Answer {
                         caret: Some(locate(&self.engine, self.shown, offset)),
                         ..Answer::default()
                     }),
-                    Msg::Hit { page, x, y } => answer(Answer {
-                        hit: self.engine.page_hit(self.shown, page, x, y),
-                        ..Answer::default()
-                    }),
+                    Msg::Hit {
+                        revision,
+                        page,
+                        x,
+                        y,
+                    } => answer(self.hit(revision, page, x, y)),
                     Msg::Verify { reply } => {
                         // The receiver is gone only when the program is ending.
                         let _ = reply.send(self.verify());
@@ -355,15 +395,21 @@ impl Worker {
 
 /// Of the compiles that wait, one is done, with the newest text. It comes
 /// first, so that what was asked about the newest page is answered from it.
+/// A caret asked before a compile carries an offset of an older text, and
+/// would be answered after it, so it is dropped. A click names the picture it
+/// was on, and is answered as stale.
 fn coalesce(waiting: Vec<Msg>) -> Vec<Msg> {
     let mut job: Option<Job> = None;
     let mut others = Vec::new();
     for message in waiting {
         match message {
-            Msg::Typeset(newer) => match &mut job {
-                Some(job) => job.absorb(newer),
-                None => job = Some(newer),
-            },
+            Msg::Typeset(newer) => {
+                others.retain(|other| !matches!(other, Msg::Caret { .. }));
+                match &mut job {
+                    Some(job) => job.absorb(newer),
+                    None => job = Some(newer),
+                }
+            }
             other => others.push(other),
         }
     }
@@ -381,6 +427,7 @@ pub fn start(root: PathBuf, answer: impl FnMut(Answer) + Send + 'static) -> Send
             root,
             revision: 0,
             shown: 0,
+            source: Arc::from(""),
             hashes: Vec::new(),
             pictures: HashMap::new(),
             view: View {
@@ -419,11 +466,10 @@ mod tests {
         let third = first + std::time::Duration::from_millis(2);
         let merged = coalesce(vec![
             job("a", first, 1),
-            Msg::Caret { offset: 0 },
             job("ab", second, 2),
             job("abc", third, 3),
         ]);
-        assert_eq!(merged.len(), 2);
+        assert_eq!(merged.len(), 1);
         let Msg::Typeset(job) = &merged[0] else {
             panic!("the compile comes first");
         };
@@ -431,6 +477,21 @@ mod tests {
         assert_eq!(job.caret, 3);
         assert_eq!(job.keys, [first, second, third]);
         assert_eq!(job.tokens, [1, 2, 3]);
-        assert!(matches!(merged[1], Msg::Caret { offset: 0 }));
+    }
+
+    #[test]
+    fn a_caret_asked_before_a_newer_text_is_dropped_and_a_later_one_kept() {
+        let key = Instant::now();
+        let merged = coalesce(vec![
+            Msg::Caret { offset: 1 },
+            job("a", key, 1),
+            Msg::Caret { offset: 2 },
+            job("ab", key, 2),
+            Msg::Caret { offset: 3 },
+        ]);
+        assert!(matches!(
+            merged[..],
+            [Msg::Typeset(_), Msg::Caret { offset: 3 }]
+        ));
     }
 }
