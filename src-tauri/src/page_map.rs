@@ -2827,6 +2827,27 @@ Przed *mocnym* słowem.\n\
         }
     }
 
+    // covers: hostile input, a page of many scattered letters
+    #[test]
+    fn a_letter_joins_only_one_of_the_last_64_lines() {
+        // `a` and `b` share a baseline, and `b` is drawn after the others.
+        let end_of_line = |between: usize| {
+            let source = format!(
+                "#place(top + left)[a]\n\
+                 #for i in range({between}) [#place(top + left, dx: 300pt, \
+                 dy: 20pt + i * 10pt)[x]]\n\
+                 #place(top + left, dx: 8pt)[b]\n"
+            );
+            let a = source.find("[a]").unwrap() + 1;
+            let b = source.find("[b]").unwrap() + 1;
+            let end = step(&Seen::new(&source), a as u32, MoveStep::LineEnd, None).offset;
+            (end - a as u32, b - a)
+        };
+        let (near_end, to_b) = end_of_line(10);
+        assert_eq!(near_end as usize, to_b + 1);
+        assert_eq!(end_of_line(70).0, 1);
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
