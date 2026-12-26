@@ -742,6 +742,18 @@ mod tests {
     }
 
     #[test]
+    fn end_and_a_click_past_a_broken_word_stay_on_its_row() {
+        let mut fonts = Fonts::new("Consolas");
+        // One word of 14 letters: 10 of them fill the first row, 18 bytes.
+        let text = "żółwżółwżółwżó";
+        let mut layout = narrow(&mut fonts, text, 5);
+        pictured(&mut layout, &mut fonts, &Doc::new(text));
+        // Before the 10th letter: the offset after it stands on the next row.
+        assert_eq!(layout.row_edge(&mut fonts, 0, true), 16);
+        assert_eq!(layout.hit(&mut fonts, 399.0, 10.0), 16);
+    }
+
+    #[test]
     fn the_number_of_an_empty_line_stands_where_the_others_do() {
         let mut fonts = Fonts::new("Consolas");
         let text = "a\n\nb";
