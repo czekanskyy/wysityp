@@ -19,9 +19,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VK_CAPITAL, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GetClientRect, GetForegroundWindow, GetWindowThreadProcessId,
-    HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_MINIMIZE, SW_RESTORE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos, ShowWindow,
+    BringWindowToTop, EnumWindows, GWL_EXSTYLE, GetClientRect, GetForegroundWindow, GetWindowLongW,
+    GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_MINIMIZE,
+    SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos,
+    ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
 
@@ -116,14 +117,24 @@ pub fn dpi_aware() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
 
-/// The visible top level windows of a process.
+/// Whether a window with this extended style is one a person can switch to.
+/// The event window of `winit` and of `tao`, and the console's, are "visible"
+/// too, and are not.
+fn switched_to(extended_style: u32) -> bool {
+    extended_style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0
+}
+
+/// The visible top level windows of a process that a person can switch to.
 pub fn windows_of(process: u32) -> Result<Vec<isize>, String> {
     unsafe extern "system" fn keep(window: HWND, found: LPARAM) -> BOOL {
         // SAFETY: `found` is the pointer to the list that `EnumWindows` was
         // given below, and that call is the only one that runs this.
         let found = unsafe { &mut *(found.0 as *mut Vec<isize>) };
         // SAFETY: only reads the state of the window.
-        if unsafe { IsWindowVisible(window) }.as_bool() {
+        let shown = unsafe { IsWindowVisible(window) }.as_bool();
+        // SAFETY: the same.
+        let style = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32;
+        if shown && switched_to(style) {
             found.push(window.0 as isize);
         }
         true.into()
@@ -291,6 +302,18 @@ pub fn send(strokes: &[Stroke]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_event_and_console_windows_are_not_counted() {
+        // The three visible windows of the prototype, as Windows reported
+        // them: its own, the event window of `winit`, and the console's.
+        assert!(switched_to(0x0004_0110));
+        assert!(!switched_to(0x0808_00A0));
+        assert!(!switched_to(0x0820_0080));
+        // Either style alone is enough.
+        assert!(!switched_to(0x0000_0080));
+        assert!(!switched_to(0x0800_0000));
+    }
 
     #[test]
     fn a_picture_needs_positive_sides_and_four_bytes_a_pixel() {
