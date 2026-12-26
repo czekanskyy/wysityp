@@ -1162,12 +1162,17 @@ impl Shown {
                 other => hit.target = self.target(other),
             }
         }
-        let found = walk.items.iter().rev().find_map(|item| {
-            if item.origin == Origin::Generated {
-                return None;
-            }
-            item.under(click).map(|right| (item, right))
-        });
+        // A letter wins over any shape or image at the point, else the one
+        // drawn last.
+        let under = |letters: bool| {
+            walk.items.iter().rev().find_map(|item| {
+                if item.origin == Origin::Generated || item.letter().is_some() != letters {
+                    return None;
+                }
+                item.under(click).map(|right| (item, right))
+            })
+        };
+        let found = under(true).or_else(|| under(false));
         match found {
             Some((item, right_half)) => match &item.origin {
                 Origin::Note(range) => {
