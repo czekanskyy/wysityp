@@ -216,16 +216,20 @@ fn activate_workspace(state: &AppState, path: &Path) -> Result<WorkspaceInfo, St
     }
     let notes = files::list_notes(&root).map_err(String::from)?;
     let root_name = folder_display_name(&root);
-    {
+    let previous = {
         let mut slot = state
             .workspace_root
             .lock()
             .map_err(|_| "workspace lock was poisoned".to_string())?;
-        *slot = Some(root.clone());
-    }
+        slot.replace(root.clone())
+    };
     baselines(state)?.forget_relative();
     if let Ok(mut gate) = state.access.lock() {
         gate.set_workspace(Some(root.clone()));
+    }
+    // After the gate, so no typeset can pass the old one with a newer ticket.
+    if let Some(previous) = previous.filter(|previous| *previous != root) {
+        state.engine.close_folder(&previous);
     }
     if let Ok(settings_path) = settings_file(state) {
         let _ = settings::record_recent_folder(&settings_path, &root);
@@ -314,15 +318,19 @@ pub fn open_recent_folder(state: State<'_, AppState>, index: u32) -> Result<Work
 /// refuses every relative path. Loose files and drafts stay allowed. The
 /// page releases its folder tabs to absolute keys first.
 fn close_workspace_in(state: &AppState) -> Result<(), String> {
-    {
+    let previous = {
         let mut slot = state
             .workspace_root
             .lock()
             .map_err(|_| "workspace lock was poisoned".to_string())?;
-        *slot = None;
-    }
+        slot.take()
+    };
     baselines(state)?.forget_relative();
     access_gate(state)?.set_workspace(None);
+    // After the gate, so no typeset can pass the old one with a newer ticket.
+    if let Some(previous) = previous {
+        state.engine.close_folder(&previous);
+    }
     Ok(())
 }
 

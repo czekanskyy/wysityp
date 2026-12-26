@@ -113,6 +113,27 @@
     return running;
   }
 
+  function pagesOf(undrawn: { page: number }[]): number[] {
+    return undrawn.map((entry) => entry.page);
+  }
+
+  /** The dot of the caret, at the baseline as the prototype draws it. */
+  function shownAt(
+    place:
+      | {
+          page: number;
+          x: number | null;
+          y: number | null;
+          height: number | null;
+        }
+      | null
+      | undefined,
+  ) {
+    if (!place) return null;
+    const y = (place.y ?? 0) + (place.height ?? 0) * 0.8;
+    return { page: place.page, x: place.x ?? 0, y };
+  }
+
   /** Typeset the note as it is now. */
   function request(): Promise<void> {
     wanted = true;
@@ -207,10 +228,14 @@
       const pages = near.filter(lacks);
       if (pages.length === 0) break;
       const asked = density;
-      const answer = await api.pagePixels(shownRevision, pages, asked);
+      // Refused when a newer page took the place of this one.
+      const answer = await api
+        .pagePixels(shownRevision, pages, asked)
+        .catch(() => null);
+      if (!answer) break;
       fetches += 1;
       if (answer.revision !== shownRevision) break;
-      if (paint(answer.patches, answer.undrawn, asked) === 0) break;
+      if (paint(answer.patches, pagesOf(answer.undrawn), asked) === 0) break;
     }
     return fetches;
   }
@@ -247,6 +272,8 @@
         first,
         last,
         asked,
+        null,
+        true,
       );
       const received = performance.now();
       const errors = result.diagnostics.filter((d) => d.severity === "error");
@@ -258,17 +285,11 @@
         width: page.width ?? 0,
         height: page.height ?? 0,
       }));
-      caret = result.caret
-        ? {
-            page: result.caret.page,
-            x: result.caret.x ?? 0,
-            y: result.caret.y ?? 0,
-          }
-        : null;
+      caret = shownAt(result.caret?.place);
       shownRevision = result.revision;
       shownSource = source;
       await tick();
-      paint(result.patches, result.undrawn, asked);
+      paint(result.patches, pagesOf(result.undrawn), asked);
       const fetches = await fill();
       const painted = performance.now();
       const missed = caret && lacks(caret.page) ? 1 : 0;
@@ -324,20 +345,22 @@
     const source = view.state.doc.toString();
     if (source !== shownSource) return;
     const offset = byteOffset(source, view.state.selection.main.head);
-    const place = await api.pageCaret(shownRevision, offset);
-    caret = place
-      ? { page: place.page, x: place.x ?? 0, y: place.y ?? 0 }
-      : null;
+    const answer = await api
+      .pageCaret(shownRevision, offset, null)
+      .catch(() => null);
+    caret = shownAt(answer?.place);
   }
 
   async function clicked(event: MouseEvent, page: number) {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const hit = await api.pageHit(
-      shownRevision,
-      page,
-      (event.clientX - box.left) / SCALE,
-      (event.clientY - box.top) / SCALE,
-    );
+    const hit = await api
+      .pageHit(
+        shownRevision,
+        page,
+        (event.clientX - box.left) / SCALE,
+        (event.clientY - box.top) / SCALE,
+      )
+      .catch(() => null);
     view.focus();
     if (!hit) return;
     if (hit.file) message = `Text from ${hit.file}`;

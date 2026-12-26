@@ -45,16 +45,20 @@ export const commands = {
 	 *  Typeset the note as the PDF export would write it (spec 0027). The answer
 	 *  is a `TypesetResult` header with the changed pixels behind it.
 	 */
-	typesetNote: (path: string, source: string, revision: number, caret: number | null, held: HeldPicture[], first: number, last: number, density: number | null) => typedError<ArrayBuffer, string>(__TAURI_INVOKE("typeset_note", { path, source, revision, caret, held, first, last, density })),
+	typesetNote: (path: string, source: string, revision: number, caret: number | null, held: HeldPicture[], first: number, last: number, density: number | null, mode: TypesetMode_Deserialize) => typedError<ArrayBuffer, string>(__TAURI_INVOKE("typeset_note", { path, source, revision, caret, held, first, last, density, mode })),
 	/**  What a click on the shown page leads to. */
 	pageHit: (revision: number, page: number, x: number | null, y: number | null) => typedError<PageHit_Serialize | null, string>(__TAURI_INVOKE("page_hit", { revision, page, x, y })),
 	/**  Where a note offset is on the shown page. */
-	pageCaret: (revision: number, offset: number) => typedError<PagePlace | null, string>(__TAURI_INVOKE("page_caret", { revision, offset })),
+	pageCaret: (revision: number, offset: number, near: PagePlace | null) => typedError<PageCaret_Serialize, string>(__TAURI_INVOKE("page_caret", { revision, offset, near })),
 	/**
 	 *  Whole pictures of shown pages, drawn without a compile. The answer is a
 	 *  `PagePictures` header with the pixels behind it.
 	 */
 	pagePixels: (revision: number, pages: number[], density: number | null) => typedError<ArrayBuffer, string>(__TAURI_INVOKE("page_pixels", { revision, pages, density })),
+	/**  The caret after one step by the lines of the shown page. */
+	pageMove: (revision: number, offset: number, step: MoveStep, x: number | null, near: PagePlace | null) => typedError<PageMove_Serialize, string>(__TAURI_INVOKE("page_move", { revision, offset, step, x, near })),
+	/**  The selection rectangles of each range on the shown pages. */
+	pageRects: (revision: number, ranges: SourceRange[], first: number, last: number) => typedError<PageRect[][], string>(__TAURI_INVOKE("page_rects", { revision, ranges, first, last })),
 	exportPdf: (path: string, source: string) => typedError<string, string>(__TAURI_INVOKE("export_pdf", { path, source })),
 	renderMath: (path: string, preamble: string, formulas: MathFormula[]) => typedError<MathSvg[], string>(__TAURI_INVOKE("render_math", { path, preamble, formulas })),
 	readNoteImage: (path: string, imagePath: string) => typedError<NoteImageBytes, string>(__TAURI_INVOKE("read_note_image", { path, imagePath })),
@@ -192,6 +196,14 @@ export type CacheCleared = {
 	freed_bytes: number | null,
 };
 
+/**  Where the caret is drawn. `y` is its top. */
+export type CaretPlace = {
+	page: number,
+	x: number | null,
+	y: number | null,
+	height: number | null,
+};
+
 /**
  *  One draft the sidebar lists under Szkice (spec 0011, AC-8). `path` is
  *  the canonical absolute key the gate resolves against the drafts folder.
@@ -297,6 +309,9 @@ export type MetadataSnapshot_Serialize = {
 	quarantined: boolean,
 };
 
+/**  One move of the caret by the lines of the page. */
+export type MoveStep = "up" | "down" | "line_start" | "line_end";
+
 /**  One open draft key that changed. The page retargets tabs from `from` to `to`. */
 export type MovedDraft = {
 	from: string,
@@ -356,40 +371,52 @@ export type PackageInfo = {
 	bytes: number | null,
 };
 
-/**
- *  What a click on the page found. At most one of `offset`, `link` and
- *  `target` is set.
- */
+/**  What a note offset is on the page. */
+export type PageCaret = PageCaret_Serialize | PageCaret_Deserialize;
+
+/**  What a note offset is on the page. */
+export type PageCaret_Deserialize = {
+	place?: CaretPlace | null,
+	/**  The code around the offset, when it is not direct text. */
+	code?: SourceRange | null,
+};
+
+/**  What a note offset is on the page. */
+export type PageCaret_Serialize = {
+	place: CaretPlace | null,
+	/**  The code around the offset, when it is not direct text. */
+	code: SourceRange | null,
+};
+
+/**  What a click on the page found. At most one of `offset` and `file` is set. */
 export type PageHit = PageHit_Serialize | PageHit_Deserialize;
 
-/**
- *  What a click on the page found. At most one of `offset`, `link` and
- *  `target` is set.
- */
+/**  What a click on the page found. At most one of `offset` and `file` is set. */
 export type PageHit_Deserialize = {
-	/**  A place in the note, or in `file` when that is set. */
+	/**  A place in the note. */
 	offset?: number | null,
-	/**  The included file the clicked text comes from. */
+	/**  The other file the clicked text comes from. */
 	file?: string | null,
 	/**  The web address of a clicked link. */
 	link?: string | null,
 	/**  The place in the document a clicked link leads to. */
 	target?: PagePlace | null,
+	/**  The code around `offset`. */
+	code?: SourceRange | null,
 };
 
-/**
- *  What a click on the page found. At most one of `offset`, `link` and
- *  `target` is set.
- */
+/**  What a click on the page found. At most one of `offset` and `file` is set. */
 export type PageHit_Serialize = {
-	/**  A place in the note, or in `file` when that is set. */
+	/**  A place in the note. */
 	offset: number | null,
-	/**  The included file the clicked text comes from. */
+	/**  The other file the clicked text comes from. */
 	file: string | null,
 	/**  The web address of a clicked link. */
 	link: string | null,
 	/**  The place in the document a clicked link leads to. */
 	target: PagePlace | null,
+	/**  The code around `offset`. */
+	code: SourceRange | null,
 };
 
 /**  One page of the typeset note. Sizes are in points. */
@@ -397,6 +424,22 @@ export type PageInfo = {
 	hash: string,
 	width: number | null,
 	height: number | null,
+};
+
+export type PageMove = PageMove_Serialize | PageMove_Deserialize;
+
+export type PageMove_Deserialize = {
+	offset: number,
+	/**  The horizontal place to keep for the next move. */
+	x: number | null,
+	place?: CaretPlace | null,
+};
+
+export type PageMove_Serialize = {
+	offset: number,
+	/**  The horizontal place to keep for the next move. */
+	x: number | null,
+	place: CaretPlace | null,
 };
 
 /**  A rectangle of RGBA pixels of one page. Lengths are pixels. */
@@ -456,7 +499,7 @@ export type PagePictures_Deserialize = {
 	revision: number,
 	patches: PagePatch_Deserialize[],
 	/**  Pages that could not be drawn. The page keeps what it shows of them. */
-	undrawn: number[],
+	undrawn: Undrawn[],
 };
 
 /**
@@ -467,7 +510,7 @@ export type PagePictures_Serialize = {
 	revision: number,
 	patches: PagePatch_Serialize[],
 	/**  Pages that could not be drawn. The page keeps what it shows of them. */
-	undrawn: number[],
+	undrawn: Undrawn[],
 };
 
 /**  A point on one page. */
@@ -475,6 +518,15 @@ export type PagePlace = {
 	page: number,
 	x: number | null,
 	y: number | null,
+};
+
+/**  One rectangle of a selection. */
+export type PageRect = {
+	page: number,
+	x: number | null,
+	y: number | null,
+	width: number | null,
+	height: number | null,
 };
 
 /**
@@ -661,6 +713,12 @@ export type SettingsFileText = {
 	text: string,
 };
 
+/**  A range of bytes of the note source. */
+export type SourceRange = {
+	start: number,
+	end: number,
+};
+
 /**  One misspelled prose word in a Typst note with exact UTF-8 byte offsets. */
 export type SpellIssue = {
 	start_byte: number,
@@ -700,32 +758,60 @@ export type TreeNode = {
 	children: TreeNode[],
 };
 
+/**
+ *  The rest of what `typeset_note` takes: a command has room for no more
+ *  arguments.
+ */
+export type TypesetMode = TypesetMode_Serialize | TypesetMode_Deserialize;
+
+/**
+ *  The rest of what `typeset_note` takes: a command has room for no more
+ *  arguments.
+ */
+export type TypesetMode_Deserialize = {
+	/**  Where the caret was last, or the click. */
+	near?: PagePlace | null,
+	/**  False for a compile made during typing. */
+	settled: boolean,
+};
+
+/**
+ *  The rest of what `typeset_note` takes: a command has room for no more
+ *  arguments.
+ */
+export type TypesetMode_Serialize = {
+	/**  Where the caret was last, or the click. */
+	near: PagePlace | null,
+	/**  False for a compile made during typing. */
+	settled: boolean,
+};
+
 export type TypesetResult = TypesetResult_Serialize | TypesetResult_Deserialize;
 
 export type TypesetResult_Deserialize = {
 	revision: number,
 	pages: PageInfo[],
-	/**  Where the requested caret offset is on the page. */
-	caret?: PagePlace | null,
+	/**  The requested caret offset on the page, whether or not it compiled. */
+	caret?: PageCaret_Deserialize | null,
 	diagnostics: RenderDiagnostic[],
 	timings: TypesetTimings,
 	/**  What changed in the pictures of the pages in view. */
 	patches: PagePatch_Deserialize[],
 	/**  Pages in view that could not be drawn. */
-	undrawn: number[],
+	undrawn: Undrawn[],
 };
 
 export type TypesetResult_Serialize = {
 	revision: number,
 	pages: PageInfo[],
-	/**  Where the requested caret offset is on the page. */
-	caret: PagePlace | null,
+	/**  The requested caret offset on the page, whether or not it compiled. */
+	caret: PageCaret_Serialize | null,
 	diagnostics: RenderDiagnostic[],
 	timings: TypesetTimings,
 	/**  What changed in the pictures of the pages in view. */
 	patches: PagePatch_Serialize[],
 	/**  Pages in view that could not be drawn. */
-	undrawn: number[],
+	undrawn: Undrawn[],
 };
 
 /**  Where the time of one typeset went in Rust, for the latency report. */
@@ -749,6 +835,18 @@ export type TypstCompletion = {
 	/**  Plain single-paragraph summary with Typst internal doc markup stripped. */
 	docs: string,
 };
+
+export type Undrawn = {
+	page: number,
+	reason: UndrawnReason,
+};
+
+/**  Why a page was not drawn. */
+export type UndrawnReason = 
+/**  It asks for too much memory or is too large. */
+"too_large" | 
+/**  The renderer failed on it. */
+"renderer";
 
 export type WorkspaceInfo = {
 	root_name: string,

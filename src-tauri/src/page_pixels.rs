@@ -31,6 +31,9 @@ const MAX_PAGES: usize = 32;
 const NEAR: u32 = 2;
 /// The pixels per point a page may ask for.
 const DENSITIES: (f64, f64) = (0.1, 8.0);
+/// The densities tried, as parts of the wanted one, on a page the renderer
+/// fails on. Its `unwrap`s depend on how lengths round to pixels.
+const TRIES: [f64; 4] = [1.0, 1.015, 0.985, 1.03];
 /// The longest side of a page, in points, that is drawn. Far past it, sides
 /// stop being finite in the `f32` that `typst-render` counts in.
 const MAX_PAGE_POINTS: f64 = 1e6;
@@ -72,10 +75,10 @@ pub struct Undrawn {
     pub reason: UndrawnReason,
 }
 
-fn undrawn(page: usize) -> Undrawn {
+fn undrawn(page: usize, reason: UndrawnReason) -> Undrawn {
     Undrawn {
         page: page as u32,
-        reason: UndrawnReason::Renderer,
+        reason,
     }
 }
 
@@ -234,6 +237,33 @@ fn difference(old: &[u8], new: &[u8], width: u32) -> (u32, u32, u32, u32) {
     )
 }
 
+/// A picture with what drawing it cached, or why there is none, with what the
+/// failed tries cached.
+type Attempt = Result<(u32, u32, Vec<u8>, Buffers), (UndrawnReason, Vec<Buffers>)>;
+
+/// The picture of a page at `density`, or at one close to it, each tried
+/// within the pixel bounds and past the guard, always in the same order.
+fn attempt(page: &Page, density: f64) -> Attempt {
+    let size = page.frame.size();
+    let bound = drawn_density(f64::MAX, size.x.to_pt(), size.y.to_pt());
+    let mut failed = Vec::new();
+    for part in TRIES {
+        let Some(buffers) = inspect(page, (density * part).min(bound)) else {
+            continue;
+        };
+        match picture(page, (density * part).min(bound)) {
+            Some((width, height, rgba)) => return Ok((width, height, rgba, buffers)),
+            None => failed.push(buffers),
+        }
+    }
+    let reason = if failed.is_empty() {
+        UndrawnReason::TooLarge
+    } else {
+        UndrawnReason::Renderer
+    };
+    Err((reason, failed))
+}
+
 /// The last pixels sent for one page.
 struct Kept {
     hash: String,
@@ -364,20 +394,22 @@ impl Pictures {
                 continue;
             }
             let Some((used, count)) = measure(page, wanted) else {
-                out.undrawn.push(undrawn(index));
+                out.undrawn.push(undrawn(index, UndrawnReason::TooLarge));
                 continue;
             };
             if drawn + count > MAX_ANSWER_PIXELS {
                 break;
             }
-            let Some(buffers) = inspect(page, used) else {
-                out.undrawn.push(undrawn(index));
-                continue;
-            };
-            let Some((width, height, rgba)) = picture(page, used) else {
-                self.count(buffers, true);
-                out.undrawn.push(undrawn(index));
-                continue;
+            let (width, height, rgba, buffers) = match attempt(page, used) {
+                Ok(picture) => picture,
+                Err((reason, failed)) => {
+                    // A failed try has cached what it drew before it failed.
+                    for buffers in failed {
+                        self.count(buffers, true);
+                    }
+                    out.undrawn.push(undrawn(index, reason));
+                    continue;
+                }
             };
             drawn += count;
 

@@ -3,14 +3,21 @@
 //! Offsets are UTF 8 bytes in the compiled source, lengths are points and
 //! page numbers count from 0.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use typst_layout::PagedDocument;
-use typst_syntax::{FileId, Source};
+use typst_library::introspection::Tag;
+use typst_library::layout::{Abs, Frame, FrameItem, Point, Size, Transform};
+use typst_library::model::Destination;
+use typst_library::visualize::{Curve, CurveItem, FillRule, FixedStroke, Geometry, Shape};
+use typst_syntax::{FileId, LinkedNode, Source, Span, SyntaxKind, VirtualRoot};
+
+use crate::page_pixels;
 
 /// A point on one page.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -88,9 +95,558 @@ pub struct PageRect {
 }
 
 /// The outermost code expression that holds the offset, or none in direct
-/// text.
-pub fn code_at(_source: &Source, _offset: usize) -> Option<Range<usize>> {
+/// text. An offset right before or right after an element is not inside it.
+pub fn code_at(source: &Source, offset: usize) -> Option<Range<usize>> {
+    code_in_markup(&LinkedNode::new(source.root()), offset)
+}
+
+fn code_in_markup(markup: &LinkedNode, offset: usize) -> Option<Range<usize>> {
+    let mut hash = None;
+    for child in markup.children() {
+        let kind = child.kind();
+        if kind == SyntaxKind::Hash {
+            hash = Some(child.range());
+            continue;
+        }
+        let range = child.range();
+        let marked = hash.take();
+        let start = marked.as_ref().map_or(range.start, |hash| hash.start);
+        // A `$`, `#` or backtick just typed, which does not parse yet.
+        let unfinished = child.diagnosis().errors
+            && (marked.is_some()
+                || matches!(
+                    kind,
+                    SyntaxKind::Equation | SyntaxKind::Raw | SyntaxKind::Error
+                ));
+        if unfinished && start < offset && offset == range.end {
+            return Some(start..range.end);
+        }
+        if offset <= start || offset >= range.end {
+            continue;
+        }
+        let whole = Some(start..range.end);
+        return match kind {
+            SyntaxKind::FuncCall if marked.is_some() => match trailing_markup(&child, offset) {
+                Some(markup) => code_in_markup(&markup, offset),
+                None => whole,
+            },
+            _ if marked.is_some() => whole,
+            SyntaxKind::Strong
+            | SyntaxKind::Emph
+            | SyntaxKind::Heading
+            | SyntaxKind::ListItem
+            | SyntaxKind::EnumItem
+            | SyntaxKind::TermItem => child
+                .children()
+                .filter(|part| part.kind() == SyntaxKind::Markup)
+                .find_map(|part| code_in_markup(&part, offset)),
+            SyntaxKind::Text
+            | SyntaxKind::Space
+            | SyntaxKind::Parbreak
+            | SyntaxKind::Linebreak
+            | SyntaxKind::Escape
+            | SyntaxKind::Shorthand
+            | SyntaxKind::SmartQuote
+            | SyntaxKind::Link => None,
+            _ => whole,
+        };
+    }
+    // A `#` with nothing after it.
+    hash.filter(|hash| hash.end == offset)
+}
+
+/// The markup of the `[...]` argument after the parentheses that holds the
+/// offset, unless the call makes a table, a grid or a figure.
+fn trailing_markup<'a>(call: &LinkedNode<'a>, offset: usize) -> Option<LinkedNode<'a>> {
+    let mut callee = call.children().next()?;
+    while matches!(
+        callee.kind(),
+        SyntaxKind::FieldAccess | SyntaxKind::FuncCall
+    ) {
+        callee = callee.children().next()?;
+    }
+    if matches!(callee.leaf_text().as_str(), "table" | "grid" | "figure") {
+        return None;
+    }
+    let args = call
+        .children()
+        .find(|child| child.kind() == SyntaxKind::Args)?;
+    let mut open = false;
+    for child in args.children() {
+        match child.kind() {
+            SyntaxKind::LeftParen => open = true,
+            SyntaxKind::RightParen => open = false,
+            SyntaxKind::ContentBlock if !open => {
+                let range = child.range();
+                if range.start < offset && offset < range.end {
+                    return child
+                        .children()
+                        .find(|part| part.kind() == SyntaxKind::Markup);
+                }
+            }
+            _ => {}
+        }
+    }
     None
+}
+
+/// The baseline distance of two lines, the space above a baseline and below
+/// it, each as a part of the text size. Libertinus Serif with Typst's
+/// default leading.
+const LINE: f64 = 1.309;
+const ASCENDER: f64 = 0.894;
+const DESCENDER: f64 = 0.246;
+const CAP_HEIGHT: f64 = 0.658;
+/// The text size of an empty note.
+const SIZE: f64 = 11.0;
+/// The longest stroke width and side, in points, a click is tested against.
+const MAX_STROKED: f64 = 1e7;
+
+/// Where something drawn came from.
+#[derive(Debug, Clone, PartialEq)]
+enum Origin {
+    /// Bytes of the note.
+    Note(Range<usize>),
+    /// Another file.
+    Other(FileId),
+    /// Made by Typst, such as a page number or a list marker.
+    Generated,
+}
+
+/// A letter, or the place of an empty item or heading. Lengths are in the
+/// coordinates of its own frame.
+#[derive(Debug, Clone, Copy)]
+struct Letter {
+    x: f64,
+    baseline: f64,
+    width: f64,
+    size: f64,
+    ascender: f64,
+    descender: f64,
+    /// The width of a space of this font.
+    space: f64,
+    /// An empty item or heading, which draws nothing.
+    empty: bool,
+}
+
+enum Kind {
+    Letter(Letter),
+    Shape(Point, Box<Shape>),
+    Image(Point, Size),
+}
+
+/// The clips around something drawn, each with the transform back into its
+/// coordinates.
+type Clips = Arc<Vec<(Transform, Curve)>>;
+
+struct Item {
+    kind: Kind,
+    origin: Origin,
+    /// From the coordinates of its frame to the page, and back.
+    to_page: Transform,
+    back: Transform,
+    clips: Clips,
+}
+
+/// A box on a page, in points.
+#[derive(Debug, Clone, Copy)]
+struct Bounds {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+}
+
+impl Bounds {
+    fn around(t: Transform, x0: f64, y0: f64, x1: f64, y1: f64) -> Self {
+        let mut bounds = Self {
+            left: f64::INFINITY,
+            top: f64::INFINITY,
+            right: f64::NEG_INFINITY,
+            bottom: f64::NEG_INFINITY,
+        };
+        for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+            let point = point(x, y).transform(t);
+            bounds.add(Self {
+                left: point.x.to_pt(),
+                top: point.y.to_pt(),
+                right: point.x.to_pt(),
+                bottom: point.y.to_pt(),
+            });
+        }
+        bounds
+    }
+
+    fn add(&mut self, other: Self) {
+        self.left = self.left.min(other.left);
+        self.top = self.top.min(other.top);
+        self.right = self.right.max(other.right);
+        self.bottom = self.bottom.max(other.bottom);
+    }
+}
+
+fn point(x: f64, y: f64) -> Point {
+    Point::new(Abs::pt(x), Abs::pt(y))
+}
+
+impl Item {
+    fn letter(&self) -> Option<&Letter> {
+        match &self.kind {
+            Kind::Letter(letter) => Some(letter),
+            _ => None,
+        }
+    }
+
+    /// The box of a letter on the page.
+    fn bounds(&self, letter: &Letter) -> Bounds {
+        Bounds::around(
+            self.to_page,
+            letter.x,
+            letter.baseline - letter.ascender,
+            letter.x + letter.width,
+            letter.baseline + letter.descender,
+        )
+    }
+
+    /// The baseline on the page under this place along a letter.
+    fn baseline_at(&self, letter: &Letter, x: f64) -> (f64, f64) {
+        let at = point(x, letter.baseline).transform(self.to_page);
+        (at.x.to_pt(), at.y.to_pt())
+    }
+}
+
+/// One drawn line of note text.
+struct Line {
+    /// Indexes of its letters among the items of the page, as drawn.
+    items: Vec<usize>,
+    bounds: Bounds,
+    baseline: f64,
+    size: f64,
+}
+
+/// What one walk of the frames of a page found.
+#[derive(Default)]
+struct Walk {
+    items: Vec<Item>,
+    links: Vec<(Transform, Point, Size, Destination)>,
+    lines: Vec<Line>,
+    /// Empty bodies of list items, as positions on the page.
+    bodies: Vec<(Point, Transform)>,
+    /// Where each heading starts, with its source.
+    headings: Vec<(Range<usize>, Point, Transform)>,
+    /// The left edge of the footer, which is the left margin.
+    margin: Option<f64>,
+}
+
+/// The bytes of a node, and whether glyphs add their offset to its start.
+type Node = (Range<usize>, bool);
+
+/// The source of a span, looked up once for each span.
+struct Spans<'a> {
+    note: FileId,
+    sources: &'a HashMap<FileId, Source>,
+    /// Every node of the note at first. `find` walks the siblings one by one,
+    /// too slow to ask for each run of a long note.
+    found: HashMap<Span, Option<Node>>,
+}
+
+fn node_of(node: &LinkedNode) -> Node {
+    let text = matches!(node.kind(), SyntaxKind::Text | SyntaxKind::MathText);
+    (node.range(), text)
+}
+
+fn index(node: &LinkedNode, found: &mut HashMap<Span, Option<Node>>) {
+    found.insert(node.span(), Some(node_of(node)));
+    for child in node.children() {
+        index(&child, found);
+    }
+}
+
+impl Spans<'_> {
+    /// The node of a span of the note, and whether glyphs add their offset.
+    fn node(&mut self, span: Span) -> Option<Node> {
+        let (note, sources) = (self.note, self.sources);
+        self.found
+            .entry(span)
+            .or_insert_with(|| Some(node_of(&sources.get(&note)?.find(span)?)))
+            .clone()
+    }
+
+    /// The bytes a glyph of a text node stands for. Text that was recased or
+    /// replaced can count past its node or into a character, so both ends are
+    /// held inside the node and moved to character boundaries.
+    fn part(&self, node: &Range<usize>, within: usize, length: usize) -> Range<usize> {
+        let text = self
+            .sources
+            .get(&self.note)
+            .map_or("", |source| source.text());
+        let mut start = (node.start + within).min(node.end);
+        while !text.is_char_boundary(start) {
+            start -= 1;
+        }
+        let mut end = (start + length).min(node.end);
+        while !text.is_char_boundary(end) {
+            end += 1;
+        }
+        start..end
+    }
+
+    fn origin(&mut self, span: Span) -> Origin {
+        match span.id() {
+            None => Origin::Generated,
+            Some(id) if id != self.note => Origin::Other(id),
+            Some(_) => match self.node(span) {
+                Some((range, _)) => Origin::Note(range),
+                None => Origin::Generated,
+            },
+        }
+    }
+}
+
+fn finite(t: Transform) -> bool {
+    [t.sx.get(), t.ky.get(), t.kx.get(), t.sy.get()]
+        .into_iter()
+        .chain([t.tx.to_raw(), t.ty.to_raw()])
+        .all(f64::is_finite)
+}
+
+impl Walk {
+    fn frame(&mut self, frame: &Frame, to_page: Transform, clips: &Clips, spans: &mut Spans) {
+        let Some(back) = to_page.invert().filter(|back| finite(*back)) else {
+            return;
+        };
+        let mut items = frame.items().peekable();
+        while let Some((at, item)) = items.next() {
+            let drawn = |kind, origin| Item {
+                kind,
+                origin,
+                to_page,
+                back,
+                clips: clips.clone(),
+            };
+            match item {
+                FrameItem::Group(group) => {
+                    let moved = to_page.pre_concat(Transform::translate(at.x, at.y));
+                    let inner = moved.pre_concat(group.transform);
+                    if !finite(inner) {
+                        continue;
+                    }
+                    let mut around = clips.clone();
+                    if let Some(clip) = &group.clip {
+                        let Some(back) = moved.invert() else {
+                            continue;
+                        };
+                        Arc::make_mut(&mut around).push((back, clip.clone()));
+                    }
+                    self.frame(&group.frame, inner, &around, spans);
+                }
+                FrameItem::Text(text) => {
+                    let size = text.size.to_pt();
+                    let metrics = text.font.metrics();
+                    let ttf = text.font.ttf();
+                    let space = ttf
+                        .glyph_index(' ')
+                        .and_then(|id| ttf.glyph_hor_advance(id))
+                        .map_or(0.25, |advance| {
+                            f64::from(advance) / f64::from(ttf.units_per_em())
+                        });
+                    let mut x = at.x.to_pt();
+                    for glyph in &text.glyphs {
+                        let width = glyph.x_advance.at(text.size).to_pt();
+                        let (span, within) = glyph.span;
+                        let mut origin = spans.origin(span);
+                        if let Origin::Note(node) = &mut origin
+                            && let Some((_, true)) = spans.node(span)
+                        {
+                            *node = spans.part(node, usize::from(within), glyph.range().len());
+                        }
+                        let letter = Letter {
+                            x,
+                            baseline: at.y.to_pt(),
+                            width,
+                            size,
+                            ascender: metrics.ascender.at(text.size).to_pt(),
+                            descender: -metrics.descender.at(text.size).to_pt(),
+                            space: space * size,
+                            empty: false,
+                        };
+                        self.items.push(drawn(Kind::Letter(letter), origin));
+                        x += width;
+                    }
+                }
+                FrameItem::Shape(shape, span) => {
+                    let origin = spans.origin(*span);
+                    let kind = Kind::Shape(*at, Box::new(shape.clone()));
+                    self.items.push(drawn(kind, origin));
+                }
+                FrameItem::Image(_, size, span) => {
+                    let origin = spans.origin(*span);
+                    self.items.push(drawn(Kind::Image(*at, *size), origin));
+                }
+                FrameItem::Link(destination, size) => {
+                    self.links.push((back, *at, *size, destination.clone()));
+                }
+                FrameItem::Tag(Tag::Start(content, _)) => match content.func().name() {
+                    // A body that ends as soon as it starts draws nothing.
+                    "pdf-marker-tag"
+                        if matches!(items.peek(), Some((_, FrameItem::Tag(Tag::End(..))))) =>
+                    {
+                        self.bodies.push((*at, to_page));
+                    }
+                    "heading" => {
+                        if let Origin::Note(range) = spans.origin(content.span()) {
+                            self.headings.push((range, *at, to_page));
+                        }
+                    }
+                    "artifact" => {
+                        let x = at.transform(to_page).x.to_pt();
+                        self.margin.get_or_insert(x);
+                    }
+                    _ => {}
+                },
+                FrameItem::Tag(_) => {}
+            }
+        }
+    }
+
+    /// The right edge and baseline of the generated text on the line that
+    /// starts at this height, such as a marker.
+    fn marker(&self, top: f64) -> Option<(f64, f64)> {
+        let wanted = top + CAP_HEIGHT * SIZE;
+        self.items
+            .iter()
+            .filter(|item| item.origin == Origin::Generated)
+            .filter_map(|item| {
+                let letter = item.letter()?;
+                let (_, baseline) = item.baseline_at(letter, letter.x);
+                ((baseline - wanted).abs() <= SIZE * 0.6)
+                    .then(|| (item.bounds(letter).right, baseline))
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
+    /// Give an empty item or heading a place of its own.
+    fn empty(
+        &mut self,
+        at: Point,
+        to_page: Transform,
+        range: Range<usize>,
+        size: f64,
+        numbered: bool,
+    ) {
+        let Some(back) = to_page.invert().filter(|back| finite(*back)) else {
+            return;
+        };
+        let place = at.transform(to_page);
+        let top = place.y.to_pt();
+        let mut x = place.x.to_pt();
+        let mut baseline = top + CAP_HEIGHT * size;
+        if let Some((right, line)) = self.marker(top) {
+            baseline = line;
+            // A heading's place is left of its number.
+            if numbered && right > x {
+                x = right + 0.3 * size;
+            }
+        }
+        let local = point(x, baseline).transform(back);
+        let letter = Letter {
+            x: local.x.to_pt(),
+            baseline: local.y.to_pt(),
+            width: 0.0,
+            size,
+            ascender: ASCENDER * size,
+            descender: DESCENDER * size,
+            space: 0.25 * size,
+            empty: true,
+        };
+        self.items.push(Item {
+            kind: Kind::Letter(letter),
+            origin: Origin::Note(range),
+            to_page,
+            back,
+            clips: Clips::default(),
+        });
+    }
+
+    /// Group the letters of the note into page lines. A line goes on across
+    /// a wide gap only between letters that are neighbours in the source.
+    fn make_lines(&mut self, text: &str) {
+        let mut lines: Vec<Line> = Vec::new();
+        for (index, item) in self.items.iter().enumerate() {
+            let (Some(letter), Origin::Note(range)) = (item.letter(), &item.origin) else {
+                continue;
+            };
+            let bounds = item.bounds(letter);
+            let (_, baseline) = item.baseline_at(letter, letter.x);
+            let joins = |line: &Line| {
+                let size = line.size.max(letter.size);
+                if (baseline - line.baseline).abs() >= 0.6 * size {
+                    return false;
+                }
+                if bounds.left <= line.bounds.right + 1.5 * size
+                    && bounds.right >= line.bounds.left - 1.5 * size
+                {
+                    return true;
+                }
+                let last = line.items.last().map(|&at| &self.items[at].origin);
+                matches!(last, Some(Origin::Note(before))
+                    if bounds.left >= line.bounds.right && neighbours(text, before.end, range.start))
+            };
+            let found = lines.iter().rposition(joins);
+            match found {
+                Some(at) => {
+                    let line = &mut lines[at];
+                    line.items.push(index);
+                    line.bounds.add(bounds);
+                    if letter.size > line.size {
+                        (line.size, line.baseline) = (letter.size, baseline);
+                    }
+                }
+                None => lines.push(Line {
+                    items: vec![index],
+                    bounds,
+                    baseline,
+                    size: letter.size,
+                }),
+            }
+        }
+        // A space where a line wraps is not an end of that line.
+        for line in &mut lines {
+            while line.items.len() > 1
+                && line.items.last().is_some_and(|&at| {
+                    matches!(&self.items[at].origin, Origin::Note(range)
+                        if text.get(range.clone()).is_some_and(|part| part.trim().is_empty()))
+                })
+            {
+                line.items.pop();
+            }
+        }
+        lines.sort_by(|a, b| {
+            (a.baseline, a.bounds.left)
+                .partial_cmp(&(b.baseline, b.bounds.left))
+                .unwrap_or(Ordering::Equal)
+        });
+        self.lines = lines;
+    }
+}
+
+/// Whether two places of the source are so close that nothing but spaces and
+/// marks of style lie between them.
+fn neighbours(text: &str, end: usize, start: usize) -> bool {
+    start.checked_sub(end).is_some_and(|far| far <= 40)
+        && text
+            .get(end..start)
+            .is_some_and(|between| !between.contains([',', '(']) && !between.contains("\n\n"))
+}
+
+/// An occurrence of something on a page: the page and the item.
+type Spot = (usize, usize);
+
+/// A place along a line that a move can end at.
+struct Stop {
+    x: f64,
+    offset: usize,
+    spot: Spot,
 }
 
 /// The last document that compiled, with the sources it was compiled from.
@@ -100,6 +656,53 @@ pub struct Shown {
     pub document: Arc<PagedDocument>,
     note: FileId,
     sources: HashMap<FileId, Source>,
+    /// One walk for each page, made at the first lookup and kept. A caret
+    /// needs them all, since one source place can be drawn on several pages.
+    walks: OnceLock<Vec<Walk>>,
+}
+
+/// The empty list items and headings of the note, in source order.
+fn empty_elements(node: &LinkedNode, items: &mut Vec<usize>, headings: &mut Vec<(usize, usize)>) {
+    let bare = || {
+        !node
+            .children()
+            .any(|child| child.kind() == SyntaxKind::Markup && child.children().next().is_some())
+    };
+    match node.kind() {
+        SyntaxKind::ListItem | SyntaxKind::EnumItem if bare() => items.push(node.offset()),
+        SyntaxKind::Heading if bare() => {
+            let level = node
+                .children()
+                .find(|child| child.kind() == SyntaxKind::HeadingMarker)
+                .map_or(1, |marker| marker.len());
+            headings.push((node.offset(), level));
+        }
+        _ => {}
+    }
+    for child in node.children() {
+        empty_elements(&child, items, headings);
+    }
+}
+
+/// The start of the source line that holds the offset, and its end.
+fn source_line(text: &str, offset: usize) -> (usize, usize) {
+    let start = text.as_bytes()[..offset]
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .map_or(0, |at| at + 1);
+    let end = text.as_bytes()[offset..]
+        .iter()
+        .position(|&byte| byte == b'\n')
+        .map_or(text.len(), |at| offset + at);
+    (start, end)
+}
+
+/// The number of the source line that holds the offset.
+fn line_number(text: &str, offset: usize) -> usize {
+    text.as_bytes()[..offset]
+        .iter()
+        .filter(|&&byte| byte == b'\n')
+        .count()
 }
 
 impl Shown {
@@ -115,6 +718,7 @@ impl Shown {
             document,
             note,
             sources,
+            walks: OnceLock::new(),
         }
     }
 
@@ -122,31 +726,819 @@ impl Shown {
         self.sources.get(&self.note)
     }
 
-    /// What a click at this point of this page leads to.
-    pub fn hit(&self, _page: u32, _x: f64, _y: f64) -> Option<PageHit> {
-        None
+    fn text(&self) -> &str {
+        self.note_source().map_or("", |source| source.text())
+    }
+
+    fn walk(&self, page: usize, spans: &mut Spans) -> Walk {
+        let mut walk = Walk::default();
+        if let Some(sheet) = self.document.pages().get(page) {
+            walk.frame(
+                &sheet.frame,
+                Transform::identity(),
+                &Clips::default(),
+                spans,
+            );
+        }
+        walk
+    }
+
+    /// The walks of every page, with their lines.
+    fn pages(&self) -> &[Walk] {
+        self.walks.get_or_init(|| {
+            let text = self.text();
+            let (mut items, mut headings) = (Vec::new(), Vec::new());
+            if let Some(source) = self.note_source() {
+                empty_elements(&LinkedNode::new(source.root()), &mut items, &mut headings);
+            }
+            let mut items = items.into_iter();
+            let mut spans = Spans {
+                note: self.note,
+                sources: &self.sources,
+                found: HashMap::new(),
+            };
+            if let Some(source) = self.note_source() {
+                index(&LinkedNode::new(source.root()), &mut spans.found);
+            }
+            (0..self.document.pages().len())
+                .map(|page| {
+                    let mut walk = self.walk(page, &mut spans);
+                    for (at, to_page) in std::mem::take(&mut walk.bodies) {
+                        if let Some(start) = items.next() {
+                            let end = source_line(text, start).1;
+                            walk.empty(at, to_page, start..end, SIZE, false);
+                        }
+                    }
+                    for (range, at, to_page) in std::mem::take(&mut walk.headings) {
+                        let Some(&(start, level)) =
+                            headings.iter().find(|(start, _)| *start == range.start)
+                        else {
+                            continue;
+                        };
+                        let size = SIZE
+                            * match level {
+                                1 => 1.4,
+                                2 => 1.2,
+                                _ => 1.0,
+                            };
+                        let end = source_line(text, start).1;
+                        walk.empty(at, to_page, start..end, size, true);
+                    }
+                    walk.make_lines(text);
+                    walk
+                })
+                .collect()
+        })
+    }
+
+    fn item(&self, (page, index): Spot) -> (&Item, &Letter, &Range<usize>) {
+        let item = &self.pages()[page].items[index];
+        match (&item.kind, &item.origin) {
+            (Kind::Letter(letter), Origin::Note(range)) => (item, letter, range),
+            _ => unreachable!("a spot names a letter of the note"),
+        }
+    }
+
+    /// Every letter of the note on every page.
+    fn letters(&self) -> impl Iterator<Item = (Spot, &Range<usize>)> {
+        self.pages().iter().enumerate().flat_map(|(page, walk)| {
+            walk.items
+                .iter()
+                .enumerate()
+                .filter_map(move |(index, item)| match (&item.kind, &item.origin) {
+                    (Kind::Letter(_), Origin::Note(range)) => Some(((page, index), range)),
+                    _ => None,
+                })
+        })
+    }
+
+    /// Of several places of one source place, the one nearest to `near`,
+    /// else the last one in the document.
+    fn choose(&self, spots: &[Spot], near: Option<&PagePlace>) -> Option<Spot> {
+        let Some(near) = near else {
+            return spots.iter().copied().max();
+        };
+        spots.iter().copied().min_by(|&a, &b| {
+            let far = |spot: Spot| {
+                let (item, letter, _) = self.item(spot);
+                let bounds = item.bounds(letter);
+                let x = (bounds.left + bounds.right) / 2.0 - near.x;
+                let y = (bounds.top + bounds.bottom) / 2.0 - near.y;
+                (spot.0.abs_diff(near.page as usize), x * x + y * y)
+            };
+            far(a).partial_cmp(&far(b)).unwrap_or(Ordering::Equal)
+        })
+    }
+
+    /// The caret at this part of the width of a letter.
+    fn caret_on(&self, spot: Spot, part: f64) -> CaretPlace {
+        let (item, letter, _) = self.item(spot);
+        self.caret_beside(spot, letter.x + letter.width * part - letter.x, item)
+    }
+
+    /// The caret this far right of the left edge of a letter.
+    fn caret_beside(&self, spot: Spot, along: f64, item: &Item) -> CaretPlace {
+        let (_, letter, _) = self.item(spot);
+        let x = letter.x + along;
+        let top = point(x, letter.baseline - letter.ascender).transform(item.to_page);
+        let bottom = point(x, letter.baseline + letter.descender).transform(item.to_page);
+        CaretPlace {
+            page: spot.0 as u32,
+            x: top.x.to_pt(),
+            y: top.y.to_pt(),
+            height: (bottom.y - top.y).to_pt().abs(),
+        }
+    }
+
+    /// The place drawn from exactly this offset.
+    fn exact(&self, offset: usize, near: Option<&PagePlace>) -> Option<CaretPlace> {
+        let (mut starting, mut inside, mut ending) = (Vec::new(), Vec::new(), Vec::new());
+        for (spot, range) in self.letters() {
+            if range.start == offset {
+                starting.push(spot);
+            } else if range.start < offset && offset < range.end {
+                inside.push(spot);
+            } else if range.end == offset {
+                ending.push(spot);
+            }
+        }
+        if let Some(spot) = self.choose(&starting, near) {
+            return Some(self.caret_on(spot, 0.0));
+        }
+        if let Some(spot) = self.choose(&inside, near) {
+            let range = self.item(spot).2;
+            let text = self.text().as_bytes();
+            // Characters, not bytes: count the bytes that start one.
+            let chars = |range: Range<usize>| {
+                text[range]
+                    .iter()
+                    .filter(|&&byte| byte & 0xC0 != 0x80)
+                    .count()
+            };
+            let part = chars(range.start..offset) as f64 / chars(range.clone()).max(1) as f64;
+            return Some(self.caret_on(spot, part));
+        }
+        self.choose(&ending, near)
+            .map(|spot| self.caret_on(spot, 1.0))
+    }
+
+    /// The left edge of the page line that holds this letter.
+    fn line_left(&self, spot: Spot) -> f64 {
+        let (page, index) = spot;
+        self.pages()[page]
+            .lines
+            .iter()
+            .find(|line| line.items.contains(&index))
+            .map_or_else(|| self.caret_on(spot, 0.0).x, |line| line.bounds.left)
+    }
+
+    /// A caret with its baseline here, held inside the page.
+    fn caret_at(&self, page: usize, x: f64, baseline: f64, size: f64) -> CaretPlace {
+        let height = (ASCENDER + DESCENDER) * size;
+        let bottom = self
+            .document
+            .pages()
+            .get(page)
+            .map_or(f64::MAX, |sheet| sheet.frame.height().to_pt());
+        CaretPlace {
+            page: page as u32,
+            x,
+            y: (baseline - ASCENDER * size).min(bottom - height).max(0.0),
+            height,
+        }
+    }
+
+    /// The place of an offset in direct text that nothing is drawn from, from
+    /// its neighbours in the source and on the page.
+    fn between(&self, offset: usize, near: Option<&PagePlace>) -> Option<CaretPlace> {
+        let text = self.text();
+        let (start, end) = source_line(text, offset);
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        let (mut reached, mut begins) = (0, usize::MAX);
+        for (spot, range) in self.letters() {
+            if range.end <= offset && range.end >= reached {
+                if range.end > reached {
+                    before.clear();
+                    reached = range.end;
+                }
+                before.push(spot);
+            }
+            if range.start >= offset && range.start <= begins {
+                if range.start < begins {
+                    after.clear();
+                    begins = range.start;
+                }
+                after.push(spot);
+            }
+        }
+        let prev = self.choose(&before, near);
+        let next = self.choose(&after, near);
+        let gap = prev.map_or("", |_| &text[reached..offset]);
+        // After a `\` the caret is where the next page line starts.
+        let trimmed = gap.trim_end();
+        let broken = trimmed.ends_with('\\') && !trimmed.ends_with("\\\\");
+        let lines_on = gap[trimmed.len()..].matches('\n').count();
+        if broken && (lines_on == 0 || (lines_on == 1 && next.is_none())) {
+            let prev = prev?;
+            if let Some(next) = next {
+                return Some(self.caret_on(next, 0.0));
+            }
+            let (item, letter, _) = self.item(prev);
+            let (_, baseline) = item.baseline_at(letter, letter.x);
+            let baseline = baseline + LINE * letter.size;
+            return Some(self.caret_at(prev.0, self.line_left(prev), baseline, letter.size));
+        }
+        let prev_here = prev.filter(|_| reached > start);
+        let next_here = next.filter(|_| begins <= end);
+        if let Some(prev) = prev_here
+            && !gap.is_empty()
+            && gap.chars().all(|c| c == ' ' || c == '\t')
+            && next_here.is_none()
+        {
+            // Spaces at the end of a line are not drawn, so add their width.
+            let (item, letter, _) = self.item(prev);
+            let along = letter.width + gap.len() as f64 * letter.space;
+            return Some(self.caret_beside(prev, along, item));
+        }
+        match (prev_here, next_here) {
+            (Some(prev), Some(next)) => Some(if offset - reached < begins - offset {
+                self.caret_on(prev, 1.0)
+            } else {
+                self.caret_on(next, 0.0)
+            }),
+            (_, Some(next)) => Some(self.caret_on(next, 0.0)),
+            (Some(prev), None) => Some(self.caret_on(prev, 1.0)),
+            (None, None) => Some(self.on_empty_line(offset, prev, next)),
+        }
+    }
+
+    /// The place on a source line that nothing is drawn from.
+    fn on_empty_line(&self, offset: usize, prev: Option<Spot>, next: Option<Spot>) -> CaretPlace {
+        let text = self.text();
+        let here = line_number(text, offset);
+        let first = prev.map_or(0, |spot| line_number(text, self.item(spot).2.start) + 1);
+        let last = next.map_or(usize::MAX, |spot| {
+            line_number(text, self.item(spot).2.start)
+        });
+        // The blank lines between the neighbours, and which of them this is.
+        let (mut count, mut nth) = (0, None);
+        for (number, line) in text.split('\n').enumerate().take(last).skip(first) {
+            if line.trim().is_empty() {
+                if number == here {
+                    nth = Some(count);
+                }
+                count += 1;
+            }
+        }
+        let baseline_of = |spot: Spot| {
+            let (item, letter, _) = self.item(spot);
+            (item.baseline_at(letter, letter.x).1, letter.size)
+        };
+        let Some(nth) = nth else {
+            // A line of hidden marks or of code only.
+            return match (prev, next) {
+                (Some(prev), _) => self.caret_on(prev, 1.0),
+                (None, Some(next)) => self.caret_on(next, 0.0),
+                (None, None) => self.top_left(0),
+            };
+        };
+        let step = f64::from(nth as u32 + 1);
+        match (prev, next) {
+            (Some(prev), next) => {
+                let (above, size) = baseline_of(prev);
+                let below = next
+                    .filter(|next| next.0 == prev.0)
+                    .map(|next| baseline_of(next).0)
+                    .filter(|&below| below > above);
+                let baseline = match below {
+                    Some(below) => above + (below - above) * step / f64::from(count as u32 + 1),
+                    None => above + LINE * size * step,
+                };
+                self.caret_at(prev.0, self.line_left(prev), baseline, size)
+            }
+            (None, Some(next)) => {
+                let (below, size) = baseline_of(next);
+                let baseline = below - LINE * size * f64::from((count - nth) as u32);
+                self.caret_at(next.0, self.line_left(next), baseline, size)
+            }
+            (None, None) => self.top_left(nth),
+        }
+    }
+
+    /// The first lines of the text area of a note with nothing drawn.
+    fn top_left(&self, line: usize) -> CaretPlace {
+        let margin = self
+            .pages()
+            .first()
+            .and_then(|walk| walk.margin)
+            .unwrap_or_else(|| {
+                let size = self
+                    .document
+                    .pages()
+                    .first()
+                    .map(|sheet| sheet.frame.size());
+                size.map_or(0.0, |size| size.x.min(size.y).to_pt() * 2.5 / 21.0)
+            });
+        let baseline = margin + ASCENDER * SIZE + LINE * SIZE * line as f64;
+        self.caret_at(0, margin, baseline, SIZE)
     }
 
     /// Where the caret for a place in the note goes.
-    pub fn caret(&self, _offset: u32, _near: Option<&PagePlace>) -> PageCaret {
-        PageCaret::default()
+    pub fn caret(&self, offset: u32, near: Option<&PagePlace>) -> PageCaret {
+        let Some(source) = self.note_source() else {
+            return PageCaret::default();
+        };
+        let offset = offset as usize;
+        if !source.text().is_char_boundary(offset) {
+            return PageCaret::default();
+        }
+        let code = code_at(source, offset);
+        let mut place = self.exact(offset, near);
+        if place.is_none() && code.is_none() {
+            place = self.between(offset, near);
+        }
+        PageCaret {
+            place,
+            code: code.map(source_range),
+        }
+    }
+
+    /// The code around something drawn from these bytes of the note.
+    fn code_around(&self, range: &Range<usize>) -> Option<Range<usize>> {
+        let source = self.note_source()?;
+        code_at(source, range.start).or_else(|| code_at(source, range.start + 1))
+    }
+
+    fn file_name(&self, id: FileId) -> String {
+        let path = id.vpath().get_without_slash();
+        match id.root() {
+            VirtualRoot::Package(package) => format!("{package}/{path}"),
+            VirtualRoot::Project => path.to_string(),
+        }
+    }
+
+    /// The target of a link, when it is a place that exists.
+    fn target(&self, destination: &Destination) -> Option<PagePlace> {
+        let position = match destination {
+            Destination::Position(position) => *position,
+            Destination::Location(location) => self.document.introspector().position(*location)?,
+            Destination::Url(_) => return None,
+        };
+        let page = position.page.get() - 1;
+        let (x, y) = (position.point.x.to_pt(), position.point.y.to_pt());
+        if page >= self.document.pages().len() || !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        Some(PagePlace {
+            page: u32::try_from(page).ok()?,
+            x,
+            y,
+        })
+    }
+
+    /// What a click at this point of this page leads to.
+    pub fn hit(&self, page: u32, x: f64, y: f64) -> Option<PageHit> {
+        let index = page as usize;
+        let walk = self.pages().get(index)?;
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        let click = point(x, y);
+        let mut hit = PageHit::default();
+        let link = walk
+            .links
+            .iter()
+            .find(|(back, at, size, _)| inside(click.transform(*back), *at, *size));
+        if let Some((.., destination)) = link {
+            match destination {
+                Destination::Url(url) => hit.link = Some(url.as_str().to_string()),
+                other => hit.target = self.target(other),
+            }
+        }
+        let found = walk.items.iter().rev().find_map(|item| {
+            if item.origin == Origin::Generated {
+                return None;
+            }
+            item.under(click).map(|right| (item, right))
+        });
+        match found {
+            Some((item, right_half)) => match &item.origin {
+                Origin::Note(range) => {
+                    let letter = item.letter();
+                    let offset = if right_half && letter.is_some() {
+                        range.end
+                    } else {
+                        range.start
+                    };
+                    hit.offset = Some(offset as u32);
+                    hit.code = self.code_around(range).map(source_range);
+                }
+                Origin::Other(id) => hit.file = Some(self.file_name(*id)),
+                Origin::Generated => {}
+            },
+            None => {
+                hit.offset = self.nearest_end(index, x, y).map(|offset| offset as u32);
+                hit.code = hit.offset.and_then(|offset| {
+                    code_at(self.note_source()?, offset as usize).map(source_range)
+                });
+            }
+        }
+        let empty = hit.offset.is_none()
+            && hit.file.is_none()
+            && hit.link.is_none()
+            && hit.target.is_none();
+        (!empty).then_some(hit)
+    }
+
+    /// The offsets at the left and right ends of a line.
+    fn ends(&self, page: usize, line: &Line) -> (usize, usize) {
+        let spots = line.items.iter().map(|&index| self.item((page, index)));
+        let left = spots
+            .clone()
+            .min_by(|a, b| a.0.bounds(a.1).left.total_cmp(&b.0.bounds(b.1).left));
+        let right = spots.max_by(|a, b| a.0.bounds(a.1).right.total_cmp(&b.0.bounds(b.1).right));
+        (
+            left.map_or(
+                0,
+                |(_, letter, range)| {
+                    if letter.empty { range.end } else { range.start }
+                },
+            ),
+            right.map_or(0, |(_, _, range)| range.end),
+        )
+    }
+
+    /// The nearer end of the nearest line of note text of a page, for a
+    /// click on nothing.
+    fn nearest_end(&self, page: usize, x: f64, y: f64) -> Option<usize> {
+        let walk = self.pages().get(page)?;
+        let in_code = |line: &Line| {
+            line.items.iter().all(|&index| {
+                let range = self.item((page, index)).2;
+                self.code_around(range).is_some()
+            })
+        };
+        let mut lines: Vec<&Line> = walk.lines.iter().filter(|line| !in_code(line)).collect();
+        if lines.is_empty() {
+            if self.text().is_empty() {
+                return Some(0);
+            }
+            return None;
+        }
+        let beside = |line: &Line| {
+            let above = (line.bounds.top - y).max(y - line.bounds.bottom).max(0.0);
+            let aside = (line.bounds.left - x).max(x - line.bounds.right).max(0.0);
+            (above, aside)
+        };
+        let below = lines.iter().all(|line| y > line.bounds.bottom);
+        if below {
+            if self.pages()[page + 1..]
+                .iter()
+                .all(|walk| walk.lines.is_empty())
+            {
+                return Some(self.text().len());
+            }
+            let last = lines.pop()?;
+            return Some(self.ends(page, last).1);
+        }
+        let line = lines
+            .into_iter()
+            .min_by(|a, b| beside(a).partial_cmp(&beside(b)).unwrap_or(Ordering::Equal))?;
+        let (start, end) = self.ends(page, line);
+        Some(
+            if (x - line.bounds.left).abs() <= (x - line.bounds.right).abs() {
+                start
+            } else {
+                end
+            },
+        )
+    }
+
+    /// The places of a line a move can end at, from its letters.
+    fn stops(&self, page: usize, line: &Line) -> Vec<Stop> {
+        let text = self.text();
+        let mut stops = Vec::new();
+        for &index in &line.items {
+            let spot = (page, index);
+            let (_, letter, range) = self.item(spot);
+            let mut stop = |offset: usize, part: f64| {
+                stops.push(Stop {
+                    x: self.caret_on(spot, part).x,
+                    offset,
+                    spot,
+                });
+            };
+            if letter.empty {
+                stop(range.end, 0.0);
+                continue;
+            }
+            // A ligature has a stop before each of its characters.
+            let inner: Vec<usize> = text
+                .get(range.clone())
+                .filter(|part| part.chars().all(char::is_alphabetic))
+                .map(|part| part.char_indices().map(|(at, _)| at).collect())
+                .unwrap_or_default();
+            stop(range.start, 0.0);
+            for (nth, at) in inner.iter().enumerate().skip(1) {
+                stop(range.start + at, nth as f64 / inner.len() as f64);
+            }
+            stop(range.end, 1.0);
+        }
+        stops
     }
 
     /// The caret after one step by the lines of the page.
     pub fn step(
         &self,
-        _offset: u32,
-        _step: MoveStep,
-        _x: Option<f64>,
-        _near: Option<&PagePlace>,
+        offset: u32,
+        step: MoveStep,
+        x: Option<f64>,
+        near: Option<&PagePlace>,
     ) -> PageMove {
-        PageMove::default()
+        let caret = self.caret(offset, near).place;
+        let keep = x.filter(|x| x.is_finite());
+        let stay = PageMove {
+            offset,
+            x: keep.or(caret.map(|place| place.x)).unwrap_or(0.0),
+            place: caret,
+        };
+        let Some(from) = caret else {
+            return stay;
+        };
+        let page = from.page as usize;
+        // The baseline of the caret, whatever its size.
+        let baseline = from.y + from.height * ASCENDER / (ASCENDER + DESCENDER);
+        let Some(walk) = self.pages().get(page) else {
+            return stay;
+        };
+        let apart = |line: &Line| {
+            let aside = (line.bounds.left - from.x).max(from.x - line.bounds.right);
+            ((line.baseline - baseline).abs(), aside.max(0.0))
+        };
+        let current = walk
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| {
+                let (below, aside) = apart(line);
+                below < 0.6 * line.size && aside < line.size
+            })
+            .min_by(|a, b| {
+                apart(a.1)
+                    .partial_cmp(&apart(b.1))
+                    .unwrap_or(Ordering::Equal)
+            })
+            .map(|(at, _)| at);
+        let on = |page: usize, line: &Line, stop: Stop| {
+            let place = self.caret_on_line(page, line, &stop);
+            PageMove {
+                offset: stop.offset as u32,
+                x: stay.x,
+                place: Some(place),
+            }
+        };
+        match step {
+            MoveStep::LineStart | MoveStep::LineEnd => {
+                let Some(line) = current.map(|at| &walk.lines[at]) else {
+                    return stay;
+                };
+                let (start, end) = self.ends(page, line);
+                let wanted = if step == MoveStep::LineStart {
+                    start
+                } else {
+                    end
+                };
+                let stop = self
+                    .stops(page, line)
+                    .into_iter()
+                    .find(|stop| stop.offset == wanted);
+                match stop {
+                    Some(stop) => {
+                        let x = stop.x;
+                        PageMove {
+                            x,
+                            ..on(page, line, stop)
+                        }
+                    }
+                    None => stay,
+                }
+            }
+            MoveStep::Up | MoveStep::Down => {
+                let up = step == MoveStep::Up;
+                // How far a line is in the direction of the step.
+                let away = |other: usize, line: &Line| {
+                    let beyond = if up {
+                        other < page || (other == page && line.baseline < baseline - 2.0)
+                    } else {
+                        other > page || (other == page && line.baseline > baseline + 2.0)
+                    };
+                    let apart_from = current.is_none_or(|at| {
+                        other != page
+                            || (line.baseline - walk.lines[at].baseline).abs() >= 0.6 * line.size
+                    });
+                    // Fewer pages first, then the nearer baseline.
+                    (beyond && apart_from).then(|| {
+                        let sign = if up { -1.0 } else { 1.0 };
+                        (other.abs_diff(page), sign * line.baseline)
+                    })
+                };
+                let lines = self.pages().iter().enumerate().flat_map(|(other, walk)| {
+                    walk.lines
+                        .iter()
+                        .filter_map(move |line| Some((away(other, line)?, other, line)))
+                });
+                let nearest = lines
+                    .clone()
+                    .map(|(far, ..)| far)
+                    .min_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+                let aside = |line: &Line| {
+                    (line.bounds.left - stay.x)
+                        .max(stay.x - line.bounds.right)
+                        .max(0.0)
+                };
+                // Of the lines at that height, the one nearest sideways.
+                let target = nearest.and_then(|(pages, height)| {
+                    lines
+                        .filter(|((far, at), ..)| *far == pages && (at - height).abs() < 2.0)
+                        .min_by(|a, b| aside(a.2).total_cmp(&aside(b.2)))
+                });
+                match target {
+                    Some((_, other, line)) => {
+                        let stop = self
+                            .stops(other, line)
+                            .into_iter()
+                            .min_by(|a, b| (a.x - stay.x).abs().total_cmp(&(b.x - stay.x).abs()));
+                        stop.map_or(stay.clone(), |stop| on(other, line, stop))
+                    }
+                    None => {
+                        let edge = if up {
+                            current.map(|at| self.ends(page, &walk.lines[at]).0)
+                        } else {
+                            Some(self.text().len())
+                        };
+                        match edge {
+                            Some(edge) => PageMove {
+                                offset: edge as u32,
+                                x: stay.x,
+                                place: self.caret(edge as u32, near).place,
+                            },
+                            None => stay,
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The caret of a stop of a line.
+    fn caret_on_line(&self, page: usize, line: &Line, stop: &Stop) -> CaretPlace {
+        let (item, letter, _) = self.item(stop.spot);
+        let along = point(stop.x, line.baseline).transform(item.back).x.to_pt() - letter.x;
+        let mut caret = self.caret_beside(stop.spot, along, item);
+        caret.x = stop.x;
+        caret.page = page as u32;
+        caret
     }
 
     /// The selection rectangles of each range, on pages `first..=last`.
-    pub fn rects(&self, _ranges: &[SourceRange], _first: u32, _last: u32) -> Vec<Vec<PageRect>> {
-        Vec::new()
+    pub fn rects(&self, ranges: &[SourceRange], first: u32, last: u32) -> Vec<Vec<PageRect>> {
+        let length = self.text().len();
+        let pages = page_pixels::view(first, last, self.document.pages().len());
+        ranges
+            .iter()
+            .map(|range| {
+                let (start, end) = (range.start as usize, range.end as usize);
+                let mut rects = Vec::new();
+                if start >= end || end > length {
+                    return rects;
+                }
+                for page in pages.clone() {
+                    self.page_rects(page, start..end, &mut rects);
+                }
+                rects
+            })
+            .collect()
     }
+
+    fn page_rects(&self, page: usize, range: Range<usize>, rects: &mut Vec<PageRect>) {
+        let Some(walk) = self.pages().get(page) else {
+            return;
+        };
+        let rect = |left: f64, right: f64, top: f64, bottom: f64| PageRect {
+            page: page as u32,
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+        };
+        for line in &walk.lines {
+            let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
+            for &index in &line.items {
+                let (item, letter, own) = self.item((page, index));
+                if !letter.empty && own.start < range.end && range.start < own.end {
+                    let bounds = item.bounds(letter);
+                    left = left.min(bounds.left);
+                    right = right.max(bounds.right);
+                }
+            }
+            if left < right {
+                rects.push(rect(left, right, line.bounds.top, line.bounds.bottom));
+            }
+        }
+        for item in &walk.items {
+            if let (Kind::Image(at, size), Origin::Note(own)) = (&item.kind, &item.origin)
+                && range.contains(&own.start)
+            {
+                let (x, y) = (at.x.to_pt(), at.y.to_pt());
+                let bounds =
+                    Bounds::around(item.to_page, x, y, x + size.x.to_pt(), y + size.y.to_pt());
+                rects.push(rect(bounds.left, bounds.right, bounds.top, bounds.bottom));
+            }
+        }
+    }
+}
+
+fn source_range(range: Range<usize>) -> SourceRange {
+    SourceRange {
+        start: range.start as u32,
+        end: range.end as u32,
+    }
+}
+
+/// Whether a point is in the rectangle of this size at this position.
+fn inside(point: Point, at: Point, size: Size) -> bool {
+    point.x >= at.x && point.x <= at.x + size.x && point.y >= at.y && point.y <= at.y + size.y
+}
+
+impl Item {
+    /// Whether this is under the point of the page, and on its right half.
+    fn under(&self, click: Point) -> Option<bool> {
+        let clipped = self
+            .clips
+            .iter()
+            .any(|(back, clip)| !clip.contains(FillRule::NonZero, click.transform(*back)));
+        if clipped {
+            return None;
+        }
+        let local = click.transform(self.back);
+        match &self.kind {
+            Kind::Letter(letter) => {
+                let (x, y) = (local.x.to_pt(), local.y.to_pt());
+                let hit = x >= letter.x
+                    && x <= letter.x + letter.width
+                    && y >= letter.baseline - letter.ascender
+                    && y <= letter.baseline + letter.descender;
+                hit.then_some(x > letter.x + letter.width / 2.0)
+            }
+            Kind::Shape(at, shape) => under_shape(shape, local - *at).then_some(false),
+            Kind::Image(at, size) => inside(local, *at, *size).then_some(false),
+        }
+    }
+}
+
+/// Whether the point is on the fill or the stroke of the shape. The stroke is
+/// tested without its dash pattern, which the note chooses and whose
+/// expansion has no bound.
+fn under_shape(shape: &Shape, point: Point) -> bool {
+    let curve = || match &shape.geometry {
+        Geometry::Line(to) => Curve(vec![CurveItem::Move(Point::zero()), CurveItem::Line(*to)]),
+        Geometry::Rect(size) => Curve::rect(*size),
+        Geometry::Curve(curve) => curve.clone(),
+    };
+    if shape.fill.is_some() {
+        let filled = match &shape.geometry {
+            Geometry::Line(_) => false,
+            Geometry::Rect(size) => inside(point, Point::zero(), *size),
+            Geometry::Curve(curve) => curve.contains(shape.fill_rule, point),
+        };
+        if filled {
+            return true;
+        }
+    }
+    let Some(stroke) = &shape.stroke else {
+        return false;
+    };
+    let curve = curve();
+    let bounds = curve.bbox(None);
+    // A miter reaches this far from the curve at most.
+    let reach = stroke.thickness * stroke.miter_limit.get().max(1.0);
+    let sane = |length: Abs| length.to_pt().abs() <= MAX_STROKED;
+    if stroke.thickness.approx_empty()
+        || !sane(stroke.thickness)
+        || !sane(bounds.max.x - bounds.min.x)
+        || !sane(bounds.max.y - bounds.min.y)
+        || point.x < bounds.min.x - reach
+        || point.x > bounds.max.x + reach
+        || point.y < bounds.min.y - reach
+        || point.y > bounds.max.y + reach
+    {
+        return false;
+    }
+    let solid = FixedStroke {
+        dash: None,
+        ..stroke.clone()
+    };
+    curve.stroke_contains(&solid, point)
 }
 
 #[cfg(test)]
@@ -1293,14 +2685,14 @@ Przed *mocnym* słowem.\n\
     // covers: spec 0027 criterion 25, one rectangle for each page line
     #[test]
     fn a_selection_has_one_rectangle_for_each_page_line() {
-        // a0 *1 b2 *3, `\` 4, newline 5, c6 d7.
-        let seen = Seen::new("a*b*\\\ncd\n");
-        let got = rects(&seen, &[(0, 8), (6, 7)], 0, 9);
+        // a0 space1 *2 b3 *4, `\` 5, newline 6, c7 d8.
+        let seen = Seen::new("a *b*\\\ncd\n");
+        let got = rects(&seen, &[(0, 9), (7, 8)], 0, 9);
         assert_eq!(got.len(), 2);
         assert_eq!(got[0].len(), 2, "{got:?}");
-        covers(&got[0][0], &seen.glyph_at(0), &seen.glyph_at(2));
-        covers(&got[0][1], &seen.glyph_at(6), &seen.glyph_at(7));
-        covers(&got[1][0], &seen.glyph_at(6), &seen.glyph_at(6));
+        covers(&got[0][0], &seen.glyph_at(0), &seen.glyph_at(3));
+        covers(&got[0][1], &seen.glyph_at(7), &seen.glyph_at(8));
+        covers(&got[1][0], &seen.glyph_at(7), &seen.glyph_at(7));
     }
 
     // covers: spec 0027 criterion 25, across pages and within the view
@@ -1409,6 +2801,39 @@ Przed *mocnym* słowem.\n\
         assert_eq!(at("#lorem(5) b", 9), None);
         for source in ["a $", "a #", "a `"] {
             assert_eq!(at(source, 3), Some((2, 3)), "{source}");
+        }
+    }
+
+    // covers: hostile input, drawn text that differs in length from its source
+    #[test]
+    fn replaced_or_recased_text_answers_every_lookup_without_a_panic() {
+        for source in [
+            "#upper[stra\u{df}e \u{fb01}] ab\n",
+            "#show \"a\": [\u{17c}\u{f3}\u{142}w]\nxa ya a\n",
+            "#show \"abc\": \"z\"\nabc \u{17c} abc\n",
+            "#lower[\u{130}A] b\n",
+        ] {
+            let seen = Seen::new(source);
+            let end = source.len() as u32;
+            for offset in (0..=end).filter(|&at| source.is_char_boundary(at as usize)) {
+                seen.engine.page_caret(1, offset, None).unwrap();
+                for way in [MoveStep::Down, MoveStep::LineStart, MoveStep::LineEnd] {
+                    let moved = step(&seen, offset, way, None).offset as usize;
+                    assert!(source.is_char_boundary(moved), "{source}: {moved}");
+                }
+            }
+            seen.engine
+                .page_rects(1, &[SourceRange { start: 0, end }], 0, 0)
+                .unwrap();
+            for x in 70..200 {
+                let hit = seen.click_at(0, f64::from(x), 75.0);
+                if let Some(offset) = offset_of(hit) {
+                    assert!(
+                        source.is_char_boundary(offset as usize),
+                        "{source}: {offset}"
+                    );
+                }
+            }
         }
     }
 }

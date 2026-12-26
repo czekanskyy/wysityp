@@ -30,34 +30,45 @@ pub const TYPING_REASON: &str = "packages are not downloaded while you type";
 /// Downloads are refused for as long as this lives.
 pub struct TypingGuard(Arc<AtomicBool>);
 
+impl Drop for TypingGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 /// A downloader that asks the `packages_online` flag before every request.
 /// Off means the request is refused here, before the inner downloader runs.
 pub struct GatedDownloader<D> {
     online: Arc<AtomicBool>,
+    typing: Arc<AtomicBool>,
     inner: D,
 }
 
 impl<D> GatedDownloader<D> {
     pub fn new(online: Arc<AtomicBool>, inner: D) -> Self {
-        Self { online, inner }
+        Self {
+            online,
+            typing: Arc::default(),
+            inner,
+        }
     }
 
     /// Also refuse while `typing` is set.
-    pub fn with_typing(self, _typing: Arc<AtomicBool>) -> Self {
-        self
+    pub fn with_typing(self, typing: Arc<AtomicBool>) -> Self {
+        Self { typing, ..self }
     }
 
     fn check(&self) -> io::Result<()> {
-        if self.online.load(Ordering::SeqCst) {
-            Ok(())
+        let reason = if self.typing.load(Ordering::SeqCst) {
+            TYPING_REASON
+        } else if !self.online.load(Ordering::SeqCst) {
+            OFFLINE_REASON
         } else {
-            // Not `NotFound`: Typst reads that as a missing version and asks
-            // the network for the package index to explain it.
-            Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                OFFLINE_REASON,
-            ))
-        }
+            return Ok(());
+        };
+        // Not `NotFound`: Typst reads that as a missing version and asks the
+        // network for the package index to explain it.
+        Err(io::Error::new(io::ErrorKind::PermissionDenied, reason))
     }
 }
 
@@ -113,7 +124,8 @@ pub struct PackageSource {
 impl PackageSource {
     /// Refuse downloads until the guard is dropped.
     pub fn typing(&self) -> TypingGuard {
-        TypingGuard(Arc::new(AtomicBool::new(false)))
+        self.typing.store(true, Ordering::SeqCst);
+        TypingGuard(self.typing.clone())
     }
 
     pub fn new(online: Arc<AtomicBool>) -> Self {
@@ -159,7 +171,8 @@ impl PackageSource {
     /// A package loader for one world. The cache is read first, a download
     /// happens only when the flag is on.
     pub fn build(&self) -> SystemPackages {
-        let downloader = GatedDownloader::new(self.online.clone(), self.network());
+        let downloader = GatedDownloader::new(self.online.clone(), self.network())
+            .with_typing(self.typing.clone());
         let universe = UniversePackages::new(downloader);
         match &self.cache_override {
             Some(dir) => SystemPackages::from_parts(None, Some(FsPackages::new(dir)), universe),

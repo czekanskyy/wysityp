@@ -2,9 +2,12 @@ import {
   commands,
   type HeldPicture,
   type MathFormula,
+  type MoveStep,
   type PagePatch_Serialize,
   type PagePictures_Serialize,
+  type PagePlace,
   type SettingChange,
+  type SourceRange,
   type TypesetResult_Serialize,
 } from "../bindings";
 
@@ -149,6 +152,8 @@ export const api = {
     first: number,
     last: number,
     density: number,
+    near: PagePlace | null,
+    settled: boolean,
   ) {
     return pixelAnswer<TypesetResult_Serialize>(
       unwrap(
@@ -161,6 +166,7 @@ export const api = {
           first,
           last,
           density,
+          { near, settled },
         ),
       ),
     );
@@ -173,8 +179,25 @@ export const api = {
   async pageHit(revision: number, page: number, x: number, y: number) {
     return unwrap(await commands.pageHit(revision, page, x, y));
   },
-  async pageCaret(revision: number, offset: number) {
-    return unwrap(await commands.pageCaret(revision, offset));
+  async pageCaret(revision: number, offset: number, near: PagePlace | null) {
+    return unwrap(await commands.pageCaret(revision, offset, near));
+  },
+  async pageMove(
+    revision: number,
+    offset: number,
+    step: MoveStep,
+    x: number | null,
+    near: PagePlace | null,
+  ) {
+    return unwrap(await commands.pageMove(revision, offset, step, x, near));
+  },
+  async pageRects(
+    revision: number,
+    ranges: SourceRange[],
+    first: number,
+    last: number,
+  ) {
+    return unwrap(await commands.pageRects(revision, ranges, first, last));
   },
   async exportPdf(path: string, source: string) {
     return unwrap(await commands.exportPdf(path, source));

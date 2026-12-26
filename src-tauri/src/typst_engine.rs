@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration as StdDuration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ use typst_utils::LazyHash;
 use crate::error::{AppError, AppResult};
 use crate::packages::PackageSource;
 use crate::page_map::{
-    MoveStep, PageCaret, PageHit, PageMove, PagePlace, PageRect, Shown, SourceRange,
+    MoveStep, PageCaret, PageHit, PageMove, PagePlace, PageRect, Shown, SourceRange, code_at,
 };
 use crate::page_pixels::{self, Drawn, HeldPicture, PagePatch, PagePictures, Pictures, Undrawn};
 use crate::settings::PdfDefaults;
@@ -322,6 +322,17 @@ fn map_diagnostic(world: &NoteWorld, diagnostic: &SourceDiagnostic) -> RenderDia
     }
 }
 
+/// The last typeset document and the folders closed since the app started.
+#[derive(Default)]
+struct ShownSlot {
+    /// The document, with the folder it was compiled in.
+    page: Option<(PathBuf, Arc<Shown>)>,
+    /// How many folders were closed.
+    closes: u64,
+    /// The count at the last close of each folder.
+    closed: HashMap<PathBuf, u64>,
+}
+
 /// One engine for the app. It holds the font set and the world for the
 /// open note, so work from one compile can help the next one.
 pub struct Engine {
@@ -331,7 +342,7 @@ pub struct Engine {
     gate: Mutex<()>,
     /// The last typeset document. It has its own lock, so a click never
     /// waits for a running compile.
-    shown: Mutex<Option<Arc<Shown>>>,
+    shown: Mutex<ShownSlot>,
     pictures: Mutex<Pictures>,
 }
 
@@ -347,7 +358,7 @@ impl Engine {
             packages,
             world: Mutex::new(None),
             gate: Mutex::new(()),
-            shown: Mutex::new(None),
+            shown: Mutex::default(),
             pictures: Mutex::new(Pictures::default()),
         }
     }
@@ -431,11 +442,19 @@ impl Engine {
     }
 
     pub(crate) fn shown(&self) -> Option<Arc<Shown>> {
+        self.slot().page.as_ref().map(|(_, shown)| shown.clone())
+    }
+
+    fn slot(&self) -> MutexGuard<'_, ShownSlot> {
         // A poisoned lock still holds a whole document or nothing.
-        self.shown
-            .lock()
-            .unwrap_or_else(|err| err.into_inner())
-            .clone()
+        self.shown.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    /// The shown document, when it is the one of this revision.
+    fn current(&self, revision: u32) -> AppResult<Arc<Shown>> {
+        self.shown()
+            .filter(|shown| shown.revision == revision)
+            .ok_or(AppError::StaleRevision)
     }
 
     /// The document the last successful typeset compiled.
@@ -446,11 +465,17 @@ impl Engine {
 
     /// A mark to take before a path is checked, see [`TypesetRequest::ticket`].
     pub fn ticket(&self) -> u64 {
-        0
+        self.slot().closes
     }
 
     /// Drop the shown document of a folder that was closed or switched.
-    pub fn close_folder(&self, _folder: &Path) {}
+    pub fn close_folder(&self, folder: &Path) {
+        let mut slot = self.slot();
+        slot.closes += 1;
+        let closes = slot.closes;
+        slot.closed.insert(folder.to_path_buf(), closes);
+        slot.page.take_if(|(root, _)| root == folder);
+    }
 
     /// Whole pictures of shown pages, drawn without a compile.
     pub fn page_pixels(
@@ -459,17 +484,15 @@ impl Engine {
         pages: &[u32],
         density: f64,
     ) -> AppResult<PagePictures> {
-        let mut answer = PagePictures {
+        let shown = self.current(revision)?;
+        let pages = page_pixels::chosen(pages, shown.document.pages().len());
+        let drawn = self.draw(&shown.document, &pages, density, &[]);
+        Ok(PagePictures {
             revision,
-            ..PagePictures::default()
-        };
-        if let Some(shown) = self.shown().filter(|shown| shown.revision == revision) {
-            let pages = page_pixels::chosen(pages, shown.document.pages().len());
-            let drawn = self.draw(&shown.document, &pages, density, &[]);
-            (answer.patches, answer.pixels) = (drawn.patches, drawn.pixels);
-            answer.undrawn = drawn.undrawn;
-        }
-        Ok(answer)
+            patches: drawn.patches,
+            undrawn: drawn.undrawn,
+            pixels: drawn.pixels,
+        })
     }
 
     fn draw(
@@ -489,41 +512,40 @@ impl Engine {
 
     /// What a click on the shown page leads to.
     pub fn page_hit(&self, revision: u32, page: u32, x: f64, y: f64) -> AppResult<Option<PageHit>> {
-        let shown = self.shown().filter(|shown| shown.revision == revision);
-        Ok(shown.and_then(|shown| shown.hit(page, x, y)))
+        Ok(self.current(revision)?.hit(page, x, y))
     }
 
     /// Where a note offset is on the shown page.
     pub fn page_caret(
         &self,
-        _revision: u32,
-        _offset: u32,
-        _near: Option<&PagePlace>,
+        revision: u32,
+        offset: u32,
+        near: Option<&PagePlace>,
     ) -> AppResult<PageCaret> {
-        Ok(PageCaret::default())
+        Ok(self.current(revision)?.caret(offset, near))
     }
 
     /// The caret after one step by the lines of the shown page.
     pub fn page_move(
         &self,
-        _revision: u32,
-        _offset: u32,
-        _step: MoveStep,
-        _x: Option<f64>,
-        _near: Option<&PagePlace>,
+        revision: u32,
+        offset: u32,
+        step: MoveStep,
+        x: Option<f64>,
+        near: Option<&PagePlace>,
     ) -> AppResult<PageMove> {
-        Ok(PageMove::default())
+        Ok(self.current(revision)?.step(offset, step, x, near))
     }
 
     /// The selection rectangles of each range on the shown pages.
     pub fn page_rects(
         &self,
-        _revision: u32,
+        revision: u32,
         ranges: &[SourceRange],
-        _first: u32,
-        _last: u32,
+        first: u32,
+        last: u32,
     ) -> AppResult<Vec<Vec<PageRect>>> {
-        Ok(ranges.iter().map(|_| Vec::new()).collect())
+        Ok(self.current(revision)?.rects(ranges, first, last))
     }
 
     /// Compile the note through the PDF main file, so the page is the PDF.
@@ -538,7 +560,10 @@ impl Engine {
         defaults: &PdfDefaults,
     ) -> AppResult<TypesetResult> {
         let started = Instant::now();
+        let ticket = request.ticket.unwrap_or_else(|| self.ticket());
         let _gate = self.gate.lock().unwrap_or_else(|err| err.into_inner());
+        // Dropped before the gate, so every other compile is a settled one.
+        let _typing = (!request.settled).then(|| self.packages.typing());
         let mut world = self.take_world(root, note_path, &request.source)?;
 
         // A template buffer has no path, so it is included by its virtual one.
@@ -592,12 +617,28 @@ impl Engine {
                 result.caret = request
                     .caret
                     .map(|offset| shown.caret(offset, request.near.as_ref()));
-                *self.shown.lock().unwrap_or_else(|err| err.into_inner()) = Some(shown);
+                let mut slot = self.slot();
+                // Its folder may have closed while this compiled.
+                if slot.closed.get(root).is_none_or(|&at| at <= ticket) {
+                    slot.page = Some((root.to_path_buf(), shown));
+                }
             }
             Err(errors) => {
                 result
                     .diagnostics
                     .extend(errors.iter().map(|d| map_diagnostic(&world, d)));
+                // The code around the caret comes from the syntax alone.
+                result.caret = request.caret.map(|offset| {
+                    let source = Source::detached(request.source.as_str());
+                    let code = code_at(&source, offset as usize);
+                    PageCaret {
+                        place: None,
+                        code: code.map(|range| SourceRange {
+                            start: range.start as u32,
+                            end: range.end as u32,
+                        }),
+                    }
+                });
                 world.compiled_source = None;
                 world.compiled_main = None;
                 world.last_document = None;
@@ -751,7 +792,10 @@ fn formula_baseline(frame: &Frame) -> Option<f64> {
 fn typst_sources(world: &mut NoteWorld) -> HashMap<FileId, Source> {
     let (_, read) = world.files.dependencies();
     let ids: Vec<FileId> = read
-        .filter(|id| id.vpath().get_without_slash().ends_with(".typ"))
+        .filter(|id| {
+            let path = id.vpath().get_without_slash().to_ascii_lowercase();
+            path.ends_with(".typ")
+        })
         .collect();
     ids.into_iter()
         .filter_map(|id| Some((id, world.files.source(id).ok()?)))
@@ -1908,10 +1952,10 @@ entrypoint = \"lib.typ\"
         let patch = &first.patches[0];
         assert_eq!(patch.density, 1.333, "the asked density");
         // A4 at 1.333 pixels per point is 794 by 1122, give or take the
-        // slight change of density.
-        assert!(patch.page_width.abs_diff(794) <= 4, "{}", patch.page_width);
+        // change of density of 3% at most.
+        assert!(patch.page_width.abs_diff(794) <= 24, "{}", patch.page_width);
         assert!(
-            patch.page_height.abs_diff(1122) <= 5,
+            patch.page_height.abs_diff(1122) <= 34,
             "{}",
             patch.page_height
         );

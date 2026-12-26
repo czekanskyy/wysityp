@@ -27,6 +27,8 @@ vi.mock("../bindings", () => ({
     typesetNote: vi.fn(),
     pagePixels: vi.fn(),
     pageHit: vi.fn(),
+    pageMove: vi.fn(),
+    pageRects: vi.fn(),
     pageCaret: vi.fn(),
     exportPdf: vi.fn(),
     renderMath: vi.fn(),
@@ -238,6 +240,8 @@ describe("workspace api", () => {
       4,
       5,
       2,
+      { page: 1, x: 70, y: 90 },
+      false,
     );
 
     expect(mocked.typesetNote).toHaveBeenCalledWith(
@@ -249,6 +253,7 @@ describe("workspace api", () => {
       4,
       5,
       2,
+      { near: { page: 1, x: 70, y: 90 }, settled: false },
     );
     expect(result.revision).toBe(3);
     expect(result.patches?.map((p) => [p.hash, [...p.pixels]])).toEqual([
@@ -287,8 +292,27 @@ describe("workspace api", () => {
       error: "no shown page",
     } as never);
 
-    await expect(api.pageCaret(3, 11)).rejects.toThrow("no shown page");
-    expect(mocked.pageCaret).toHaveBeenCalledWith(3, 11);
+    await expect(api.pageCaret(3, 11, null)).rejects.toThrow("no shown page");
+    expect(mocked.pageCaret).toHaveBeenCalledWith(3, 11, null);
+  });
+
+  it("asks for a caret move in revision, offset, step, x, near order", async () => {
+    const moved = { offset: 24, x: 80.5, place: null };
+    mocked.pageMove.mockResolvedValue({ status: "ok", data: moved } as never);
+    const near = { page: 1, x: 70, y: 90 };
+
+    await expect(api.pageMove(3, 11, "down", 80.5, near)).resolves.toEqual(
+      moved,
+    );
+    expect(mocked.pageMove).toHaveBeenCalledWith(3, 11, "down", 80.5, near);
+  });
+
+  it("asks for selection rectangles in revision, ranges, first, last order", async () => {
+    mocked.pageRects.mockResolvedValue({ status: "ok", data: [[]] } as never);
+    const ranges = [{ start: 2, end: 9 }];
+
+    await expect(api.pageRects(3, ranges, 4, 5)).resolves.toEqual([[]]);
+    expect(mocked.pageRects).toHaveBeenCalledWith(3, ranges, 4, 5);
   });
 
   it("exports the open note and returns the PDF path from the root", async () => {
