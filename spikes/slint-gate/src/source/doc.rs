@@ -1,7 +1,9 @@
 //! The document of the source editor: its text, caret and marks, and what a
 //! change of the proxy means. No Slint types.
 
-use crate::page::proxy::Edit;
+use typst_syntax::Source;
+
+use crate::page::proxy::{Edit, difference, line_at};
 
 /// `start..end` of the text was replaced by `len` bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,54 +45,230 @@ pub enum Key {
     Delete,
 }
 
-pub fn proxy_selection(_line: (usize, usize), _anchor: usize, _caret: usize) -> (usize, usize) {
-    (0, 0)
+impl Key {
+    /// The name the proxy gives it.
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "enter" => Self::Enter,
+            "up" => Self::Up,
+            "down" => Self::Down,
+            "page-up" => Self::PageUp,
+            "page-down" => Self::PageDown,
+            "home" => Self::Home,
+            "end" => Self::End,
+            "left" => Self::Left,
+            "right" => Self::Right,
+            "backspace" => Self::Backspace,
+            "delete" => Self::Delete,
+            _ => return None,
+        })
+    }
 }
 
-pub fn proxy_change(_text: &str, _anchor: usize, _caret: usize, _proxy: &str) -> Option<Edit> {
-    None
+/// Whether the selection reaches out of this line.
+pub fn crosses(line: (usize, usize), anchor: usize, caret: usize) -> bool {
+    anchor.min(caret) < line.0 || anchor.max(caret) > line.1
 }
 
-pub fn takes(_key: Key, _line: (usize, usize), _anchor: usize, _caret: usize) -> bool {
-    false
+/// The anchor and the cursor of the proxy, which holds `line`: the part of the
+/// selection inside it, in the same direction.
+pub fn proxy_selection(line: (usize, usize), anchor: usize, caret: usize) -> (usize, usize) {
+    (anchor.clamp(line.0, line.1) - line.0, caret - line.0)
 }
 
-pub fn move_marks(_marks: &mut Vec<Mark>, _change: Change) {}
+/// The edit of the document that a proxy holding `proxy` means. With a
+/// selection the proxy has only its part in the caret's line selected, so what
+/// was typed is what stands between the parts that were not selected, and it
+/// replaces the whole selection. A common prefix and suffix would not do: `x`
+/// typed over a selected `xyz` looks like a deletion of `yz`.
+pub fn proxy_change(text: &str, anchor: usize, caret: usize, proxy: &str) -> Option<Edit> {
+    let line = line_at(text, caret);
+    let old = &text[line.0..line.1];
+    let (from, to) = proxy_selection(line, anchor, caret);
+    let (before, after) = (&old[..from.min(to)], &old[from.max(to)..]);
+    let typed = proxy
+        .strip_prefix(before)
+        .and_then(|rest| rest.strip_suffix(after));
+    match typed {
+        Some(typed) if anchor != caret => Some(Edit {
+            start: anchor.min(caret),
+            end: anchor.max(caret),
+            insert: typed.to_string(),
+        }),
+        // An insert at the caret, also among equal letters.
+        Some(typed) => (!typed.is_empty()).then(|| Edit {
+            start: caret,
+            end: caret,
+            insert: typed.to_string(),
+        }),
+        None => difference(old, proxy).map(|edit| Edit {
+            start: line.0 + edit.start,
+            end: line.0 + edit.end,
+            insert: edit.insert,
+        }),
+    }
+}
+
+/// Whether the document takes a key, and the proxy does not: one that leaves
+/// the line, or that meets a selection the proxy has only a part of.
+pub fn takes(key: Key, line: (usize, usize), anchor: usize, caret: usize) -> bool {
+    let crossing = crosses(line, anchor, caret);
+    match key {
+        Key::Left => crossing || caret == line.0,
+        Key::Right => crossing || caret == line.1,
+        Key::Backspace => crossing || (anchor == caret && caret == line.0),
+        Key::Delete => crossing || (anchor == caret && caret == line.1),
+        _ => true,
+    }
+}
+
+/// Where the two ends of a mark go when the text changes. Text typed at its
+/// start comes before it, at its end after it.
+fn moved(mark: Mark, change: Change) -> Mark {
+    let Change { start, end, len } = change;
+    let shifted = |at: usize| at + len - (end - start);
+    let from = if mark.start >= end {
+        shifted(mark.start)
+    } else if mark.start <= start {
+        mark.start
+    } else {
+        start + len
+    };
+    let to = if mark.end <= start {
+        mark.end
+    } else if mark.end >= end {
+        shifted(mark.end)
+    } else {
+        start
+    };
+    Mark {
+        start: from,
+        end: to,
+        ..mark
+    }
+}
+
+/// Move the marks with a change. One whose text is gone goes away.
+pub fn move_marks(marks: &mut Vec<Mark>, change: Change) {
+    for mark in marks.iter_mut() {
+        *mark = moved(*mark, change);
+    }
+    marks.retain(|mark| mark.start < mark.end);
+}
+
+/// An empty range covers the character after it, or the one before it at the
+/// end of a line. An empty line has none.
+fn widen(text: &str, mark: Mark) -> Option<Mark> {
+    if mark.start < mark.end {
+        return Some(mark);
+    }
+    let at = mark.start;
+    let (start, end) = match text[at..].chars().next().filter(|&next| next != '\n') {
+        Some(next) => (at, at + next.len_utf8()),
+        None => {
+            let before = text[..at].chars().next_back().filter(|&c| c != '\n')?;
+            (at - before.len_utf8(), at)
+        }
+    };
+    Some(Mark { start, end, ..mark })
+}
 
 pub struct Doc {
-    text: String,
+    /// The truth. Parsed again only where an edit reaches.
+    source: Source,
     pub caret: usize,
+    /// The other end of the selection. The caret when there is none.
     pub anchor: usize,
     pub marks: Vec<Mark>,
+    /// The number of the last edit.
+    number: u64,
+    /// The edits that no answer of the engine has covered yet.
+    log: Vec<(u64, Change)>,
 }
 
 impl Doc {
     pub fn new(text: &str) -> Self {
         Self {
-            text: text.to_string(),
+            source: Source::detached(text),
             caret: 0,
             anchor: 0,
             marks: Vec::new(),
+            number: 0,
+            log: Vec::new(),
+        }
+    }
+
+    /// A document whose edits are numbered from `number` on, so that an answer
+    /// for the note before it can be told apart.
+    pub fn starting(text: &str, number: u64) -> Self {
+        Self {
+            number,
+            ..Self::new(text)
         }
     }
 
     pub fn text(&self) -> &str {
-        &self.text
+        self.source.text()
+    }
+
+    pub fn source(&self) -> &Source {
+        &self.source
     }
 
     pub fn number(&self) -> u64 {
-        0
+        self.number
     }
 
-    pub fn replace(&mut self, _start: usize, _end: usize, _with: &str) -> Lines {
-        Lines {
-            first: 0,
-            old: 0,
-            new: 0,
-        }
+    /// The selection, start first.
+    pub fn selection(&self) -> (usize, usize) {
+        (self.anchor.min(self.caret), self.anchor.max(self.caret))
     }
 
-    pub fn answered(&mut self, _number: u64, _marks: Vec<Mark>) {}
+    /// Replace a range. Line breaks become `\n`, as in the fixture. The caret
+    /// is left to the caller.
+    pub fn replace(&mut self, start: usize, end: usize, with: &str) -> Lines {
+        let with = with.replace("\r\n", "\n").replace('\r', "\n");
+        let breaks = |text: &str| text.bytes().filter(|&byte| byte == b'\n').count();
+        let lines = Lines {
+            first: breaks(&self.text()[..start]),
+            old: breaks(&self.text()[start..end]) + 1,
+            new: breaks(&with) + 1,
+        };
+        self.source.edit(start..end, &with);
+        let change = Change {
+            start,
+            end,
+            len: with.len(),
+        };
+        self.number += 1;
+        self.log.push((self.number, change));
+        move_marks(&mut self.marks, change);
+        lines
+    }
+
+    /// Take the marks of the text as it was after edit `number`, moved through
+    /// the edits made since.
+    pub fn answered(&mut self, number: u64, marks: Vec<Mark>) {
+        self.log.retain(|&(edit, _)| edit > number);
+        let marks = marks.into_iter().filter_map(|mark| {
+            let empty = mark.start == mark.end;
+            let mark = self
+                .log
+                .iter()
+                .fold(mark, |mark, &(_, change)| moved(mark, change));
+            // The end of an empty range does not go past its start.
+            let mark = Mark {
+                end: if empty { mark.start } else { mark.end },
+                ..mark
+            };
+            (empty || mark.start < mark.end).then_some(mark)
+        });
+        let marks: Vec<Mark> = marks.collect();
+        self.marks = marks
+            .into_iter()
+            .filter_map(|mark| widen(self.source.text(), mark))
+            .collect();
+    }
 }
 
 #[cfg(test)]

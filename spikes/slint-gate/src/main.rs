@@ -4,7 +4,8 @@
 //! `slint-gate [--density 2]` is for a person to try. `--bench [--density
 //! 1.333|2] [--out <file.md>]` types by itself and measures. `--keys` sends
 //! real keys. `--probe <process id> [--out <file>]` times real keys to the
-//! window of another process from outside.
+//! window of another process from outside. `--source` puts the source editor
+//! of task 3 beside the page, and `--bench` and `--keys` then use that.
 
 mod bench;
 mod keys;
@@ -29,6 +30,7 @@ fn fixture() -> String {
 struct Args {
     bench: bool,
     keys: bool,
+    source: bool,
     probe: Option<u32>,
     density: Option<f64>,
     out: Option<PathBuf>,
@@ -41,6 +43,7 @@ fn arguments() -> Result<Args, String> {
         match word.as_str() {
             "--bench" => args.bench = true,
             "--keys" => args.keys = true,
+            "--source" => args.source = true,
             "--probe" => {
                 let value = words.next().and_then(|v| v.parse().ok());
                 args.probe = Some(value.ok_or("--probe needs a process id")?);
@@ -99,27 +102,38 @@ fn window(args: Args, root: PathBuf) -> Result<(), String> {
 
     let measuring = args.bench || args.keys;
     let (reports, received) = channel();
-    page::view::connect(&ui, root, measuring.then_some(reports));
+    let (source_reports, source_received) = channel();
+    let page_measured = measuring && !args.source;
+    page::view::connect(&ui, root, page_measured.then_some(reports));
+    if args.source {
+        ui.set_split(true);
+        source::connect(&ui, measuring.then_some(source_reports));
+    }
 
     let (finished, result) = channel();
     // The window exists only once the event loop runs.
     slint::Timer::single_shot(Duration::from_millis(300), move || {
-        page::view::with_app(|app| {
-            app.density = args.density;
-            app.text = fixture();
-            app.show_line();
-            app.ui().invoke_focus_proxy();
-            app.typeset(None);
-        });
+        if args.source {
+            source::with_editor(|editor| editor.load(&fixture(), 0, args.density));
+        } else {
+            page::view::with_app(|app| {
+                app.density = args.density;
+                app.text = fixture();
+                app.show_line();
+                app.ui().invoke_focus_proxy();
+                app.typeset(None);
+            });
+        }
         if !measuring {
             return;
         }
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(1));
-            let outcome = if args.keys {
-                keys::run(received)
-            } else {
-                bench::run(received, args.density, args.out)
+            let outcome = match (args.source, args.keys) {
+                (false, true) => keys::run(received),
+                (false, false) => bench::run(received, args.density, args.out),
+                (true, true) => source::bench::keys(source_received),
+                (true, false) => source::bench::run(source_received, args.density, args.out),
             };
             // The receiver waits for the event loop to end.
             let _ = finished.send(outcome);

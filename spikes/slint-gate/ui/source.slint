@@ -1,0 +1,189 @@
+// The source editor of the prototype: a picture for each visual row, the
+// selection under them, the caret, and the proxy that takes the keys. All that
+// is laid out comes from Rust.
+
+export struct RowData {
+    picture: image,
+    top: length,
+}
+
+export struct SelectionBox {
+    x: length,
+    y: length,
+    wide: length,
+}
+
+export global Code {
+    in property <[RowData]> rows;
+    in property <[SelectionBox]> selection;
+    in property <length> row-width;
+    in property <length> row-height;
+    in property <bool> caret-visible;
+    in property <length> caret-x;
+    in property <length> caret-y;
+    // What an input method is composing. It is not in the document.
+    in property <string> composing;
+
+    // A press, with Shift held or not, and a drag.
+    callback pressed(length, length, bool);
+    callback dragged(length, length);
+    // The wheel, up is positive.
+    callback scrolled(length);
+    // The proxy text and the byte offset of its cursor.
+    callback edited(string, int);
+    // And of the other end of its selection.
+    callback cursor-moved(string, int, int);
+    // A key that the document may take, with Shift and Ctrl. False leaves it
+    // to the proxy.
+    callback key(string, bool, bool) -> bool;
+    callback view-changed();
+}
+
+export component SourceView inherits Rectangle {
+    background: white;
+    clip: true;
+
+    public function set-proxy(line: string, anchor: int, focus: int) {
+        proxy.text = line;
+        proxy.set-selection-offsets(anchor, focus);
+    }
+    public function focus-proxy() {
+        proxy.focus();
+    }
+
+    changed width => { Code.view-changed(); }
+    changed height => { Code.view-changed(); }
+
+    for box in Code.selection: Rectangle {
+        x: box.x;
+        y: box.y;
+        width: box.wide;
+        height: Code.row-height;
+        background: #cfe0fc;
+    }
+
+    for row in Code.rows: Image {
+        x: 0px;
+        y: row.top;
+        width: Code.row-width;
+        height: Code.row-height;
+        source: row.picture;
+        image-fit: fill;
+    }
+
+    if Code.caret-visible: Rectangle {
+        x: Code.caret-x;
+        y: Code.caret-y;
+        width: 2px;
+        height: Code.row-height;
+        background: #1f2328;
+    }
+
+    if Code.composing != "": Rectangle {
+        x: Code.caret-x;
+        y: Code.caret-y;
+        width: composed.preferred-width;
+        height: Code.row-height;
+        background: #fff3b0;
+        composed := Text {
+            text: Code.composing;
+            color: black;
+            font-size: Code.row-height * 0.65;
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: black;
+        }
+    }
+
+    // Transparent, as the page's. It holds the source line with the caret and
+    // the selected part of it, which is what a screen reader is told. It is
+    // moved left by the width before its cursor, so the candidate window of an
+    // input method opens at the caret. It reaches to the caret, and not one
+    // pixel only: Slint takes the focus from an item that lies wholly left of
+    // the window, at the next key. The page's proxy is spared that by its
+    // ScrollView.
+    proxy := TextInput {
+        property <length> cursor-left;
+        x: Code.caret-x - self.cursor-left;
+        y: clamp(Code.caret-y, 0px, root.height - 1.25 * self.height);
+        width: max(self.cursor-left, 0px) + 1px;
+        height: max(Code.row-height, 1px);
+        font-size: max(Code.row-height * 0.65, 1px);
+        // A paste keeps its line breaks.
+        single-line: false;
+        wrap: no-wrap;
+        color: transparent;
+        selection-background-color: transparent;
+        selection-foreground-color: transparent;
+        text-cursor-width: 0px;
+        accessible-label: "Typst source";
+
+        edited => { Code.edited(self.text, self.cursor-position-byte-offset); }
+        cursor-position-changed(at) => {
+            self.cursor-left = at.x;
+            Code.cursor-moved(self.text, self.cursor-position-byte-offset, self.anchor-position-byte-offset);
+        }
+        key-pressed(event) => {
+            // Its own undo knows nothing of the document.
+            if (event.modifiers.control && (event.text == "z" || event.text == "y")) {
+                return accept;
+            }
+            if (event.text == Key.Return && Code.key("enter", event.modifiers.shift, event.modifiers.control)) {
+                return accept;
+            }
+            if (event.text == Key.UpArrow && Code.key("up", event.modifiers.shift, event.modifiers.control)) {
+                return accept;
+            }
+            if (event.text == Key.DownArrow && Code.key("down", event.modifiers.shift, event.modifiers.control)) {
+                return accept;
+            }
+            if (event.text == Key.PageUp && Code.key("page-up", event.modifiers.shift, event.modifiers.control)) {
+                return accept;
+            }
+            if (event.text == Key.PageDown && Code.key("page-down", event.modifiers.shift, event.modifiers.control)) {
+                return accept;
+            }
+            if (event.text == Key.Home && Code.key("home", event.modifiers.shift, event.modifiers.control)) {
+                return accept;
+            }
+            if (event.text == Key.End && Code.key("end", event.modifiers.shift, event.modifiers.control)) {
+                return accept;
+            }
+            if (event.text == Key.LeftArrow && Code.key("left", event.modifiers.shift, event.modifiers.control)) {
+                return accept;
+            }
+            if (event.text == Key.RightArrow && Code.key("right", event.modifiers.shift, event.modifiers.control)) {
+                return accept;
+            }
+            if (event.text == Key.Backspace && Code.key("backspace", event.modifiers.shift, event.modifiers.control)) {
+                return accept;
+            }
+            if (event.text == Key.Delete && Code.key("delete", event.modifiers.shift, event.modifiers.control)) {
+                return accept;
+            }
+            reject
+        }
+    }
+
+    TouchArea {
+        accessible-role: none;
+        mouse-cursor: text;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                proxy.focus();
+                Code.pressed(self.mouse-x, self.mouse-y, event.modifiers.shift);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                Code.dragged(self.mouse-x, self.mouse-y);
+            }
+        }
+        scroll-event(event) => {
+            Code.scrolled(event.delta-y);
+            accept
+        }
+    }
+}

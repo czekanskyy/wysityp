@@ -13,19 +13,19 @@ use slint::platform::WindowEvent;
 use crate::page::view::{App, Report, Sample, with_app};
 use crate::page::worker::Msg;
 use crate::stats::spread;
-use crate::{Page, fixture, win32};
+use crate::{Gate, Page, fixture, win32};
 
-const PLACES: [(&str, &str); 3] = [
+pub const PLACES: [(&str, &str); 3] = [
     ("first", "Notatki z całego semestru"),
     ("middle", "W części 11.1 "),
     ("last", "Koniec notatek. "),
 ];
-const WARM_UP: &str = "rozgrzewka ";
-const PHRASE: &str = "zażółć gęślą jaźń ";
-const LETTERS: usize = 240;
-const BURST: usize = 60;
-const CROSS: usize = 45;
-const PATIENCE: Duration = Duration::from_secs(30);
+pub const WARM_UP: &str = "rozgrzewka ";
+pub const PHRASE: &str = "zażółć gęślą jaźń ";
+pub const LETTERS: usize = 240;
+pub const BURST: usize = 60;
+pub const CROSS: usize = 45;
+pub const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Run on the UI thread and wait for the answer.
 pub fn on_ui<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
@@ -46,36 +46,99 @@ pub fn on_app<T: Send + 'static>(
     on_ui(move || with_app(run))?.ok_or_else(|| "the page is busy".to_string())
 }
 
+/// What the benchmark needs of the editor it types into. Its samples are of
+/// the implementing type. All but `key` run on the UI thread, and answer with
+/// nothing when the editor is busy.
+pub trait Letter: Copy + Send + 'static {
+    fn key(&self) -> Instant;
+    /// Note the time of the next letter. Answers with the length of the text.
+    fn note(key: Instant) -> Option<usize>;
+    fn length() -> Option<usize>;
+    fn force_frame(token: u64) -> Option<()>;
+    /// Hide the caret or show it, and ask for a frame.
+    fn hide_caret(hidden: bool, token: u64) -> Option<()>;
+    /// The left and top of the caret in the window, and its height.
+    fn caret() -> Option<(f32, f32, f32)>;
+    /// What it waits for, when no picture comes.
+    fn waiting() -> Option<String>;
+}
+
+impl Letter for Sample {
+    fn key(&self) -> Instant {
+        self.key
+    }
+
+    fn note(key: Instant) -> Option<usize> {
+        with_app(|app| {
+            app.keys.push(key);
+            app.text.len()
+        })
+    }
+
+    fn length() -> Option<usize> {
+        with_app(|app| app.text.len())
+    }
+
+    fn force_frame(token: u64) -> Option<()> {
+        with_app(|app| app.force_frame(token))
+    }
+
+    fn hide_caret(hidden: bool, token: u64) -> Option<()> {
+        with_app(|app| {
+            app.hide_caret = hidden;
+            app.look(Some(token));
+        })
+    }
+
+    fn caret() -> Option<(f32, f32, f32)> {
+        with_app(|app| {
+            let ui = app.ui();
+            let page = ui.global::<Page>();
+            let y = page.get_caret_y() + ui.get_content_y();
+            (page.get_caret_x(), y, page.get_caret_height())
+        })
+    }
+
+    fn waiting() -> Option<String> {
+        with_app(|app| app.waiting())
+    }
+}
+
+fn busy() -> String {
+    "the editor is busy".to_string()
+}
+
 /// One key as Slint gets it, to the focused proxy. Answers with its time.
-fn type_letter(letter: char) -> Result<Instant, String> {
+fn type_letter<S: Letter>(letter: char) -> Result<Instant, String> {
     on_ui(move || {
-        let (ui, before) = with_app(|app| (app.ui(), app.text.len())).ok_or("the page is busy")?;
+        let ui = with_app(|app| app.ui()).ok_or_else(busy)?;
         let key = Instant::now();
-        with_app(|app| app.keys.push(key));
+        let before = S::note(key).ok_or_else(busy)?;
         let text = slint::SharedString::from(letter);
         ui.window()
             .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
         ui.window()
             .dispatch_event(WindowEvent::KeyReleased { text });
-        if with_app(|app| app.text.len()) != Some(before + letter.len_utf8()) {
+        if S::length() != Some(before + letter.len_utf8()) {
             return Err(format!("{letter:?} did not reach the document"));
         }
         Ok(key)
     })?
 }
 
-pub struct Run {
-    reports: Receiver<Report>,
+pub struct Run<S = Sample> {
+    reports: Receiver<Report<S>>,
     pub window: isize,
     token: u64,
     /// Checks that found the window not in front.
-    hidden: u32,
+    pub hidden: u32,
     /// Samples of keys this run did not type.
-    strange: usize,
+    pub strange: usize,
 }
 
-impl Run {
-    pub fn new(reports: Receiver<Report>) -> Result<Self, String> {
+impl<S: Letter> Run<S> {
+    /// `focus` gives the keys to the proxy that is measured.
+    pub fn new(reports: Receiver<Report<S>>, focus: fn(&Gate)) -> Result<Self, String> {
         let window = on_app(|app| win32::window_of(app.ui().window()))?
             .ok_or("there is no window handle")?;
         on_ui(move || win32::bring_to_front(window))?;
@@ -83,7 +146,8 @@ impl Run {
         if !win32::is_front(window) {
             return Err("BLOCKED: the window could not come to the front".to_string());
         }
-        on_ui(|| with_app(|app| app.ui().invoke_focus_proxy()))?;
+        let ui = on_app(|app| app.ui().as_weak())?;
+        on_ui(move || focus(&ui.unwrap()))?;
         Ok(Self {
             reports,
             window,
@@ -93,9 +157,9 @@ impl Run {
         })
     }
 
-    fn report(&mut self) -> Result<Report, String> {
+    fn report(&mut self) -> Result<Report<S>, String> {
         let report = self.reports.recv_timeout(PATIENCE).map_err(|_| {
-            let state = on_app(|app| app.waiting()).unwrap_or_else(|error| error);
+            let state = on_ui(S::waiting).ok().flatten().unwrap_or_else(busy);
             format!("no picture came to the screen: {state}")
         })?;
         match &report.failure {
@@ -105,13 +169,13 @@ impl Run {
     }
 
     /// Ask for something and wait until it is on screen.
-    fn settle(
+    pub fn settle_ui(
         &mut self,
-        ask: impl FnOnce(&mut App, u64) + Send + 'static,
-    ) -> Result<Report, String> {
+        ask: impl FnOnce(u64) -> Option<()> + Send + 'static,
+    ) -> Result<Report<S>, String> {
         self.token += 1;
         let token = self.token;
-        on_app(move |app| ask(app, token))?;
+        on_ui(move || ask(token))?.ok_or_else(busy)?;
         loop {
             let report = self.report()?;
             // The letters of this run were waited for before.
@@ -125,7 +189,7 @@ impl Run {
     /// Wait until the letters typed at these times are on screen. A key of
     /// someone else must not count as one of them: the run would then stay a
     /// letter ahead of the screen.
-    fn samples(&mut self, mut keys: Vec<Instant>) -> Result<Vec<Sample>, String> {
+    fn samples(&mut self, mut keys: Vec<Instant>) -> Result<Vec<S>, String> {
         let mut samples = Vec::new();
         while !keys.is_empty() {
             let (own, strange) = own(&mut keys, self.report()?.samples);
@@ -135,16 +199,99 @@ impl Run {
         Ok(samples)
     }
 
-    fn letter(&mut self, letter: char) -> Result<Sample, String> {
+    pub fn letter(&mut self, letter: char) -> Result<S, String> {
         self.check_front();
-        let key = type_letter(letter)?;
+        let key = type_letter::<S>(letter)?;
         Ok(self.samples(vec![key])?[0])
+    }
+
+    /// `BURST` letters, one each `gap` apart and `late` more.
+    pub fn burst(
+        &mut self,
+        letters: &[char],
+        late: impl Fn() -> Duration,
+    ) -> Result<Vec<S>, String> {
+        let mut keys = Vec::new();
+        let start = Instant::now();
+        for (index, &letter) in letters.iter().take(BURST).enumerate() {
+            let due = start + Duration::from_millis(100) * index as u32 + late();
+            std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            self.check_front();
+            keys.push(type_letter::<S>(letter)?);
+        }
+        self.samples(keys)
     }
 
     fn check_front(&mut self) {
         if !win32::is_front(self.window) {
             self.hidden += 1;
         }
+    }
+
+    /// The median time between forced frames.
+    pub fn frames(&mut self) -> Result<f64, String> {
+        let mut presented = Vec::new();
+        for _ in 0..61 {
+            presented.push(self.settle_ui(S::force_frame)?.presented);
+        }
+        let gaps: Vec<f64> = presented
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).as_secs_f64() * 1000.0)
+            .collect();
+        Ok(spread(&gaps).median)
+    }
+
+    /// From a key press until the screen itself shows other pixels around the
+    /// caret.
+    pub fn cross_check(&mut self) -> Result<Vec<f64>, String> {
+        // The caret moves with each letter. Without it, what changes on the
+        // screen is the text.
+        self.hide_caret(true)?;
+        let times = self.watch_the_screen();
+        self.hide_caret(false)?;
+        times
+    }
+
+    fn hide_caret(&mut self, hidden: bool) -> Result<(), String> {
+        self.settle_ui(move |token| S::hide_caret(hidden, token))?;
+        Ok(())
+    }
+
+    fn watch_the_screen(&mut self) -> Result<Vec<f64>, String> {
+        let letters = PHRASE.chars().filter(|c| *c != ' ').cycle().take(CROSS);
+        let mut times = Vec::new();
+        for letter in letters {
+            self.check_front();
+            let window = self.window;
+            let (left, top, width, height) = on_ui(move || {
+                let factor = with_app(|app| app.ui().window().scale_factor()).ok_or_else(busy)?;
+                let (x, y, tall) = S::caret().ok_or_else(busy)?;
+                let pixels = |logical: f32| (f64::from(logical) * f64::from(factor)) as i32;
+                let (left, top) = win32::to_screen(window, pixels(x - 60.0), pixels(y - 4.0))?;
+                Ok::<_, String>((left, top, pixels(120.0), pixels(tall + 8.0)))
+            })??;
+            std::thread::sleep(Duration::from_millis(60));
+            let before = win32::screen_pixels(left, top, width, height)?;
+            let key = type_letter::<S>(letter)?;
+            while win32::screen_pixels(left, top, width, height)? == before {
+                if key.elapsed() > Duration::from_secs(5) {
+                    return Err("the screen around the caret did not change".to_string());
+                }
+            }
+            times.push(key.elapsed().as_secs_f64() * 1000.0);
+            self.samples(vec![key])?;
+        }
+        Ok(times)
+    }
+}
+
+impl Run {
+    /// Ask the page for something and wait until it is on screen.
+    fn settle(
+        &mut self,
+        ask: impl FnOnce(&mut App, u64) + Send + 'static,
+    ) -> Result<Report, String> {
+        self.settle_ui(move |token| with_app(|app| ask(app, token)))
     }
 
     /// Put the caret after `text` and bring it into the window.
@@ -175,75 +322,6 @@ impl Run {
         Ok(())
     }
 
-    /// The median time between forced frames.
-    fn frames(&mut self) -> Result<f64, String> {
-        let mut presented = Vec::new();
-        for _ in 0..61 {
-            presented.push(self.settle(App::force_frame)?.presented);
-        }
-        let gaps: Vec<f64> = presented
-            .windows(2)
-            .map(|pair| (pair[1] - pair[0]).as_secs_f64() * 1000.0)
-            .collect();
-        Ok(spread(&gaps).median)
-    }
-
-    /// From a key press until the screen itself shows other pixels around the
-    /// caret.
-    fn cross_check(&mut self) -> Result<Vec<f64>, String> {
-        // The caret moves with each letter. Without it, what changes on the
-        // screen is the page.
-        self.hide_caret(true)?;
-        let times = self.watch_the_screen();
-        self.hide_caret(false)?;
-        times
-    }
-
-    fn hide_caret(&mut self, hidden: bool) -> Result<(), String> {
-        self.settle(move |app, token| {
-            app.hide_caret = hidden;
-            app.look(Some(token));
-        })?;
-        Ok(())
-    }
-
-    fn watch_the_screen(&mut self) -> Result<Vec<f64>, String> {
-        let letters = PHRASE.chars().filter(|c| *c != ' ').cycle().take(CROSS);
-        let mut times = Vec::new();
-        for letter in letters {
-            self.check_front();
-            let window = self.window;
-            let (left, top, width, height) = on_app(move |app| {
-                let ui = app.ui();
-                let factor = f64::from(ui.window().scale_factor());
-                let page = ui.global::<Page>();
-                let pixels = |logical: f32| (f64::from(logical) * factor) as i32;
-                let (left, top) = win32::to_screen(
-                    window,
-                    pixels(page.get_caret_x() - 60.0),
-                    pixels(page.get_caret_y() + ui.get_content_y() - 4.0),
-                )?;
-                Ok::<_, String>((
-                    left,
-                    top,
-                    pixels(120.0),
-                    pixels(page.get_caret_height() + 8.0),
-                ))
-            })??;
-            std::thread::sleep(Duration::from_millis(60));
-            let before = win32::screen_pixels(left, top, width, height)?;
-            let key = type_letter(letter)?;
-            while win32::screen_pixels(left, top, width, height)? == before {
-                if key.elapsed() > Duration::from_secs(5) {
-                    return Err("the screen around the caret did not change".to_string());
-                }
-            }
-            times.push(key.elapsed().as_secs_f64() * 1000.0);
-            self.samples(vec![key])?;
-        }
-        Ok(times)
-    }
-
     fn verify(&mut self) -> Result<String, String> {
         let engine = on_app(|app| app.engine.clone())?;
         let (reply, answer) = channel();
@@ -258,20 +336,20 @@ impl Run {
 
 /// Take the samples of the keys in `waiting`, and those keys off the list.
 /// The number is that of samples of keys this run did not type.
-fn own(waiting: &mut Vec<Instant>, samples: Vec<Sample>) -> (Vec<Sample>, usize) {
+fn own<S: Letter>(waiting: &mut Vec<Instant>, samples: Vec<S>) -> (Vec<S>, usize) {
     let all = samples.len();
     let mut own = samples;
     own.retain(|sample| {
-        let at = waiting.iter().position(|key| *key == sample.key);
+        let at = waiting.iter().position(|key| *key == sample.key());
         at.map(|at| waiting.remove(at)).is_some()
     });
     let strange = all - own.len();
     (own, strange)
 }
 
-type Stage = (&'static str, fn(&Sample) -> f64);
+pub type Stage<S> = (&'static str, fn(&S) -> f64);
 
-const STAGES: [Stage; 10] = [
+const STAGES: [Stage<Sample>; 10] = [
     ("**Total**", |s| s.total),
     ("Waiting for an earlier compile", |s| s.wait),
     ("Compile", |s| s.compile),
@@ -284,7 +362,7 @@ const STAGES: [Stage; 10] = [
     ("Changed strips, KB", |s| s.kilobytes),
 ];
 
-fn number(value: f64) -> String {
+pub fn number(value: f64) -> String {
     if value >= 10.0 {
         format!("{value:.0}")
     } else {
@@ -292,7 +370,7 @@ fn number(value: f64) -> String {
     }
 }
 
-fn cell(values: &[f64]) -> String {
+pub fn cell(values: &[f64]) -> String {
     let spread = spread(values);
     format!(
         "{} / {} / {}",
@@ -303,8 +381,8 @@ fn cell(values: &[f64]) -> String {
 }
 
 /// A table of the stages: one column for each place and one for all.
-fn table(out: &mut String, columns: &[(String, Vec<Sample>)]) {
-    let all: Vec<Sample> = columns.iter().flat_map(|c| c.1.iter().copied()).collect();
+pub fn table<S: Copy>(out: &mut String, stages: &[Stage<S>], columns: &[(String, Vec<S>)]) {
+    let all: Vec<S> = columns.iter().flat_map(|c| c.1.iter().copied()).collect();
     out.push_str("| Stage |");
     for (name, _) in columns {
         let _ = write!(out, " {name} |");
@@ -312,7 +390,7 @@ fn table(out: &mut String, columns: &[(String, Vec<Sample>)]) {
     let _ = writeln!(out, " All {} |", all.len());
     out.push_str(&"|---".repeat(columns.len() + 2));
     out.push_str("|\n");
-    for (name, value) in STAGES {
+    for &(name, value) in stages {
         let _ = write!(out, "| {name} |");
         for samples in columns.iter().map(|c| &c.1).chain([&all]) {
             let values: Vec<f64> = samples.iter().map(value).collect();
@@ -347,15 +425,7 @@ fn one_density(run: &mut Run, density: Option<f64>, out: &mut String) -> Result<
         }
         singles.push((heading.clone(), single));
 
-        let mut keys = Vec::new();
-        let start = Instant::now();
-        for (index, &letter) in phrase.iter().take(BURST).enumerate() {
-            let due = start + Duration::from_millis(100) * index as u32;
-            std::thread::sleep(due.saturating_duration_since(Instant::now()));
-            run.check_front();
-            keys.push(type_letter(letter)?);
-        }
-        bursts.push((heading, run.samples(keys)?));
+        bursts.push((heading, run.burst(&phrase, || Duration::ZERO)?));
 
         if name == "last" {
             checks.insert("cross", cell(&run.cross_check()?));
@@ -371,9 +441,9 @@ fn one_density(run: &mut Run, density: Option<f64>, out: &mut String) -> Result<
     let _ = writeln!(out, "\n## At {shown} pixels per point\n");
     out.push_str("All times are milliseconds, median / 95th percentile / maximum.\n\n");
     out.push_str("### Single letters\n\n");
-    table(out, &singles);
+    table(out, &STAGES, &singles);
     out.push_str("\n### Burst of 10 letters a second\n\n");
-    table(out, &bursts);
+    table(out, &STAGES, &bursts);
     let _ = writeln!(
         out,
         "\n- Cross check, {CROSS} letters on the last page, key press to changed pixels read from \
@@ -397,7 +467,7 @@ pub fn run(
     density: Option<f64>,
     out: Option<PathBuf>,
 ) -> Result<(), String> {
-    let mut run = Run::new(reports)?;
+    let mut run = Run::new(reports, |ui| ui.invoke_focus_proxy())?;
     run.load(density)?;
     let frames = run.frames()?;
     let mut text = String::new();

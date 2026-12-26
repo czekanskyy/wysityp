@@ -16,6 +16,7 @@ use slint_gate::settings::PdfDefaults;
 use slint_gate::typst_engine::{Engine, TypesetRequest};
 
 use super::strips::{STRIP_ROWS, Strips};
+use crate::source::doc::Mark;
 
 const NOTE: &str = "note.typ";
 
@@ -34,6 +35,8 @@ pub struct Job {
     pub view: View,
     pub keys: Vec<Instant>,
     pub tokens: Vec<u64>,
+    /// The number of the edit that `source` has.
+    pub edit: u64,
 }
 
 impl Job {
@@ -120,6 +123,8 @@ pub struct Answer {
     pub keys: Vec<Instant>,
     pub tokens: Vec<u64>,
     pub timings: Option<Timings>,
+    /// The diagnostics of the note, with the edit the compiled text had.
+    pub marks: Option<(u64, Vec<Mark>)>,
 }
 
 struct Picture {
@@ -258,6 +263,20 @@ impl Worker {
             .map(|diagnostic| diagnostic.message.as_str())
             .collect();
         answer.message = Some(errors.join("; "));
+        // Those of included files point into another text.
+        answer.marks = Some((
+            job.edit,
+            result
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.file == NOTE)
+                .map(|diagnostic| Mark {
+                    start: diagnostic.start as usize,
+                    end: diagnostic.end as usize,
+                    error: diagnostic.severity == "error",
+                })
+                .collect(),
+        ));
         // No pages means the compile failed: the last good page stays.
         if !result.pages.is_empty() {
             self.shown = result.revision;
@@ -456,6 +475,7 @@ mod tests {
             },
             keys: vec![key],
             tokens: vec![token],
+            edit: token,
         })
     }
 
@@ -477,6 +497,7 @@ mod tests {
         assert_eq!(job.caret, 3);
         assert_eq!(job.keys, [first, second, third]);
         assert_eq!(job.tokens, [1, 2, 3]);
+        assert_eq!(job.edit, 3);
     }
 
     #[test]

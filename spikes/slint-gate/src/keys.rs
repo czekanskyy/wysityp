@@ -102,11 +102,22 @@ pub fn press(window: isize, character: char) -> Result<(), String> {
     Ok(())
 }
 
+/// Where the letters go.
+pub const PLACE: &str = "Koniec notatek. ";
+
 pub fn run(reports: Receiver<Report>) -> Result<(), String> {
-    let mut run = Run::new(reports)?;
+    let mut run = Run::new(reports, |ui| ui.invoke_focus_proxy())?;
     run.load(None)?;
-    run.go_to("Koniec notatek. ")?;
-    let window = run.window;
+    run.go_to(PLACE)?;
+    phrase(run.window, || on_app(|app| (app.text.clone(), app.caret)))
+}
+
+/// Type the phrase with real keys and compare the document with what it has to
+/// hold. `snapshot` answers with its text and caret.
+pub fn phrase(
+    window: isize,
+    snapshot: impl Fn() -> Result<(String, usize), String>,
+) -> Result<(), String> {
     let layout = win32::layout_of(window);
     if layout != LAYOUT {
         return Err(format!(
@@ -116,7 +127,7 @@ pub fn run(reports: Receiver<Report>) -> Result<(), String> {
     if win32::caps_lock() {
         return Err("stopped: Caps Lock is on".to_string());
     }
-    let (before, at) = on_app(|app| (app.text.clone(), app.caret))?;
+    let (before, at) = snapshot()?;
 
     let slowly = |character| {
         press(window, character)?;
@@ -138,7 +149,7 @@ pub fn run(reports: Receiver<Report>) -> Result<(), String> {
     }
     std::thread::sleep(Duration::from_secs(1));
 
-    let after = on_app(|app| app.text.clone())?;
+    let (after, _) = snapshot()?;
     let expected = format!("{PHRASE} {PHRASE}");
     let arrived = after
         .get(at..at + after.len().saturating_sub(before.len()))

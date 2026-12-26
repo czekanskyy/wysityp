@@ -12,6 +12,7 @@ use slint_gate::caret::Caret;
 
 use super::proxy::{at_column, click_target, difference, lacks_picture, line_at};
 use super::worker::{Answer, Clicked, Job, Msg, Timings, View};
+use crate::source;
 use crate::{Gate, Page, SheetData, StripData, win32};
 
 /// Logical pixels for one point, the page at 100%.
@@ -41,9 +42,9 @@ pub struct Sample {
 const OLD_PAGE: &str = "The page is older than the text: click again once it is up to date";
 
 /// What became of one batch once it was on screen.
-pub struct Report {
+pub struct Report<S = Sample> {
     pub tokens: Vec<u64>,
-    pub samples: Vec<Sample>,
+    pub samples: Vec<S>,
     pub presented: Instant,
     /// Why these samples must not be counted.
     pub failure: Option<String>,
@@ -75,6 +76,8 @@ pub struct App {
     screen: Sender<(Vec<Pending>, Instant)>,
     pub text: String,
     pub caret: usize,
+    /// The number of the last edit of `text`, when the source editor owns it.
+    pub edit: u64,
     /// The pixels per point of the pictures, when not those of the screen.
     pub density: Option<f64>,
     /// The key times of the edit that comes next.
@@ -110,47 +113,79 @@ fn millis(from: Instant, to: Instant) -> f64 {
     to.saturating_duration_since(from).as_secs_f64() * 1000.0
 }
 
+/// One change that waits for the frame that shows it.
+pub trait Frame: Send + 'static {
+    type Sample: Send + 'static;
+    fn on_screen(self, presented: Instant, on_screen: Instant, report: &mut Report<Self::Sample>);
+}
+
+impl Frame for Pending {
+    type Sample = Sample;
+
+    fn on_screen(self, presented: Instant, on_screen: Instant, report: &mut Report) {
+        report.tokens.extend(self.tokens);
+        report.failure = report.failure.take().or(self.failure);
+        let Some(timings) = self.timings else {
+            return;
+        };
+        report.samples.extend(self.keys.iter().map(|&key| Sample {
+            key,
+            total: millis(key, on_screen),
+            wait: millis(key, timings.started),
+            compile: timings.compile,
+            draw: timings.draw,
+            other: timings.other,
+            strips: timings.strips,
+            back: millis(timings.done, self.taken),
+            paint: millis(self.taken, presented),
+            screen: millis(presented, on_screen),
+            kilobytes: self.kilobytes,
+            missed: self.missed,
+        }));
+    }
+}
+
+/// Hand a batch to the screen thread once its frame is drawn and presented:
+/// called before the draw, what it posts runs after both.
+pub fn presented<F: Frame>(batch: Vec<F>, screen: &Sender<(Vec<F>, Instant)>) {
+    if batch.is_empty() {
+        return;
+    }
+    let screen = screen.clone();
+    let posted = slint::invoke_from_event_loop(move || {
+        let presented = Instant::now();
+        // The thread is gone only when the program is ending.
+        let _ = screen.send((batch, presented));
+    });
+    if let Err(error) = posted {
+        eprintln!("the event loop is gone: {error}");
+    }
+}
+
 /// The thread that waits for the screen: a batch is on screen when a
 /// `DwmFlush` that began after its frame was presented has returned.
-fn screen_thread(reports: Option<Sender<Report>>) -> Sender<(Vec<Pending>, Instant)> {
-    let (sender, frames) = channel::<(Vec<Pending>, Instant)>();
+pub fn screen_thread<F: Frame>(
+    reports: Option<Sender<Report<F::Sample>>>,
+) -> Sender<(Vec<F>, Instant)> {
+    let (sender, frames) = channel::<(Vec<F>, Instant)>();
     std::thread::spawn(move || {
         while let Ok((batch, presented)) = frames.recv() {
-            let mut failure = win32::dwm_flush()
+            let failure = win32::dwm_flush()
                 .err()
                 .inspect(|error| eprintln!("{error}"));
             let on_screen = Instant::now();
-            let mut tokens = Vec::new();
-            let mut samples = Vec::new();
+            let mut report = Report {
+                tokens: Vec::new(),
+                samples: Vec::new(),
+                presented,
+                failure,
+            };
             for pending in batch {
-                tokens.extend(pending.tokens);
-                failure = failure.or(pending.failure);
-                let Some(timings) = pending.timings else {
-                    continue;
-                };
-                samples.extend(pending.keys.iter().map(|&key| Sample {
-                    key,
-                    total: millis(key, on_screen),
-                    wait: millis(key, timings.started),
-                    compile: timings.compile,
-                    draw: timings.draw,
-                    other: timings.other,
-                    strips: timings.strips,
-                    back: millis(timings.done, pending.taken),
-                    paint: millis(pending.taken, presented),
-                    screen: millis(presented, on_screen),
-                    kilobytes: pending.kilobytes,
-                    missed: pending.missed,
-                }));
+                pending.on_screen(presented, on_screen, &mut report);
             }
             if let Some(reports) = &reports {
                 // The receiver is gone only when the program is ending.
-                let _ = reports.send(Report {
-                    tokens,
-                    samples,
-                    presented,
-                    failure,
-                });
+                let _ = reports.send(report);
             }
         }
     });
@@ -160,9 +195,14 @@ fn screen_thread(reports: Option<Sender<Report>>) -> Sender<(Vec<Pending>, Insta
 /// Connect the window to the page. `reports` hears of each picture on screen.
 pub fn connect(ui: &Gate, root: std::path::PathBuf, reports: Option<Sender<Report>>) {
     let weak = ui.as_weak();
-    let engine = super::worker::start(root, |answer| {
+    let engine = super::worker::start(root, |mut answer| {
         let posted = slint::invoke_from_event_loop(move || {
+            let marks = answer.marks.take();
             with_app(|app| app.take(answer));
+            // After the page is done, so that neither finds the other busy.
+            if let Some((edit, marks)) = marks {
+                source::answered(edit, marks);
+            }
         });
         if let Err(error) = posted {
             eprintln!("the event loop is gone: {error}");
@@ -177,6 +217,7 @@ pub fn connect(ui: &Gate, root: std::path::PathBuf, reports: Option<Sender<Repor
             screen: screen_thread(reports),
             text: String::new(),
             caret: 0,
+            edit: 0,
             density: None,
             keys: Vec::new(),
             sheets: Vec::new(),
@@ -209,15 +250,26 @@ pub fn connect(ui: &Gate, root: std::path::PathBuf, reports: Option<Sender<Repor
 
     ui.window().on_winit_window_event(|_, event| {
         use winit::event::{Ime, WindowEvent};
-        with_app(|app| match event {
+        // The source editor, when there is one, has the keys.
+        let composing = |text: &str| {
+            if !source::composing(text) {
+                with_app(|app| app.composing(text));
+            }
+        };
+        match event {
             // This runs before the draw. What it posts runs after the draw and
             // the present have returned.
-            WindowEvent::RedrawRequested => app.drawing(),
-            WindowEvent::Ime(Ime::Preedit(text, _)) => app.composing(text),
-            WindowEvent::Ime(Ime::Commit(_) | Ime::Disabled) => app.composing(""),
-            WindowEvent::Focused(false) => app.unfocused += 1,
+            WindowEvent::RedrawRequested => {
+                with_app(App::drawing);
+                source::drawing();
+            }
+            WindowEvent::Ime(Ime::Preedit(text, _)) => composing(text),
+            WindowEvent::Ime(Ime::Commit(_) | Ime::Disabled) => composing(""),
+            WindowEvent::Focused(false) => {
+                with_app(|app| app.unfocused += 1);
+            }
             _ => {}
-        });
+        }
         EventResult::Propagate
     });
 }
@@ -260,6 +312,7 @@ impl App {
             view: self.view(),
             keys: std::mem::take(&mut self.keys),
             tokens: token.into_iter().collect(),
+            edit: self.edit,
         };
         self.send(Msg::Typeset(job));
     }
@@ -270,6 +323,13 @@ impl App {
             view,
             token,
             fill: false,
+        });
+    }
+
+    /// Ask where the caret is on the shown page.
+    pub fn caret_moved(&self) {
+        self.send(Msg::Caret {
+            offset: self.caret as u32,
         });
     }
 
@@ -614,18 +674,6 @@ impl App {
     }
 
     fn drawing(&mut self) {
-        if self.awaiting.is_empty() {
-            return;
-        }
-        let batch = std::mem::take(&mut self.awaiting);
-        let screen = self.screen.clone();
-        let posted = slint::invoke_from_event_loop(move || {
-            let presented = Instant::now();
-            // The thread is gone only when the program is ending.
-            let _ = screen.send((batch, presented));
-        });
-        if let Err(error) = posted {
-            eprintln!("the event loop is gone: {error}");
-        }
+        presented(std::mem::take(&mut self.awaiting), &self.screen);
     }
 }
