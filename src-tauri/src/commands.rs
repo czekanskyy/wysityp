@@ -227,7 +227,8 @@ fn activate_workspace(state: &AppState, path: &Path) -> Result<WorkspaceInfo, St
     if let Ok(mut gate) = state.access.lock() {
         gate.set_workspace(Some(root.clone()));
     }
-    // After the gate, so no typeset can pass the old one with a newer ticket.
+    // After the gate: a typeset with a newer ticket checks its path against
+    // the new gate.
     if let Some(previous) = previous.filter(|previous| *previous != root) {
         state.engine.close_folder(&previous);
     }
@@ -327,7 +328,8 @@ fn close_workspace_in(state: &AppState) -> Result<(), String> {
     };
     baselines(state)?.forget_relative();
     access_gate(state)?.set_workspace(None);
-    // After the gate, so no typeset can pass the old one with a newer ticket.
+    // After the gate: a typeset with a newer ticket checks its path against
+    // the new gate.
     if let Some(previous) = previous {
         state.engine.close_folder(&previous);
     }
@@ -784,13 +786,15 @@ fn typeset_target(state: &AppState, path: &str) -> Result<(u64, PathBuf, String)
     ticketed(&state.engine, || preview_target(state, path))
 }
 
-/// Take a ticket for the path that `check` allows.
+/// The ticket is taken before `check` allows the path, so a folder that closes
+/// from then on is newer than the ticket.
 fn ticketed(
     engine: &Engine,
     check: impl FnOnce() -> Result<(PathBuf, String), String>,
 ) -> Result<(u64, PathBuf, String), String> {
+    let ticket = engine.ticket();
     let (root, note_path) = check()?;
-    Ok((engine.ticket(), root, note_path))
+    Ok((ticket, root, note_path))
 }
 
 /// Typeset the note as the PDF export would write it (spec 0027). The answer
