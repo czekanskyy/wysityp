@@ -241,6 +241,13 @@ pub fn run(
             "\n## At {shown} pixels per point, {factor} pixels per logical pixel\n"
         );
         text.push_str("All times are milliseconds, median / 95th percentile / maximum.\n");
+        let seed = Cell::new(1);
+        let _ = writeln!(
+            text,
+            "\n- Frames that show nothing new, asked for at the moments of the burst while the engine \
+             rests, until the screen: {}.",
+            cell(&run.empty_burst(|| late(&seed))?)
+        );
         for note in &NOTES {
             one_note(&mut run, density, note, &mut text)?;
         }

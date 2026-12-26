@@ -24,6 +24,8 @@ pub const WARM_UP: &str = "rozgrzewka ";
 pub const PHRASE: &str = "zażółć gęślą jaźń ";
 pub const LETTERS: usize = 240;
 pub const BURST: usize = 60;
+/// Between two letters of the burst.
+const GAP: Duration = Duration::from_millis(100);
 pub const CROSS: usize = 45;
 pub const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -102,6 +104,10 @@ impl Letter for Sample {
     fn waiting() -> Option<String> {
         with_app(|app| app.waiting())
     }
+}
+
+fn sleep_until(due: Instant) {
+    std::thread::sleep(due.saturating_duration_since(Instant::now()));
 }
 
 fn busy() -> String {
@@ -214,12 +220,26 @@ impl<S: Letter> Run<S> {
         let mut keys = Vec::new();
         let start = Instant::now();
         for (index, &letter) in letters.iter().take(BURST).enumerate() {
-            let due = start + Duration::from_millis(100) * index as u32 + late();
-            std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            sleep_until(start + GAP * index as u32 + late());
             self.check_front();
             keys.push(type_letter::<S>(letter)?);
         }
         self.samples(keys)
+    }
+
+    /// The burst without letters: a frame asked for at such moments that shows
+    /// nothing new. What it takes is the part of the screen, not of the editor.
+    pub fn empty_burst(&mut self, late: impl Fn() -> Duration) -> Result<Vec<f64>, String> {
+        let mut times = Vec::new();
+        let start = Instant::now();
+        for index in 0..BURST {
+            sleep_until(start + GAP * index as u32 + late());
+            self.check_front();
+            let asked = Instant::now();
+            let report = self.settle_ui(S::force_frame)?;
+            times.push((report.on_screen - asked).as_secs_f64() * 1000.0);
+        }
+        Ok(times)
     }
 
     fn check_front(&mut self) {

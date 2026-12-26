@@ -46,6 +46,7 @@ pub struct Report<S = Sample> {
     pub tokens: Vec<u64>,
     pub samples: Vec<S>,
     pub presented: Instant,
+    pub on_screen: Instant,
     /// Why these samples must not be counted.
     pub failure: Option<String>,
 }
@@ -178,6 +179,7 @@ pub fn screen_thread<F: Frame>(
                 tokens: Vec::new(),
                 samples: Vec::new(),
                 presented,
+                on_screen,
                 failure,
             };
             for pending in batch {
