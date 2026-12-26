@@ -134,10 +134,20 @@ pub fn is_down(key: u16) -> bool {
     unsafe { GetAsyncKeyState(i32::from(key)) < 0 }
 }
 
+/// The bytes of a picture of 32 bit pixels, for sizes that are positive.
+pub fn byte_count(width: i32, height: i32) -> Result<usize, String> {
+    usize::try_from(width)
+        .ok()
+        .zip(usize::try_from(height).ok())
+        .filter(|&(width, height)| width > 0 && height > 0)
+        .and_then(|(width, height)| width.checked_mul(height)?.checked_mul(4))
+        .ok_or_else(|| format!("no picture can be {width} x {height}"))
+}
+
 /// The pixels of a rectangle as the screen shows it. It fails on a locked
 /// screen.
 pub fn screen_pixels(x: i32, y: i32, width: i32, height: i32) -> Result<Vec<u8>, String> {
-    let mut pixels = vec![0u8; (width * height * 4) as usize];
+    let mut pixels = vec![0u8; byte_count(width, height)?];
     let mut info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -241,4 +251,19 @@ pub fn send(strokes: &[Stroke]) -> usize {
         .collect();
     // SAFETY: whole `INPUT`s, with the size of one.
     unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) as usize }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_needs_positive_sides_and_four_bytes_a_pixel() {
+        assert_eq!(byte_count(3, 2), Ok(24));
+        // 30000 x 30000 x 4 does not fit in 32 signed bits.
+        assert_eq!(byte_count(30_000, 30_000), Ok(3_600_000_000));
+        assert!(byte_count(0, 2).is_err());
+        assert!(byte_count(2, 0).is_err());
+        assert!(byte_count(-3, -2).is_err());
+    }
 }
