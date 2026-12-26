@@ -7,7 +7,7 @@ task 4 writes the verdict.
 ## The page (task 2)
 
 **For single letters the page part of D1 holds on this machine in the median of every run, and in
-the 95th percentile of 10 of the 17 full runs that were read. Of the other seven, one had a fault of
+the 95th percentile of 11 of the 19 full runs listed below. Of the other eight, one had a fault of
 the benchmark, and what slowed the rest is open.** The Slint prototype and the page of the Tauri app
 were measured in one session on the same note. Where rounds **A** and **B** are named below, they
 are two rounds of Tauri, then Slint. They were chosen after the runs, when their numbers were known,
@@ -22,15 +22,19 @@ gather on whole frames. Burst and probe are closer to a real key.
 
 **Burst of 10 letters a second.** In A and B, Slint was 3 to 6 ms faster in the median and 14 to
 18 ms in the 95th percentile. That does not hold everywhere: in the pair of runs 5, Slint was slower
-in all four burst figures (50 / 75 against 49 / 64 at 1.33, 54 / 80 against 52 / 69 at 2).
+in all four burst figures (50 / 75 against 49 / 64 at 1.33, 54 / 80 against 52 / 69 at 2). The worst
+burst figures are Slint's: a 95th percentile of **127 ms** at 1.33 in two runs, the further try and
+check 8. The worst of Tauri's five runs is 81 ms. Taken over all runs, the 95th percentile of the
+burst was above 66 ms in 9 of 38 figures of Slint, in 6 of its 19 runs, and in 9 of 10 of Tauri.
 
 **Outside probe**, real key presses at uneven gaps, eight comparisons: Slint was 7 to 21 ms faster
-in the median. Its 95th percentile was 13 to 24 ms better in seven and 14 ms worse in one, during
-which a compiler of another project was running.
+in the median. Its 95th percentile was 13 to 24 ms better in seven and 14 ms worse in one. A compiler
+of another project was running in the one Slint lost, and also during the Tauri side of two of the
+seven it won.
 
-**Over the limit of 66 ms.** Seven full Slint runs passed it in the 95th percentile of single
-letters: run 5 (70 at 1.33, 86 at 2), one further try (71 at 1.33), and checks 1, 2, 4, 8 and 12 of
-the later code (67 to 81, see "All benchmark runs"). A fault of the benchmark explains check 4. A
+**Over the limit of 66 ms.** Eight full Slint runs passed it in the 95th percentile of single
+letters: run 5 (70 at 1.33, 86 at 2), one further try (71 at 1.33), and checks 1, 2, 4, 8, 12 and 13
+of the later code (67 to 81, see "All benchmark runs"). A fault of the benchmark explains check 4. A
 letter takes whole frames of the screen: 54 ms is four of them, and 66 or 67 is five, which is what
 the Tauri page takes. So 67 is a letter that missed the fourth frame. The Tauri page stayed at
 66 / 66 in its own disturbed runs 1, 4 and 5, which were not made at the same moments as Slint's. So
@@ -41,14 +45,16 @@ What caused the slow runs is not known. Another window in front does not explain
 not in front at 1766 checks and still gave 40 / 54, and check 12 was in front throughout and gave
 53 / 67. A compiler ran during the further try (4 of 21 load samples) and is a likely part of it
 there. No compiler showed in any of the 23 samples of run 5, with a median load of 37% and a maximum
-of 68%, nor before or after check 12. In check 12 the engine itself was slower: the compile had a
-95th percentile of 37 ms at 1.33 and 33 ms at 2, against 30 and 30 in check 9, and the stages after
-Rust cost about the same. So the margin to the fourth frame looks like a few milliseconds of compile
+of 68%, nor before or after checks 12 and 13. In these two the engine itself was slower: the compile
+had a 95th percentile of 37 and 38 ms at 1.33 and of 33 and 35 ms at 2, against 30 and 30 in check 9,
+and the stages after Rust cost about the same. So the margin to the fourth frame looks like a few milliseconds of compile
 time.
 
 In A and B the Rust stages cost about the same in both apps (36 to 40 ms together). The gain is
 after Rust: transfer to the page, canvas and second animation frame (26 to 30 ms in the medians)
-became handover, upload, draw and `DwmFlush` (5 to 6 ms at 1.33 and 15 ms at 2).
+became handover, upload, draw and `DwmFlush` (5 to 6 ms at 1.33 and 15 ms at 2). These are sums of
+the medians of the stages, and the totals gain less: 14 ms in A at 1.33, where many letters waited
+for one more frame.
 
 ### Stages of both apps
 
@@ -101,7 +107,8 @@ The stages are medians of their own, so they do not add up exactly to the total.
 ### Outside probe
 
 `slint-gate --probe <process id>` takes the one window of that process that a person can switch to,
-refuses none or more than one, and sends 100 plain letters to it with `SendInput`. Before each it
+refuses none or more than one and any program that is not a release build of one of the two
+prototypes, and sends 100 plain letters to it with `SendInput`. Before each it
 checks that this window is in front and still belongs to the process, that no Shift, Ctrl, Alt or
 Windows key is held, and that the client area has stayed the same for a moment. (The runs in the
 table below found the window by its title, which the real app shares with its prototype. They sent
@@ -146,11 +153,11 @@ samples and another window in front.
 #### Checks of the later code
 
 After these sessions, commits changed how the probe finds its window and puts it back, the checks
-before a key and before a screen read, and where the proxy sits while the caret is out of view (a
-fault seen in a live window). The numbers in the tables stay from their session. The benchmark was
-run again on the later code, to see that it still works. Checks 5 to 12 are all the full runs up to
-this text after the fault below was fixed, without those that ended at the start because the window could not come
-to the front:
+before a key and before a screen read, which programs the probe takes, and where the proxy sits
+while the caret is out of view (a fault seen in a live window). The numbers in the tables stay from
+their session. The benchmark was run again on the later code, to see that it still works. Checks 5
+to 14 are all the full runs up to this text after the fault below was fixed, without those that
+ended at the start because the window could not come to the front:
 
 | Check | Single, 1.33 | Burst, 1.33 | Single, 2 | Burst, 2 | Note |
 |---|---|---|---|---|---|
@@ -166,8 +173,10 @@ to the front:
 | 10 | 40 / 54 | 48 / 60 | 53 / 54 | 54 / 60 | in front throughout |
 | 11 | 53 / 54 | 49 / 56 | 53 / 54 | 50 / 56 | in front throughout |
 | 12 | 53 / 67 | 52 / 65 | 53 / 67 | 55 / 67 | in front throughout, the engine slower (see the summary) |
+| 13 | 53 / 67 | 50 / 64 | 53 / 67 | 54 / 68 | not in front at 1956 checks, the engine slower |
+| 14, final code | 53 / 66 | 48 / 56 | 53 / 54 | 52 / 59 | in front throughout, a compiler running before it |
 
-No compiler showed before or after checks 3 to 5 and 8 to 12. Nobody looked at 6 and 7.
+No compiler showed before or after checks 3 to 5 and 8 to 13. Nobody looked at 6 and 7.
 
 **A fault of the benchmark, now fixed.** It counted pictures, not its own letters. One key of the
 person at the computer that landed in the window put it a letter ahead until the next place, so
@@ -181,10 +190,11 @@ runs.
 
 **One stop, not explained.** Check 5 ended with "no picture came to the screen": soon after the first
 page began no picture was reported for 30 seconds. The person was using the computer. It did not
-come back in the seven runs after it. Minimising or closing the window during a run ends in another
+come back in the nine runs after it. Minimising or closing the window during a run ends in another
 way. The message now says what the run was waiting for. Task 4 should watch for it.
 
-One probe of the prototype on the later code, at 1.33, gave 62 / 72 / 84.
+Two probes of the prototype on the later code, at 1.33, gave 62 / 72 / 84 and, on the final code,
+63 / 73 / 117.
 
 ### Machine and method
 
@@ -221,9 +231,12 @@ One probe of the prototype on the later code, at 1.33, gave 62 / 72 / 84.
   one changed rectangle over most of a page (a whole page is 3480 and 7834 KB).
 - Cross check of the prototype, 45 letters on the last page with the caret hidden, key press to
   changed pixels read from the screen, median / p95 / max: A 54 / 54 / 54 at 1.33 and 54 / 54 / 55
-  at 2, B 41 / 54 / 54 and 54 / 54 / 54. Three of the four agree with the `DwmFlush` clock on that
-  page. A at 1.33 does not: the clock gives a median of 40, one frame less than the screen. So 40 ms
-  may be one frame optimistic in some runs. 54 ms is still under 66.
+  at 2, B 41 / 54 / 54 and 54 / 54 / 54. The medians of three of the four agree with the
+  `DwmFlush` clock on that page. In A at 1.33 the clock gives a median of 40, one frame less than the
+  screen, and in B at 1.33 a 95th percentile of 41 where the screen gives 54. So a figure of the
+  clock may be one frame optimistic in some runs. On this page the screen never went past 55 in A
+  and B, which is under 66. The first and the middle page were not cross checked, so task 4 should
+  do that before it trusts a 95th percentile of 54 there.
 - In A and B no sample left a page in view without a picture, and the strips held at the end matched
   whole pictures from `page_pixels` with no byte different.
 
@@ -241,8 +254,9 @@ VITE_PAGE_PROTOTYPE=bench bun run tauri build --no-bundle --config <config.json>
 
 The Tauri commands, the draft it needs and how its results are read over the WebView2 debugging port
 are in [spec 0027](../0027-typeset-page-editing-latency.md). For the probe, click at the same place
-in the note in both apps first (`slint-gate --density 2` starts the prototype at 2). The process id
-is the one in the Task Manager, of `slint-gate.exe` or `wysityp.exe`.
+in the note in both apps first (`slint-gate --density 2` starts the prototype at 2). **Close
+the real app first:** its program has the same name, and a release build of it would be typed into.
+Take the process id from the start itself, `(Start-Process <program> -PassThru).Id` in PowerShell.
 
 ### Task 2a, for reference only
 
