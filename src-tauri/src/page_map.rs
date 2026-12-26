@@ -2667,6 +2667,23 @@ Przed *mocnym* słowem.\n\
         assert_eq!(step(&seen, 18, MoveStep::Up, Some(down.x)).offset, 1);
     }
 
+    // covers: spec 0027 criterion 8, what is collected for every typed letter
+    #[test]
+    fn a_caret_lookup_keeps_no_shapes_or_links() {
+        let seen = Seen::new("#line(length: 5cm)\n#link(\"https://a.example\")[x]\n");
+        let shown = seen.shown();
+        shown.caret(0, None);
+        for walk in shown.pages() {
+            assert!(walk.links.is_empty());
+            assert!(
+                !walk
+                    .items
+                    .iter()
+                    .any(|item| matches!(item.kind, Kind::Shape(..)))
+            );
+        }
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()

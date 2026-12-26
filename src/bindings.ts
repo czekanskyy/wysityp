@@ -819,6 +819,8 @@ export type TypesetTimings = {
 	compile_ms: number | null,
 	/**  Hashing the pages, drawing the changed ones and comparing them. */
 	draw_ms: number | null,
+	/**  Finding the place of the caret; 0 when none was asked for. */
+	caret_ms: number | null,
 	/**  The whole call, with waiting for a running compile. */
 	total_ms: number | null,
 };

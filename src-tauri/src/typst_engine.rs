@@ -99,6 +99,8 @@ pub struct TypesetTimings {
     pub compile_ms: f64,
     /// Hashing the pages, drawing the changed ones and comparing them.
     pub draw_ms: f64,
+    /// Finding the place of the caret; 0 when none was asked for.
+    pub caret_ms: f64,
     /// The whole call, with waiting for a running compile.
     pub total_ms: f64,
 }
@@ -2490,6 +2492,27 @@ entrypoint = \"lib.typ\"
                 bytes / 240 / 1024
             );
         }
+    }
+
+    // covers: spec 0027 criterion 8, the caret has a time of its own
+    #[test]
+    fn a_typeset_times_the_caret_it_was_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = packageless_engine();
+        let typeset = |caret, revision| {
+            let request = TypesetRequest {
+                source: "Ala ma kota\n".to_string(),
+                revision,
+                caret,
+                ..TypesetRequest::default()
+            };
+            engine
+                .typeset(dir.path(), "note.typ", &request, &PdfDefaults::default())
+                .unwrap()
+                .timings
+        };
+        assert!(typeset(Some(2), 1).caret_ms > 0.0);
+        assert_eq!(typeset(None, 2).caret_ms, 0.0);
     }
 
     fn stale<T: std::fmt::Debug>(answer: AppResult<T>) {
