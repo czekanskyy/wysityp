@@ -114,6 +114,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::page_hit,
         commands::page_caret,
         commands::page_pixels,
+        commands::page_move,
+        commands::page_rects,
         commands::export_pdf,
         math_render::render_math,
         media::read_note_image,

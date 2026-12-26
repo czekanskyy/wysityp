@@ -99,6 +99,10 @@ pub enum AppError {
     BadItemIcon(String),
     #[error("bad-item-color: {0}")]
     BadItemColor(String),
+    /// A lookup named a page picture that is no longer the shown one. The
+    /// page matches the prefix.
+    #[error("stale-revision: that page is no longer shown")]
+    StaleRevision,
     #[error("{0}")]
     Message(String),
 }

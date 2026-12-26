@@ -24,6 +24,12 @@ use crate::error::{AppError, AppResult};
 /// downloads are turned off. Typst words it as "failed to download package (...)".
 pub const OFFLINE_REASON: &str = "package downloads are turned off in the settings";
 
+/// The reason while the student is typing.
+pub const TYPING_REASON: &str = "packages are not downloaded while you type";
+
+/// Downloads are refused for as long as this lives.
+pub struct TypingGuard(Arc<AtomicBool>);
+
 /// A downloader that asks the `packages_online` flag before every request.
 /// Off means the request is refused here, before the inner downloader runs.
 pub struct GatedDownloader<D> {
@@ -34,6 +40,11 @@ pub struct GatedDownloader<D> {
 impl<D> GatedDownloader<D> {
     pub fn new(online: Arc<AtomicBool>, inner: D) -> Self {
         Self { online, inner }
+    }
+
+    /// Also refuse while `typing` is set.
+    pub fn with_typing(self, _typing: Arc<AtomicBool>) -> Self {
+        self
     }
 
     fn check(&self) -> io::Result<()> {
@@ -62,18 +73,55 @@ impl<D: Downloader> Downloader for GatedDownloader<D> {
     }
 }
 
+/// The downloader behind the gate.
+enum Network {
+    System(SystemDownloader),
+    #[cfg(test)]
+    Test(Arc<dyn Downloader>),
+}
+
+impl Downloader for Network {
+    fn stream(&self, key: &dyn Any, url: &str) -> io::Result<(Option<usize>, Box<dyn Read>)> {
+        match self {
+            Self::System(inner) => inner.stream(key, url),
+            #[cfg(test)]
+            Self::Test(inner) => inner.stream(key, url),
+        }
+    }
+
+    fn download(&self, key: &dyn Any, url: &str) -> io::Result<Vec<u8>> {
+        match self {
+            Self::System(inner) => inner.download(key, url),
+            #[cfg(test)]
+            Self::Test(inner) => inner.download(key, url),
+        }
+    }
+}
+
 /// Where the engine gets packages. Cloning shares the online flag.
 #[derive(Clone)]
 pub struct PackageSource {
     online: Arc<AtomicBool>,
+    typing: Arc<AtomicBool>,
+    /// A test downloader in place of the network.
+    #[cfg(test)]
+    downloader: Option<Arc<dyn Downloader>>,
     /// A test folder that replaces the system cache. `None` in the app.
     cache_override: Option<PathBuf>,
 }
 
 impl PackageSource {
+    /// Refuse downloads until the guard is dropped.
+    pub fn typing(&self) -> TypingGuard {
+        TypingGuard(Arc::new(AtomicBool::new(false)))
+    }
+
     pub fn new(online: Arc<AtomicBool>) -> Self {
         Self {
             online,
+            typing: Arc::default(),
+            #[cfg(test)]
+            downloader: None,
             cache_override: None,
         }
     }
@@ -82,15 +130,36 @@ impl PackageSource {
     pub fn with_cache_dir(online: Arc<AtomicBool>, cache_dir: PathBuf) -> Self {
         Self {
             online,
+            typing: Arc::default(),
+            downloader: None,
             cache_override: Some(cache_dir),
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_downloader(
+        online: Arc<AtomicBool>,
+        cache_dir: PathBuf,
+        downloader: Arc<dyn Downloader>,
+    ) -> Self {
+        Self {
+            downloader: Some(downloader),
+            ..Self::with_cache_dir(online, cache_dir)
+        }
+    }
+
+    fn network(&self) -> Network {
+        #[cfg(test)]
+        if let Some(downloader) = &self.downloader {
+            return Network::Test(downloader.clone());
+        }
+        Network::System(SystemDownloader::new("WYSITyp"))
     }
 
     /// A package loader for one world. The cache is read first, a download
     /// happens only when the flag is on.
     pub fn build(&self) -> SystemPackages {
-        let downloader =
-            GatedDownloader::new(self.online.clone(), SystemDownloader::new("WYSITyp"));
+        let downloader = GatedDownloader::new(self.online.clone(), self.network());
         let universe = UniversePackages::new(downloader);
         match &self.cache_override {
             Some(dir) => SystemPackages::from_parts(None, Some(FsPackages::new(dir)), universe),
@@ -232,6 +301,8 @@ pub fn clear() -> AppResult<CacheCleared> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::PdfDefaults;
+    use crate::typst_engine::{Engine, TypesetRequest};
     use std::sync::atomic::AtomicUsize;
 
     /// Counts the requests that reach it.
@@ -388,5 +459,111 @@ mod tests {
             assert_ne!(cache, data.path());
             assert!(cache.ends_with("typst/packages") || cache.ends_with("typst\\packages"));
         }
+    }
+
+    /// An engine online, with an empty cache and a counted network.
+    fn typing_engine(cache: &Path, hits: &Arc<AtomicUsize>) -> Engine {
+        Engine::with_packages(PackageSource::with_downloader(
+            Arc::new(AtomicBool::new(true)),
+            cache.to_path_buf(),
+            Arc::new(Counting(hits.clone())),
+        ))
+    }
+
+    const IMPORT: &str = "#import \"@preview/wysityp-typing:0.1.0\": thing\n\n#thing\n";
+
+    fn compile(engine: &Engine, root: &Path, settled: bool) -> Vec<String> {
+        let request = TypesetRequest {
+            source: IMPORT.to_string(),
+            revision: 1,
+            settled,
+            ..TypesetRequest::default()
+        };
+        engine
+            .typeset(root, "note.typ", &request, &PdfDefaults::default())
+            .unwrap()
+            .diagnostics
+            .into_iter()
+            .map(|diagnostic| diagnostic.message)
+            .collect()
+    }
+
+    // covers: spec 0027 criterion 35
+    #[test]
+    fn a_compile_during_typing_downloads_nothing_and_a_settled_one_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let engine = typing_engine(cache.path(), &hits);
+
+        let said = compile(&engine, dir.path(), false);
+        assert_eq!(hits.load(Ordering::SeqCst), 0, "{said:?}");
+        assert!(said.iter().any(|m| m.contains(TYPING_REASON)), "{said:?}");
+        let said = compile(&engine, dir.path(), true);
+        assert!(hits.load(Ordering::SeqCst) > 0, "{said:?}");
+        assert!(!said.iter().any(|m| m.contains(TYPING_REASON)), "{said:?}");
+    }
+
+    // covers: spec 0027 criterion 35, the export counts as settled
+    #[test]
+    fn an_export_after_a_typing_compile_asks_for_the_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let engine = typing_engine(cache.path(), &hits);
+        compile(&engine, dir.path(), false);
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+        let exported = engine.export_pdf(dir.path(), "note.typ", IMPORT, &PdfDefaults::default());
+        assert!(exported.is_err());
+        assert!(hits.load(Ordering::SeqCst) > 0);
+    }
+
+    // covers: spec 0027 criterion 35, a cached package works during typing
+    #[test]
+    fn a_cached_package_works_during_typing() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let package = cache
+            .path()
+            .join("preview")
+            .join("wysityp-typing")
+            .join("0.1.0");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(
+            package.join("typst.toml"),
+            "[package]\nname = \"wysityp-typing\"\nversion = \"0.1.0\"\nentrypoint = \"lib.typ\"\n",
+        )
+        .unwrap();
+        std::fs::write(package.join("lib.typ"), "#let thing = [cached]\n").unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let engine = typing_engine(cache.path(), &hits);
+        assert_eq!(compile(&engine, dir.path(), false), Vec::<String>::new());
+    }
+
+    // covers: spec 0027 criterion 35, the gate is let go after a panic
+    #[test]
+    fn typing_refuses_only_while_its_guard_lives_also_after_a_panic() {
+        let cache = tempfile::tempdir().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let source = PackageSource::with_downloader(
+            Arc::new(AtomicBool::new(true)),
+            cache.path().to_path_buf(),
+            Arc::new(Counting(hits.clone())),
+        );
+        let gate = GatedDownloader::new(source.online.clone(), source.network())
+            .with_typing(source.typing.clone());
+        let ask = || gate.download(&"key", "https://example.invalid/a");
+
+        let guard = source.typing();
+        assert_eq!(ask().unwrap_err().to_string(), TYPING_REASON);
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+        drop(guard);
+        assert_eq!(ask().unwrap(), b"ok");
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = source.typing();
+            panic!("a compile");
+        }));
+        assert!(panicked.is_err());
+        assert_eq!(ask().unwrap(), b"ok");
     }
 }

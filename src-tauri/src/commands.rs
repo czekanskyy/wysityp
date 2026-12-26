@@ -1,10 +1,10 @@
-use crate::page_map::{PageHit, PagePlace};
+use crate::page_map::{MoveStep, PageCaret, PageHit, PageMove, PagePlace, PageRect, SourceRange};
 use crate::page_pixels::{HeldPicture, PixelAnswer};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
@@ -761,6 +761,22 @@ fn preview_target(state: &AppState, path: &str) -> Result<(PathBuf, String), Str
     Ok((resolved.root, resolved.relative))
 }
 
+/// The rest of what `typeset_note` takes: a command has room for no more
+/// arguments.
+#[derive(Debug, Clone, Deserialize, Type)]
+pub struct TypesetMode {
+    /// Where the caret was last, or the click.
+    pub near: Option<PagePlace>,
+    /// False for a compile made during typing.
+    pub settled: bool,
+}
+
+/// The ticket, root and path of a typeset.
+fn typeset_target(state: &AppState, path: &str) -> Result<(u64, PathBuf, String), String> {
+    let (root, note_path) = preview_target(state, path)?;
+    Ok((state.engine.ticket(), root, note_path))
+}
+
 /// Typeset the note as the PDF export would write it (spec 0027). The answer
 /// is a `TypesetResult` header with the changed pixels behind it.
 #[tauri::command]
@@ -776,8 +792,9 @@ pub async fn typeset_note(
     first: u32,
     last: u32,
     density: f64,
+    mode: TypesetMode,
 ) -> Result<PixelAnswer, String> {
-    let (root, note_path) = preview_target(&state, &path)?;
+    let (ticket, root, note_path) = typeset_target(&state, &path)?;
     let defaults = settings::pdf_defaults(&settings_file(&state)?).map_err(String::from)?;
     let engine = state.engine.clone();
     let request = TypesetRequest {
@@ -788,6 +805,9 @@ pub async fn typeset_note(
         first,
         last,
         density,
+        near: mode.near,
+        settled: mode.settled,
+        ticket: Some(ticket),
     };
     tauri::async_runtime::spawn_blocking(move || {
         let result = engine.typeset(&root, &note_path, &request, &defaults)?;
@@ -814,7 +834,7 @@ pub async fn page_pixels(
 ) -> Result<PixelAnswer, String> {
     let engine = state.engine.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let answer = engine.page_pixels(revision, &pages, density);
+        let answer = engine.page_pixels(revision, &pages, density)?;
         pixel_answer(&answer, &answer.pixels)
     })
     .await
@@ -832,7 +852,10 @@ pub async fn page_hit(
     x: f64,
     y: f64,
 ) -> Result<Option<PageHit>, String> {
-    Ok(state.engine.page_hit(revision, page, x, y))
+    state
+        .engine
+        .page_hit(revision, page, x, y)
+        .map_err(String::from)
 }
 
 /// Where a note offset is on the shown page.
@@ -842,8 +865,45 @@ pub async fn page_caret(
     state: State<'_, AppState>,
     revision: u32,
     offset: u32,
-) -> Result<Option<PagePlace>, String> {
-    Ok(state.engine.page_caret(revision, offset))
+    near: Option<PagePlace>,
+) -> Result<PageCaret, String> {
+    state
+        .engine
+        .page_caret(revision, offset, near.as_ref())
+        .map_err(String::from)
+}
+
+/// The caret after one step by the lines of the shown page.
+#[tauri::command]
+#[specta::specta]
+pub async fn page_move(
+    state: State<'_, AppState>,
+    revision: u32,
+    offset: u32,
+    step: MoveStep,
+    x: Option<f64>,
+    near: Option<PagePlace>,
+) -> Result<PageMove, String> {
+    state
+        .engine
+        .page_move(revision, offset, step, x, near.as_ref())
+        .map_err(String::from)
+}
+
+/// The selection rectangles of each range on the shown pages.
+#[tauri::command]
+#[specta::specta]
+pub async fn page_rects(
+    state: State<'_, AppState>,
+    revision: u32,
+    ranges: Vec<SourceRange>,
+    first: u32,
+    last: u32,
+) -> Result<Vec<Vec<PageRect>>, String> {
+    state
+        .engine
+        .page_rects(revision, &ranges, first, last)
+        .map_err(String::from)
 }
 
 #[tauri::command]
@@ -1784,10 +1844,14 @@ pub struct SettingsFileText {
 #[cfg(test)]
 mod tests {
     use super::{
-        close_workspace_in, export_open_note, index_note_refs_in, map_open_paths,
-        note_full_path_in, preview_target, remember_opened, save_note_in,
+        activate_workspace, close_workspace_in, export_open_note, index_note_refs_in,
+        map_open_paths, note_full_path_in, preview_target, remember_opened, save_note_in,
+        typeset_target,
     };
     use crate::AppState;
+    use crate::error::AppError;
+    use crate::page_map::MoveStep;
+    use crate::typst_engine::TypesetRequest;
 
     // covers: spec 0011 Assumption 23, Kopiuj ścieżkę copies the real path
     // of a folder note, only inside the open folder and only when it exists
@@ -1817,6 +1881,136 @@ mod tests {
         // After close folder the relative key names nothing.
         close_workspace_in(&state).unwrap();
         assert!(note_full_path_in(&state, "notatki/a.typ").is_err());
+    }
+
+    /// Typeset a note of the state as `typeset_note` does.
+    fn typeset_in(state: &AppState, path: &str, revision: u32, ticket: Option<u64>) {
+        let (now, root, note_path) = typeset_target(state, path).unwrap();
+        let request = TypesetRequest {
+            source: "Ala\n".to_string(),
+            revision,
+            ticket: ticket.or(Some(now)),
+            ..TypesetRequest::default()
+        };
+        let result = state
+            .engine
+            .typeset(&root, &note_path, &request, &PdfDefaults::default())
+            .unwrap();
+        assert_eq!(result.pages.len(), 1);
+    }
+
+    /// The five lookups, each as the words its command would send.
+    fn lookups(state: &AppState, revision: u32) -> Vec<Option<String>> {
+        let engine = &state.engine;
+        let said = |error: AppError| String::from(error);
+        vec![
+            engine.page_pixels(revision, &[0], 1.0).err().map(said),
+            engine.page_hit(revision, 0, 80.0, 75.0).err().map(said),
+            engine.page_caret(revision, 0, None).err().map(said),
+            engine
+                .page_move(revision, 0, MoveStep::Down, None, None)
+                .err()
+                .map(said),
+            engine.page_rects(revision, &[], 0, 0).err().map(said),
+        ]
+    }
+
+    #[track_caller]
+    fn assert_stale(state: &AppState, revision: u32) {
+        for said in lookups(state, revision) {
+            let said = said.expect("refused");
+            assert!(said.starts_with("stale-revision:"), "{said}");
+        }
+    }
+
+    #[track_caller]
+    fn assert_shown(state: &AppState, revision: u32) {
+        assert_eq!(lookups(state, revision), [None, None, None, None, None]);
+    }
+
+    // covers: spec 0027 criterion 44, a revision that is not shown
+    #[test]
+    fn the_page_lookups_refuse_a_revision_that_is_not_shown() {
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "a.typ", "= A\n").unwrap();
+        let (state, _) = open_state(root.path(), drafts.path());
+        assert_stale(&state, 1);
+        typeset_in(&state, "a.typ", 1, None);
+        assert_shown(&state, 1);
+        assert_stale(&state, 2);
+    }
+
+    // covers: spec 0027 criterion 44, a closed folder
+    #[test]
+    fn closing_the_folder_makes_its_page_stale() {
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "a.typ", "= A\n").unwrap();
+        let (state, _) = open_state(root.path(), drafts.path());
+        typeset_in(&state, "a.typ", 1, None);
+        close_workspace_in(&state).unwrap();
+        assert_stale(&state, 1);
+    }
+
+    // covers: spec 0027 criterion 44, a switched folder
+    #[test]
+    fn switching_the_folder_makes_its_page_stale_and_reopening_it_does_not() {
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "a.typ", "= A\n").unwrap();
+        let (state, _) = open_state(root.path(), drafts.path());
+        typeset_in(&state, "a.typ", 1, None);
+        activate_workspace(&state, root.path()).unwrap();
+        assert_shown(&state, 1);
+        activate_workspace(&state, other.path()).unwrap();
+        assert_stale(&state, 1);
+    }
+
+    // covers: spec 0027 criterion 44, a loose note is in no folder
+    #[test]
+    fn closing_the_folder_keeps_the_page_of_a_loose_note() {
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        crate::files::write_note(elsewhere.path(), "loose.typ", "= L\n").unwrap();
+        let (state, _) = open_state(root.path(), drafts.path());
+        let loose = state
+            .access
+            .lock()
+            .unwrap()
+            .allow_file(&elsewhere.path().join("loose.typ"))
+            .unwrap();
+        typeset_in(&state, &loose, 1, None);
+        close_workspace_in(&state).unwrap();
+        assert_shown(&state, 1);
+    }
+
+    // covers: spec 0027, a compile past its path check when the folder closed
+    #[test]
+    fn a_typeset_past_its_path_check_does_not_bring_back_a_closed_page() {
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "a.typ", "= A\n").unwrap();
+        let (state, canonical) = open_state(root.path(), drafts.path());
+        let (ticket, checked, note_path) = typeset_target(&state, "a.typ").unwrap();
+        assert_eq!(
+            (checked.clone(), note_path),
+            (canonical, "a.typ".to_string())
+        );
+        close_workspace_in(&state).unwrap();
+        let request = TypesetRequest {
+            source: "Ala\n".to_string(),
+            revision: 1,
+            ticket: Some(ticket),
+            ..TypesetRequest::default()
+        };
+        state
+            .engine
+            .typeset(&checked, "a.typ", &request, &PdfDefaults::default())
+            .unwrap();
+        assert_stale(&state, 1);
     }
 
     // covers: spec 0027, typeset_note checks its path as render_note does

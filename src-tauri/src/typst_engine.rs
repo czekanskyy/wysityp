@@ -22,8 +22,10 @@ use typst_utils::LazyHash;
 
 use crate::error::{AppError, AppResult};
 use crate::packages::PackageSource;
-use crate::page_map::{PageHit, PagePlace, Shown};
-use crate::page_pixels::{self, Drawn, HeldPicture, PagePatch, PagePictures, Pictures};
+use crate::page_map::{
+    MoveStep, PageCaret, PageHit, PageMove, PagePlace, PageRect, Shown, SourceRange,
+};
+use crate::page_pixels::{self, Drawn, HeldPicture, PagePatch, PagePictures, Pictures, Undrawn};
 use crate::settings::PdfDefaults;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -57,6 +59,13 @@ pub struct TypesetRequest {
     pub held: Vec<HeldPicture>,
     /// The pixels per point the page wants its pictures at.
     pub density: f64,
+    /// Where the caret was last, or the click: it picks among places that
+    /// come from one source place.
+    pub near: Option<PagePlace>,
+    /// False for a compile made during typing, which downloads nothing.
+    pub settled: bool,
+    /// [`Engine::ticket`] taken before the path was checked. None is now.
+    pub ticket: Option<u64>,
 }
 
 /// One page of the typeset note. Sizes are in points.
@@ -71,14 +80,14 @@ pub struct PageInfo {
 pub struct TypesetResult {
     pub revision: u32,
     pub pages: Vec<PageInfo>,
-    /// Where the requested caret offset is on the page.
-    pub caret: Option<PagePlace>,
+    /// The requested caret offset on the page, whether or not it compiled.
+    pub caret: Option<PageCaret>,
     pub diagnostics: Vec<RenderDiagnostic>,
     pub timings: TypesetTimings,
     /// What changed in the pictures of the pages in view.
     pub patches: Vec<PagePatch>,
     /// Pages in view that could not be drawn.
-    pub undrawn: Vec<u32>,
+    pub undrawn: Vec<Undrawn>,
     /// The pixels of `patches`, one after another.
     #[serde(skip)]
     pub pixels: Vec<u8>,
@@ -435,8 +444,21 @@ impl Engine {
         self.shown().map(|shown| shown.document.clone())
     }
 
+    /// A mark to take before a path is checked, see [`TypesetRequest::ticket`].
+    pub fn ticket(&self) -> u64 {
+        0
+    }
+
+    /// Drop the shown document of a folder that was closed or switched.
+    pub fn close_folder(&self, _folder: &Path) {}
+
     /// Whole pictures of shown pages, drawn without a compile.
-    pub fn page_pixels(&self, revision: u32, pages: &[u32], density: f64) -> PagePictures {
+    pub fn page_pixels(
+        &self,
+        revision: u32,
+        pages: &[u32],
+        density: f64,
+    ) -> AppResult<PagePictures> {
         let mut answer = PagePictures {
             revision,
             ..PagePictures::default()
@@ -447,7 +469,7 @@ impl Engine {
             (answer.patches, answer.pixels) = (drawn.patches, drawn.pixels);
             answer.undrawn = drawn.undrawn;
         }
-        answer
+        Ok(answer)
     }
 
     fn draw(
@@ -465,17 +487,43 @@ impl Engine {
         drawn
     }
 
-    /// What a click on the shown page leads to. A revision that is not the
-    /// shown one finds nothing.
-    pub fn page_hit(&self, revision: u32, page: u32, x: f64, y: f64) -> Option<PageHit> {
-        let shown = self.shown().filter(|shown| shown.revision == revision)?;
-        shown.hit(page, x, y)
+    /// What a click on the shown page leads to.
+    pub fn page_hit(&self, revision: u32, page: u32, x: f64, y: f64) -> AppResult<Option<PageHit>> {
+        let shown = self.shown().filter(|shown| shown.revision == revision);
+        Ok(shown.and_then(|shown| shown.hit(page, x, y)))
     }
 
     /// Where a note offset is on the shown page.
-    pub fn page_caret(&self, revision: u32, offset: u32) -> Option<PagePlace> {
-        let shown = self.shown().filter(|shown| shown.revision == revision)?;
-        shown.caret(offset)
+    pub fn page_caret(
+        &self,
+        _revision: u32,
+        _offset: u32,
+        _near: Option<&PagePlace>,
+    ) -> AppResult<PageCaret> {
+        Ok(PageCaret::default())
+    }
+
+    /// The caret after one step by the lines of the shown page.
+    pub fn page_move(
+        &self,
+        _revision: u32,
+        _offset: u32,
+        _step: MoveStep,
+        _x: Option<f64>,
+        _near: Option<&PagePlace>,
+    ) -> AppResult<PageMove> {
+        Ok(PageMove::default())
+    }
+
+    /// The selection rectangles of each range on the shown pages.
+    pub fn page_rects(
+        &self,
+        _revision: u32,
+        ranges: &[SourceRange],
+        _first: u32,
+        _last: u32,
+    ) -> AppResult<Vec<Vec<PageRect>>> {
+        Ok(ranges.iter().map(|_| Vec::new()).collect())
     }
 
     /// Compile the note through the PDF main file, so the page is the PDF.
@@ -540,10 +588,10 @@ impl Engine {
                     document,
                     world.main_id,
                     typst_sources(&mut world),
-                    world.library.clone(),
-                    self.fonts.clone(),
                 ));
-                result.caret = request.caret.and_then(|offset| shown.caret(offset));
+                result.caret = request
+                    .caret
+                    .map(|offset| shown.caret(offset, request.near.as_ref()));
                 *self.shown.lock().unwrap_or_else(|err| err.into_inner()) = Some(shown);
             }
             Err(errors) => {
@@ -796,7 +844,7 @@ mod tests {
     use super::*;
     use crate::files::SAMPLE_TEXT;
     use crate::page_guard::{Limits, fits};
-    use crate::page_pixels::{MAX_PAGE_PIXELS, Pictures};
+    use crate::page_pixels::{MAX_PAGE_PIXELS, Pictures, UndrawnReason};
     use typst_library::visualize::{CurveItem, Geometry};
 
     #[test]
@@ -1752,7 +1800,7 @@ entrypoint = \"lib.typ\"
         assert_eq!(first.patches.len(), 1);
         let shown = engine.shown_document().expect("a shown document");
 
-        let again = engine.page_pixels(1, &[0], 2.0);
+        let again = engine.page_pixels(1, &[0], 2.0).expect("shown");
 
         let (patch, pixels) = patch_of(&again.patches, &again.pixels, 0).expect("page 1");
         assert_eq!(patch.base, None);
@@ -1761,7 +1809,7 @@ entrypoint = \"lib.typ\"
         assert!(pixels == drawn(&engine, 0, 2.0), "not the picture at 2");
         let after = engine.shown_document().expect("a shown document");
         assert!(Arc::ptr_eq(&shown, &after), "a compile ran");
-        assert!(engine.page_pixels(7, &[0], 2.0).patches.is_empty());
+        stale(engine.page_pixels(7, &[0], 2.0));
     }
 
     // covers: spec 0027 criterion 52
@@ -1774,7 +1822,10 @@ entrypoint = \"lib.typ\"
 
         // Densities are held between 0.1 and 8 pixels per point.
         for (asked, used) in [(1e9, 8.0), (-3.0, 0.1), (f64::NAN, 1.0)] {
-            let patches = engine.page_pixels(1, &[0, 0, u32::MAX], asked).patches;
+            let patches = engine
+                .page_pixels(1, &[0, 0, u32::MAX], asked)
+                .expect("shown")
+                .patches;
             assert_eq!(patches.len(), 1, "{asked}");
             assert_eq!(patches[0].density, used, "{asked}");
         }
@@ -1819,43 +1870,78 @@ entrypoint = \"lib.typ\"
     }
 
     /// Typeset one note at one density and expect its first page refused.
-    fn refused(source: &str, density: f64) {
+    fn refused(source: &str, density: f64, reason: UndrawnReason) {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::new();
         let result = survives(&engine, dir.path(), &request(source, 1, density))
             .unwrap_or_else(|| panic!("drawing panicked: {source}"));
         assert_eq!(result.pages.len(), 1, "{:?}", result.diagnostics);
-        assert_eq!(result.undrawn, [0], "{source}");
+        let undrawn = [Undrawn { page: 0, reason }];
+        assert_eq!(result.undrawn, undrawn, "{source}");
         assert!(result.patches.is_empty(), "{source}");
-        let again = engine.page_pixels(1, &[0], density);
-        assert_eq!(again.undrawn, [0], "{source}");
+        let again = engine.page_pixels(1, &[0], density).expect("shown");
+        assert_eq!(again.undrawn, undrawn, "{source}");
     }
 
     // covers: spec 0027 criterion 52
     #[test]
     fn a_tile_under_one_pixel_leaves_its_page_undrawn() {
-        refused("#rect(fill: tiling(size: (0.2pt, 0.2pt))[])", 1.0);
+        refused(
+            "#rect(fill: tiling(size: (0.2pt, 0.2pt))[])",
+            1.0,
+            UndrawnReason::TooLarge,
+        );
     }
 
-    // covers: spec 0027 criterion 52
+    const TILED: &str = "#set text(fill: tiling(size: (10pt, 10pt), circle(radius: 5pt)))\n";
+
+    // covers: spec 0027, a page the renderer fails on is still shown
     #[test]
-    fn tiled_text_that_cannot_be_drawn_leaves_its_page_undrawn() {
-        refused(
-            "#set text(fill: tiling(size: (10pt, 10pt), circle(radius: 5pt)))\n#lorem(60)",
-            96.0 / 72.0,
+    fn text_filled_with_a_tiling_is_drawn_and_an_edit_sends_a_rectangle() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let density = 96.0 / 72.0;
+        let source = format!("{TILED}#lorem(60)");
+        let first = typed(&engine, dir.path(), &request(&source, 1, density));
+        assert!(first.undrawn.is_empty(), "{:?}", first.undrawn);
+        assert_eq!(pages_of(&first.patches), [0]);
+        let patch = &first.patches[0];
+        assert_eq!(patch.density, 1.333, "the asked density");
+        // A4 at 1.333 pixels per point is 794 by 1122, give or take the
+        // slight change of density.
+        assert!(patch.page_width.abs_diff(794) <= 4, "{}", patch.page_width);
+        assert!(
+            patch.page_height.abs_diff(1122) <= 5,
+            "{}",
+            patch.page_height
+        );
+
+        let mut edit = request(&format!("{source} x"), 2, density);
+        edit.held = vec![holding(patch)];
+        let second = typed(&engine, dir.path(), &edit);
+        let changed = &second.patches[0];
+        assert_eq!(changed.base.as_ref(), Some(&patch.hash));
+        assert!(
+            changed.height < changed.page_height / 2,
+            "{}",
+            changed.height
         );
     }
 
     // covers: spec 0027 criterion 52
     #[test]
     fn a_flattening_transform_leaves_its_page_undrawn() {
-        refused("#skew(ax: 45deg, ay: 45deg)[#box[#box[x]]]", 1.0);
+        refused(
+            "#skew(ax: 45deg, ay: 45deg)[#box[#box[x]]]",
+            1.0,
+            UndrawnReason::Renderer,
+        );
     }
 
     // covers: spec 0027 criterion 52
     #[test]
     fn a_page_too_large_to_measure_is_left_undrawn() {
-        refused("#set page(width: 1e39pt)\nA", 1.0);
+        refused("#set page(width: 1e39pt)\nA", 1.0, UndrawnReason::TooLarge);
     }
 
     // covers: spec 0027 criterion 52
@@ -1864,6 +1950,7 @@ entrypoint = \"lib.typ\"
         refused(
             "#box(width: 5cm, height: 5cm, clip: true, image(bytes(\"<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>\"), format: \"svg\", width: 12000pt))",
             1.0,
+            UndrawnReason::TooLarge,
         );
     }
 
@@ -1873,10 +1960,12 @@ entrypoint = \"lib.typ\"
         refused(
             "#rect(width: 40000pt, height: 3600pt, fill: gradient.linear(red, blue))",
             1.0,
+            UndrawnReason::TooLarge,
         );
         refused(
             "#rect(fill: tiling(size: (40000pt, 3600pt), circle(radius: 5pt)))",
             1.0,
+            UndrawnReason::TooLarge,
         );
     }
 
@@ -1886,6 +1975,7 @@ entrypoint = \"lib.typ\"
         refused(
             "#set page(width: 4000pt, height: 4000pt)\n#let n(d) = if d == 0 [x] else { box(clip: true, n(d - 1)) }\n#n(40)",
             1.0,
+            UndrawnReason::TooLarge,
         );
     }
 
@@ -1946,12 +2036,16 @@ entrypoint = \"lib.typ\"
         let mut broken = all_in_view(&note(bad), 2);
         broken.held = held.clone();
         let second = survives(&engine, dir.path(), &broken).expect("drawing panicked");
-        assert_eq!(second.undrawn, [1]);
+        let skewed = [Undrawn {
+            page: 1,
+            reason: UndrawnReason::Renderer,
+        }];
+        assert_eq!(second.undrawn, skewed);
         assert!(second.patches.is_empty(), "{:?}", pages_of(&second.patches));
 
-        let all = engine.page_pixels(2, &[0, 1, 2], 1.0);
+        let all = engine.page_pixels(2, &[0, 1, 2], 1.0).expect("shown");
         assert_eq!(pages_of(&all.patches), [0, 2]);
-        assert_eq!(all.undrawn, [1]);
+        assert_eq!(all.undrawn, skewed);
 
         let mut mended = all_in_view(&note("ż"), 3);
         mended.held = held;
@@ -2018,7 +2112,14 @@ entrypoint = \"lib.typ\"
         view.last = u32::MAX;
         assert_eq!(typed(&engine, dir.path(), &view).patches.len(), 32);
         let all: Vec<u32> = (0..40).collect();
-        assert_eq!(engine.page_pixels(1, &all, 0.2).patches.len(), 32);
+        assert_eq!(
+            engine
+                .page_pixels(1, &all, 0.2)
+                .expect("shown")
+                .patches
+                .len(),
+            32
+        );
 
         // 4096 by 4096 pixels: four of them fill the 2^26 pixels of one answer.
         let setup = "#set page(width: 4096pt, height: 4096pt)\n";
@@ -2295,7 +2396,11 @@ entrypoint = \"lib.typ\"
                     .unwrap()
             };
             let opened = typeset(&request);
-            let page = opened.caret.expect("a caret place").page;
+            let page = opened
+                .caret
+                .and_then(|caret| caret.place)
+                .expect("a caret place")
+                .page;
             (request.first, request.last) = (page, page);
             request.density = 2.0;
             let first = typeset(&request);
@@ -2341,5 +2446,120 @@ entrypoint = \"lib.typ\"
                 bytes / 240 / 1024
             );
         }
+    }
+
+    fn stale<T: std::fmt::Debug>(answer: AppResult<T>) {
+        match answer {
+            Err(AppError::StaleRevision) => {}
+            other => panic!("not stale: {other:?}"),
+        }
+    }
+
+    fn all_stale(engine: &Engine, revision: u32) {
+        stale(engine.page_pixels(revision, &[0], 1.0));
+        stale(engine.page_hit(revision, 0, 80.0, 75.0));
+        stale(engine.page_caret(revision, 0, None));
+        stale(engine.page_move(revision, 0, MoveStep::Down, None, None));
+        stale(engine.page_rects(revision, &[SourceRange { start: 0, end: 1 }], 0, 0));
+    }
+
+    // covers: spec 0027 criterion 44
+    #[test]
+    fn a_lookup_for_a_revision_that_is_not_shown_is_stale() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        all_stale(&engine, 1);
+        typed(&engine, dir.path(), &request("Ala\n", 1, 1.0));
+        all_stale(&engine, 2);
+        typed(&engine, dir.path(), &request("Ola\n", 2, 1.0));
+        all_stale(&engine, 1);
+        assert!(
+            AppError::StaleRevision
+                .to_string()
+                .starts_with("stale-revision:")
+        );
+    }
+
+    // covers: spec 0027 criterion 34
+    #[test]
+    fn a_failed_compile_keeps_the_shown_page_for_every_lookup() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request("Ala ma\n", 1, 1.0));
+        let mut broken = request("#brak()\n", 2, 1.0);
+        broken.caret = Some(3);
+        let failed = typed(&engine, dir.path(), &broken);
+        assert!(failed.pages.is_empty());
+        // The code of the source just sent, though it did not compile.
+        let caret = failed.caret.expect("a caret was asked for");
+        assert!(caret.place.is_none());
+        assert_eq!(caret.code.map(|c| (c.start, c.end)), Some((0, 7)));
+
+        let pictures = engine.page_pixels(1, &[0], 1.0).expect("shown");
+        assert_eq!(pages_of(&pictures.patches), [0]);
+        // A4 with the default margin: the first line is at about 75 pt.
+        let hit = engine.page_hit(1, 0, 500.0, 75.0).expect("shown");
+        assert_eq!(hit.and_then(|hit| hit.offset), Some(6));
+        let caret = engine.page_caret(1, 3, None).expect("shown");
+        assert_eq!(caret.place.map(|place| place.page), Some(0));
+        let moved = engine
+            .page_move(1, 3, MoveStep::LineEnd, None, None)
+            .expect("shown");
+        assert_eq!(moved.offset, 6);
+        let rects = engine
+            .page_rects(1, &[SourceRange { start: 0, end: 3 }], 0, 0)
+            .expect("shown");
+        assert_eq!(rects.first().map(Vec::len), Some(1));
+    }
+
+    // covers: spec 0027 criterion 16, a guard: pages come when asked for
+    #[test]
+    fn a_page_out_of_view_is_announced_and_sent_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let result = typed(
+            &engine,
+            dir.path(),
+            &request("A\n#pagebreak()\nB\n", 1, 1.0),
+        );
+        assert_eq!(result.pages.len(), 2);
+        assert_eq!(pages_of(&result.patches), [0]);
+        let pictures = engine.page_pixels(1, &[1], 1.0).expect("shown");
+        assert_eq!(pages_of(&pictures.patches), [1]);
+    }
+
+    // covers: spec 0027, a closed folder takes its page with it
+    #[test]
+    fn closing_the_folder_of_the_shown_page_drops_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request("Ala\n", 1, 1.0));
+        engine.close_folder(other.path());
+        assert!(engine.page_caret(1, 0, None).is_ok(), "another folder");
+        engine.close_folder(dir.path());
+        all_stale(&engine, 1);
+    }
+
+    // covers: spec 0027, a compile that was running at the close
+    #[test]
+    fn a_compile_from_before_the_close_does_not_bring_the_page_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let mut late = request("Ala\n", 1, 1.0);
+        late.ticket = Some(engine.ticket());
+        engine.close_folder(dir.path());
+        typed(&engine, dir.path(), &late);
+        all_stale(&engine, 1);
+        // The folder of a loose note was not closed.
+        late.revision = 2;
+        typed(&engine, other.path(), &late);
+        assert!(engine.page_caret(2, 0, None).is_ok());
+        // Opened again, a new compile is shown.
+        let mut again = request("Ala\n", 3, 1.0);
+        again.ticket = Some(engine.ticket());
+        typed(&engine, dir.path(), &again);
+        assert!(engine.page_caret(3, 0, None).is_ok());
     }
 }

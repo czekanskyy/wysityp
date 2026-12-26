@@ -56,6 +56,29 @@ pub struct HeldPicture {
     pub density: f64,
 }
 
+/// Why a page was not drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum UndrawnReason {
+    /// It asks for too much memory or is too large.
+    TooLarge,
+    /// The renderer failed on it.
+    Renderer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Undrawn {
+    pub page: u32,
+    pub reason: UndrawnReason,
+}
+
+fn undrawn(page: usize) -> Undrawn {
+    Undrawn {
+        page: page as u32,
+        reason: UndrawnReason::Renderer,
+    }
+}
+
 /// A rectangle of RGBA pixels of one page. Lengths are pixels.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct PagePatch {
@@ -82,7 +105,7 @@ pub struct PagePictures {
     pub revision: u32,
     pub patches: Vec<PagePatch>,
     /// Pages that could not be drawn. The page keeps what it shows of them.
-    pub undrawn: Vec<u32>,
+    pub undrawn: Vec<Undrawn>,
     #[serde(skip)]
     pub pixels: Vec<u8>,
 }
@@ -226,7 +249,7 @@ pub struct Drawn {
     /// The rectangles of `patches`, one after another.
     pub pixels: Vec<u8>,
     /// Pages that could not be drawn.
-    pub undrawn: Vec<u32>,
+    pub undrawn: Vec<Undrawn>,
 }
 
 /// The last pictures of the pages near the window, by page index.
@@ -341,19 +364,19 @@ impl Pictures {
                 continue;
             }
             let Some((used, count)) = measure(page, wanted) else {
-                out.undrawn.push(index as u32);
+                out.undrawn.push(undrawn(index));
                 continue;
             };
             if drawn + count > MAX_ANSWER_PIXELS {
                 break;
             }
             let Some(buffers) = inspect(page, used) else {
-                out.undrawn.push(index as u32);
+                out.undrawn.push(undrawn(index));
                 continue;
             };
             let Some((width, height, rgba)) = picture(page, used) else {
                 self.count(buffers, true);
-                out.undrawn.push(index as u32);
+                out.undrawn.push(undrawn(index));
                 continue;
             };
             drawn += count;
