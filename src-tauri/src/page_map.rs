@@ -2647,6 +2647,38 @@ Przed *mocnym* słowem.\n\
         assert_eq!(offset_of(hit), Some(1));
     }
 
+    // covers: spec 0027 criterion 19, a line drawn across the letters
+    #[test]
+    fn a_click_on_an_underline_inside_a_letter_box_takes_the_letter() {
+        // `#underline[` 0..11, A 11.
+        let seen = Seen::new("#underline[Ala]\n");
+        let a = seen.glyph_at(11);
+        // The line of Libertinus 11 pt is drawn just under the baseline.
+        for below in [0.8, 1.1, 1.4, 1.7] {
+            let hit = seen
+                .click_at(a.page, a.x + a.width * 0.25, a.baseline + below)
+                .expect("a hit");
+            assert_eq!((hit.offset, hit.code), (Some(11), None), "{below}");
+        }
+    }
+
+    // covers: spec 0027 criterion 19, a shape of the note over the letters
+    #[test]
+    fn a_letter_under_the_click_wins_over_a_line_drawn_across_it() {
+        // A0, newline 3, `#place(` 4.., `line(` 32..; the line runs 5 pt under the top of
+        // the text, across the letters and on past them.
+        let source = "Ala\n#place(top + left, dy: 5pt, line(length: 200pt, stroke: 2pt))\n";
+        let seen = Seen::new(source);
+        let a = seen.glyph_at(0);
+        let on_letter = seen
+            .click_at(0, a.x + a.width * 0.25, LEFT + 5.0)
+            .expect("a hit");
+        assert_eq!((on_letter.offset, on_letter.code), (Some(0), None));
+        let beside = seen.click_at(0, LEFT + 150.0, LEFT + 5.0).expect("a hit");
+        assert_eq!(beside.offset, Some(32));
+        assert!(beside.code.is_some());
+    }
+
     // covers: hostile input, a page number chosen by the note
     #[test]
     fn a_link_to_a_page_that_does_not_exist_has_no_target() {
