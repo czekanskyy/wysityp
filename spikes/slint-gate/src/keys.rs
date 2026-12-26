@@ -14,6 +14,15 @@ const LAYOUT: usize = 0x0415_0415;
 const SHIFT: u16 = 0x10;
 const CONTROL: u16 = 0x11;
 const RIGHT_ALT: u16 = 0xA5;
+/// The keys that would change what a sent key means: either side of Shift,
+/// Ctrl and Alt, and the two Windows keys.
+const MODIFIERS: [(u16, &str); 5] = [
+    (SHIFT, "Shift"),
+    (CONTROL, "Ctrl"),
+    (0x12, "Alt"),
+    (0x5B, "the Windows key"),
+    (0x5C, "the Windows key"),
+];
 
 /// The key that follows the dead key `~` for a Polish letter.
 fn after_tilde(letter: char) -> Option<char> {
@@ -64,12 +73,23 @@ pub fn strokes(key: u16, state: u8) -> Vec<Stroke> {
     strokes
 }
 
+/// The name of a modifier that `down` says is held.
+pub fn held_modifier(down: impl Fn(u16) -> bool) -> Option<&'static str> {
+    MODIFIERS
+        .iter()
+        .find(|&&(key, _)| down(key))
+        .map(|&(_, name)| name)
+}
+
 /// Send one character's key, only while `window` is the one that gets the
-/// keys.
+/// keys and no modifier is held on the keyboard.
 pub fn press(window: isize, character: char) -> Result<(), String> {
     let (key, state) = win32::key_of(character, win32::layout_of(window))
         .ok_or_else(|| format!("the layout has no key for {character:?}"))?;
     let strokes = strokes(key, state);
+    if let Some(name) = held_modifier(win32::is_down) {
+        return Err(format!("stopped: {name} is held down"));
+    }
     if !win32::is_front(window) {
         return Err("stopped: the window is not in front".to_string());
     }
@@ -138,6 +158,21 @@ pub fn run(reports: Receiver<Report>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn any_shift_ctrl_alt_or_windows_key_held_down_is_named() {
+        for (key, name) in [
+            (0x10, "Shift"),
+            (0x11, "Ctrl"),
+            (0x12, "Alt"),
+            (0x5B, "the Windows key"),
+            (0x5C, "the Windows key"),
+        ] {
+            assert_eq!(held_modifier(|down| down == key), Some(name));
+        }
+        // A held letter changes nothing.
+        assert_eq!(held_modifier(|down| down == 0x41), None);
+    }
 
     #[test]
     fn modifiers_go_down_before_the_key_and_up_after_it_in_reverse() {

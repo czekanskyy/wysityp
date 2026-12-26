@@ -14,7 +14,7 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+    GetAsyncKeyState, GetKeyState, GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput,
     VIRTUAL_KEY, VK_CAPITAL, VkKeyScanExW,
 };
@@ -126,6 +126,12 @@ pub fn window_titled(title: &str) -> Option<isize> {
     let length = unsafe { GetWindowTextW(window, &mut read) };
     (String::from_utf16_lossy(&read[..length.max(0) as usize]) == title)
         .then_some(window.0 as isize)
+}
+
+/// Whether a key is physically down now, whichever window has the keys.
+pub fn is_down(key: u16) -> bool {
+    // SAFETY: reads the state of one key.
+    unsafe { GetAsyncKeyState(i32::from(key)) < 0 }
 }
 
 /// The pixels of a rectangle as the screen shows it. It fails on a locked
