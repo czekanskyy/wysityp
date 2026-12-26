@@ -2248,6 +2248,14 @@ Przed *mocnym* słowem.\n\
         at_x(place(&seen, 5), end + 8.25, &b);
     }
 
+    // covers: spec 0027 criterion 18, more spaces than the page is wide
+    #[test]
+    fn a_caret_after_many_trailing_spaces_stays_on_the_page() {
+        let seen = Seen::new(&format!("a{}\n", " ".repeat(400)));
+        // An A4 page is 595.28 pt wide.
+        near(place(&seen, 401).x, 595.28);
+    }
+
     // covers: spec 0027 criterion 18, both sides of a hidden marker
     #[test]
     fn a_caret_beside_a_marker_is_at_the_edge_of_the_letter_it_touches() {
