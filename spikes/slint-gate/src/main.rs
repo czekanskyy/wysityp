@@ -10,9 +10,9 @@ mod page;
 mod stats;
 mod win32;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 slint::include_modules!();
 
@@ -47,22 +47,41 @@ fn arguments() -> Result<Args, String> {
     Ok(args)
 }
 
-fn start() -> Result<(), String> {
-    let args = arguments()?;
-    let limit = if args.bench {
-        Some(Duration::from_secs(9 * 60))
-    } else {
-        args.keys.then_some(Duration::from_secs(90))
-    };
-    if let Some(limit) = limit {
-        // So that a run can never hang.
-        std::thread::spawn(move || {
-            std::thread::sleep(limit);
-            eprintln!("stopped: the run passed its time limit");
-            std::process::exit(2);
-        });
-    }
+/// A new empty folder, which is the root of the note. Nothing is saved to it.
+fn new_root() -> Result<PathBuf, String> {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "wysityp-slint-gate-{}-{unique}",
+        std::process::id()
+    ));
+    // Fails on a folder that is there, so only an own one is ever removed.
+    std::fs::create_dir(&root).map_err(|error| error.to_string())?;
+    Ok(root)
+}
 
+/// Remove the folder, which has to be empty.
+fn remove_root(root: &Path) {
+    if let Err(error) = std::fs::remove_dir(root) {
+        eprintln!("{} stays: {error}", root.display());
+    }
+}
+
+/// End the process after `limit`, so that a run can never hang.
+fn watchdog(limit: Duration, root: Option<PathBuf>) {
+    std::thread::spawn(move || {
+        std::thread::sleep(limit);
+        eprintln!("stopped: the run passed its time limit");
+        if let Some(root) = root {
+            remove_root(&root);
+        }
+        std::process::exit(2);
+    });
+}
+
+fn window(args: Args, limit: Option<Duration>, root: PathBuf) -> Result<(), String> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .select()
@@ -70,10 +89,8 @@ fn start() -> Result<(), String> {
     let ui = Gate::new().map_err(|error| error.to_string())?;
     ui.window().set_size(slint::LogicalSize::new(1280.0, 820.0));
 
-    let root = std::env::temp_dir().join(format!("wysityp-slint-gate-{}", std::process::id()));
-    std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
     let (reports, received) = channel();
-    page::view::connect(&ui, root.clone(), limit.map(|_| reports));
+    page::view::connect(&ui, root, limit.map(|_| reports));
 
     let (finished, result) = channel();
     // The window exists only once the event loop runs.
@@ -102,15 +119,28 @@ fn start() -> Result<(), String> {
         });
     });
     ui.run().map_err(|error| error.to_string())?;
-    if let Err(error) = std::fs::remove_dir_all(&root) {
-        eprintln!("{} stays: {error}", root.display());
-    }
     if limit.is_none() {
         return Ok(());
     }
     result
         .try_recv()
         .unwrap_or_else(|_| Err("the window was closed before the run ended".to_string()))
+}
+
+fn start() -> Result<(), String> {
+    let args = arguments()?;
+    let limit = if args.bench {
+        Some(Duration::from_secs(9 * 60))
+    } else {
+        args.keys.then_some(Duration::from_secs(90))
+    };
+    let root = new_root()?;
+    if let Some(limit) = limit {
+        watchdog(limit, Some(root.clone()));
+    }
+    let outcome = window(args, limit, root.clone());
+    remove_root(&root);
+    outcome
 }
 
 fn main() {
