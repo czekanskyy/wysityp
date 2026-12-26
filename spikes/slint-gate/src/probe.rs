@@ -1,7 +1,8 @@
-//! `--probe "<window title>"`: the same yardstick for this prototype and the
-//! one of the Tauri app, from outside. It sends plain letters to the window of
-//! that title with `SendInput`, and times each from the send to the first
-//! changed pixel of the window's client area, read from the screen.
+//! `--probe <process id>`: the same yardstick for this prototype and the one
+//! of the Tauri app, from outside. It sends plain letters to the one window of
+//! that process with `SendInput`, and times each from the send to the first
+//! changed pixel of the window's client area, read from the screen. A title
+//! would not do: the real app has the title of its prototype.
 //!
 //! The caret has to be in the note already, at the same place in both.
 
@@ -50,10 +51,42 @@ impl Area {
     }
 }
 
-pub fn run(title: &str, out: Option<PathBuf>) -> Result<(), String> {
+/// The one window of a process. None or more than one is refused.
+fn only(found: &[isize], process: u32) -> Result<isize, String> {
+    match found {
+        &[window] => Ok(window),
+        _ => Err(format!(
+            "process {process} has {} visible windows, not one",
+            found.len()
+        )),
+    }
+}
+
+pub fn target(process: u32) -> Result<isize, String> {
+    only(&win32::windows_of(process)?, process)
+}
+
+/// Send one character, while the window still belongs to the process. `press`
+/// checks that it is in front.
+fn send(window: isize, process: u32, character: char) -> Result<(), String> {
+    if win32::process_of(window) != process {
+        return Err("stopped: the window is not of that process any more".to_string());
+    }
+    keys::press(window, character)
+}
+
+/// Takes the window off the top again, however the probe ends.
+struct OnTop(isize);
+
+impl Drop for OnTop {
+    fn drop(&mut self) {
+        win32::not_topmost(self.0);
+    }
+}
+
+pub fn run(window: isize, process: u32, out: Option<PathBuf>) -> Result<(), String> {
     win32::dpi_aware();
-    let window =
-        win32::window_titled(title).ok_or_else(|| format!("no window is titled {title:?}"))?;
+    let _on_top = OnTop(window);
     win32::bring_to_front(window);
     std::thread::sleep(Duration::from_millis(500));
     if !win32::is_front(window) {
@@ -76,14 +109,14 @@ pub fn run(title: &str, out: Option<PathBuf>) -> Result<(), String> {
     let letters = ('a'..='z').cycle().take(LETTERS);
     for (index, letter) in letters.enumerate() {
         if index > 0 && index % WORD == 0 {
-            keys::press(window, ' ')?;
+            send(window, process, ' ')?;
             pause(&mut seed, 200, 1);
         }
         let before = area.still()?;
         // After the last read, which may have returned with the screen.
         pause(&mut seed, 20, 40);
         let sent = Instant::now();
-        keys::press(window, letter)?;
+        send(window, process, letter)?;
         loop {
             let started = Instant::now();
             let now = area.read()?;
@@ -101,7 +134,7 @@ pub fn run(title: &str, out: Option<PathBuf>) -> Result<(), String> {
     let time = spread(&times);
     let read = spread(&reads);
     let report = format!(
-        "probe of {title:?}: {} letters, client area {width} x {height}, send to changed pixel \
+        "probe of process {process}: {} letters, client area {width} x {height}, send to changed pixel \
          median {:.1} / p95 {:.1} / max {:.1} ms; one read of the area median {:.1} ms\n",
         times.len(),
         time.median,
@@ -114,4 +147,16 @@ pub fn run(title: &str, out: Option<PathBuf>) -> Result<(), String> {
         std::fs::write(path, report).map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_process_with_exactly_one_window_is_typed_into() {
+        assert_eq!(only(&[7], 42), Ok(7));
+        assert!(only(&[], 42).is_err());
+        assert!(only(&[7, 8], 42).is_err());
+    }
 }

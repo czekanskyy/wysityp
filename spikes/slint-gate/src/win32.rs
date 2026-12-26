@@ -2,7 +2,7 @@
 
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, ClientToScreen, CreateCompatibleBitmap,
@@ -19,11 +19,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VK_CAPITAL, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, FindWindowW, GetClientRect, GetForegroundWindow, GetWindowTextW,
-    GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_MINIMIZE, SW_RESTORE,
-    SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos, ShowWindow,
+    BringWindowToTop, EnumWindows, GetClientRect, GetForegroundWindow, GetWindowThreadProcessId,
+    HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_MINIMIZE, SW_RESTORE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos, ShowWindow,
 };
-use windows::core::PCWSTR;
+use windows::core::BOOL;
 
 fn handle(window: isize) -> HWND {
     HWND(window as *mut core::ffi::c_void)
@@ -116,16 +116,51 @@ pub fn dpi_aware() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
 
-/// The window with exactly this title.
-pub fn window_titled(title: &str) -> Option<isize> {
-    let wide: Vec<u16> = title.encode_utf16().chain([0]).collect();
-    // SAFETY: `wide` ends with a zero and lives for the whole call.
-    let window = unsafe { FindWindowW(None, PCWSTR(wide.as_ptr())) }.ok()?;
-    let mut read = [0u16; 256];
-    // SAFETY: the buffer is passed with its length. `FindWindowW` ignores case.
-    let length = unsafe { GetWindowTextW(window, &mut read) };
-    (String::from_utf16_lossy(&read[..length.max(0) as usize]) == title)
-        .then_some(window.0 as isize)
+/// The visible top level windows of a process.
+pub fn windows_of(process: u32) -> Result<Vec<isize>, String> {
+    unsafe extern "system" fn keep(window: HWND, found: LPARAM) -> BOOL {
+        // SAFETY: `found` is the pointer to the list that `EnumWindows` was
+        // given below, and that call is the only one that runs this.
+        let found = unsafe { &mut *(found.0 as *mut Vec<isize>) };
+        // SAFETY: only reads the state of the window.
+        if unsafe { IsWindowVisible(window) }.as_bool() {
+            found.push(window.0 as isize);
+        }
+        true.into()
+    }
+    let mut found: Vec<isize> = Vec::new();
+    // SAFETY: the list outlives the call, which runs `keep` before it returns.
+    unsafe { EnumWindows(Some(keep), LPARAM(&raw mut found as isize)) }
+        .map_err(|error| error.to_string())?;
+    found.retain(|&window| process_of(window) == process);
+    Ok(found)
+}
+
+/// The process of a window, or zero when the window is gone.
+pub fn process_of(window: isize) -> u32 {
+    let mut process = 0;
+    // SAFETY: `process` lives for the whole call, which takes any handle.
+    unsafe { GetWindowThreadProcessId(handle(window), Some(&mut process)) };
+    process
+}
+
+/// Undo the "on top" of `bring_to_front`.
+pub fn not_topmost(window: isize) {
+    // SAFETY: the call takes any handle and fails on one that is gone.
+    let done = unsafe {
+        SetWindowPos(
+            handle(window),
+            Some(HWND_NOTOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    };
+    if let Err(error) = done {
+        eprintln!("the window may stay on top: {error}");
+    }
 }
 
 /// Whether a key is physically down now, whichever window has the keys.

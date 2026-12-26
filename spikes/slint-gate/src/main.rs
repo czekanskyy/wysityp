@@ -3,8 +3,8 @@
 //!
 //! `slint-gate [--density 2]` is for a person to try. `--bench [--density
 //! 1.333|2] [--out <file.md>]` types by itself and measures. `--keys` sends
-//! real keys. `--probe "<window title>" [--out <file>]` times real keys to
-//! another window from outside.
+//! real keys. `--probe <process id> [--out <file>]` times real keys to the
+//! window of another process from outside.
 
 mod bench;
 mod keys;
@@ -28,7 +28,7 @@ fn fixture() -> String {
 struct Args {
     bench: bool,
     keys: bool,
-    probe: Option<String>,
+    probe: Option<u32>,
     density: Option<f64>,
     out: Option<PathBuf>,
 }
@@ -40,7 +40,10 @@ fn arguments() -> Result<Args, String> {
         match word.as_str() {
             "--bench" => args.bench = true,
             "--keys" => args.keys = true,
-            "--probe" => args.probe = Some(words.next().ok_or("--probe needs a window title")?),
+            "--probe" => {
+                let value = words.next().and_then(|v| v.parse().ok());
+                args.probe = Some(value.ok_or("--probe needs a process id")?);
+            }
             "--density" => {
                 let value = words.next().and_then(|v| v.parse().ok());
                 args.density = Some(value.ok_or("--density needs a number")?);
@@ -74,14 +77,13 @@ fn remove_root(root: &Path) {
     }
 }
 
-/// End the process after `limit`, so that a run can never hang.
-fn watchdog(limit: Duration, root: Option<PathBuf>) {
+/// End the process after `limit`, so that a run can never hang. `tidy` runs
+/// first, as nothing else will.
+fn watchdog(limit: Duration, tidy: impl FnOnce() + Send + 'static) {
     std::thread::spawn(move || {
         std::thread::sleep(limit);
         eprintln!("stopped: the run passed its time limit");
-        if let Some(root) = root {
-            remove_root(&root);
-        }
+        tidy();
         std::process::exit(2);
     });
 }
@@ -136,15 +138,22 @@ fn window(args: Args, root: PathBuf) -> Result<(), String> {
 
 fn start() -> Result<(), String> {
     let args = arguments()?;
-    if let Some(title) = &args.probe {
-        watchdog(Duration::from_secs(3 * 60), None);
-        return probe::run(title, args.out);
+    if let Some(process) = args.probe {
+        let window = probe::target(process)?;
+        watchdog(Duration::from_secs(3 * 60), move || {
+            win32::not_topmost(window)
+        });
+        return probe::run(window, process, args.out);
     }
     let root = new_root()?;
-    if args.bench {
-        watchdog(Duration::from_secs(9 * 60), Some(root.clone()));
-    } else if args.keys {
-        watchdog(Duration::from_secs(90), Some(root.clone()));
+    let limit = if args.bench {
+        Some(Duration::from_secs(9 * 60))
+    } else {
+        args.keys.then_some(Duration::from_secs(90))
+    };
+    if let Some(limit) = limit {
+        let root = root.clone();
+        watchdog(limit, move || remove_root(&root));
     }
     let outcome = window(args, root.clone());
     remove_root(&root);
