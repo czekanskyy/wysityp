@@ -2622,8 +2622,8 @@ Przed *mocnym* słowem.\n\
             step(&seen, first.offset.unwrap() as u32, MoveStep::LineEnd, None).offset
         };
         assert_eq!(end("ab#super[2] cd\n"), 14);
-        // The raised `2` ends at 10.
-        assert_eq!(end("ab#super[2]\n"), 10);
+        // A raised `2` with a baseline of its own ends at 30.
+        assert_eq!(end("ab#super(typographic: false)[2]\n"), 30);
         assert_eq!(end("ab $1/2$ cd\n"), 11);
         // Two lines of 32 and 30 bytes of rules before `ab cd`.
         let wide = "#set par(justify: true)\n#set page(width: 200pt, margin: 10pt)\n";
