@@ -1,0 +1,41 @@
+import { Page, PageView, SheetData, StripData } from "page.slint";
+
+export { Page, SheetData, StripData }
+
+export component Gate inherits Window {
+    title: "WYSITyp Slint page prototype";
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    background: white;
+
+    // Compile errors, links and included files.
+    in property <string> message;
+    out property <length> view-width: page.view-width;
+    out property <length> view-height: page.view-height;
+    in-out property <length> content-y <=> page.content-y;
+
+    public function set-proxy(line: string, cursor: int) {
+        page.set-proxy(line, cursor);
+    }
+    public function focus-proxy() {
+        page.focus-proxy();
+    }
+
+    page := PageView {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height - 24px;
+    }
+
+    Text {
+        x: 8px;
+        y: root.height - 24px;
+        width: root.width - 16px;
+        height: 24px;
+        vertical-alignment: center;
+        overflow: elide;
+        color: black;
+        text: root.message;
+    }
+}

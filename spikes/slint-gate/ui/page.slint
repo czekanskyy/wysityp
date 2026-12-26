@@ -1,0 +1,154 @@
+// The typeset page of the prototype: sheets in a scrolling column, the caret,
+// and the proxy that takes the keys.
+import { ScrollView } from "std-widgets.slint";
+
+export struct StripData {
+    picture: image,
+    top: length,
+    size: length,
+}
+
+export struct SheetData {
+    left: length,
+    top: length,
+    wide: length,
+    tall: length,
+    strips: [StripData],
+}
+
+export global Page {
+    in property <[SheetData]> sheets;
+    in property <length> content-height;
+    in property <bool> caret-visible;
+    in property <length> caret-x;
+    in property <length> caret-y;
+    in property <length> caret-height;
+    // What an input method is composing. It is not in the document.
+    in property <string> composing;
+
+    callback clicked(int, length, length);
+    // The proxy text and the byte offset of its cursor.
+    callback edited(string, int);
+    callback cursor-moved(string, int);
+    // A key that the document takes, not the proxy. False leaves it to the proxy.
+    callback special(string, int) -> bool;
+    callback view-changed();
+}
+
+export component PageView inherits Rectangle {
+    background: #8a8a8a;
+    out property <length> view-width: scroll.visible-width;
+    out property <length> view-height: scroll.visible-height;
+    in-out property <length> content-y <=> scroll.content-y;
+
+    public function set-proxy(line: string, cursor: int) {
+        proxy.text = line;
+        proxy.set-selection-offsets(cursor, cursor);
+    }
+    public function focus-proxy() {
+        proxy.focus();
+    }
+
+    changed view-width => { Page.view-changed(); }
+    changed view-height => { Page.view-changed(); }
+
+    scroll := ScrollView {
+        width: 100%;
+        height: 100%;
+        content-width: self.visible-width;
+        content-height: Page.content-height;
+        scrolled => { Page.view-changed(); }
+
+        for sheet[index] in Page.sheets: Rectangle {
+            x: sheet.left;
+            y: sheet.top;
+            width: sheet.wide;
+            height: sheet.tall;
+            background: white;
+
+            for strip in sheet.strips: Image {
+                x: 0px;
+                y: strip.top;
+                width: sheet.wide;
+                height: strip.size;
+                source: strip.picture;
+                image-fit: fill;
+            }
+
+            TouchArea {
+                accessible-role: none;
+                mouse-cursor: text;
+                clicked => {
+                    proxy.focus();
+                    Page.clicked(index, self.mouse-x, self.mouse-y);
+                }
+            }
+        }
+
+        if Page.caret-visible: Rectangle {
+            x: Page.caret-x;
+            y: Page.caret-y;
+            width: 2px;
+            height: Page.caret-height;
+            background: #d00;
+        }
+
+        if Page.composing != "": Rectangle {
+            x: Page.caret-x;
+            y: Page.caret-y;
+            width: composed.preferred-width;
+            height: Page.caret-height;
+            background: #fff3b0;
+            composed := Text {
+                text: Page.composing;
+                color: black;
+                font-size: Page.caret-height * 0.8;
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: black;
+            }
+        }
+
+        // One pixel wide and transparent. It holds the source line with the
+        // caret. Its text is moved left by the width before its cursor, so the
+        // candidate window of an input method opens at the caret.
+        proxy := TextInput {
+            property <length> cursor-left;
+            x: Page.caret-x - self.cursor-left;
+            y: Page.caret-y;
+            width: 1px;
+            height: max(Page.caret-height, 1px);
+            font-size: max(Page.caret-height * 0.8, 1px);
+            color: transparent;
+            selection-background-color: transparent;
+            selection-foreground-color: transparent;
+            text-cursor-width: 0px;
+
+            edited => { Page.edited(self.text, self.cursor-position-byte-offset); }
+            cursor-position-changed(at) => {
+                self.cursor-left = at.x;
+                Page.cursor-moved(self.text, self.cursor-position-byte-offset);
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Return && Page.special("enter", self.cursor-position-byte-offset)) {
+                    return accept;
+                }
+                if (event.text == Key.UpArrow && Page.special("up", self.cursor-position-byte-offset)) {
+                    return accept;
+                }
+                if (event.text == Key.DownArrow && Page.special("down", self.cursor-position-byte-offset)) {
+                    return accept;
+                }
+                if (event.text == Key.Backspace && Page.special("backspace", self.cursor-position-byte-offset)) {
+                    return accept;
+                }
+                if (event.text == Key.Delete && Page.special("delete", self.cursor-position-byte-offset)) {
+                    return accept;
+                }
+                reject
+            }
+        }
+    }
+}

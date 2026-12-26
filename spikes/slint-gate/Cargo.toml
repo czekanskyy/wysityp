@@ -1,0 +1,78 @@
+# Throwaway prototype of spec 0028 (tasks 2 to 4), removed in task 25.
+[workspace]
+members = ["tauri-shim"]
+
+[package]
+name = "slint-gate"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# The engine modules of the app, included by path. Their own tests need the
+# rest of the app, so this target has none.
+[lib]
+test = false
+# `--all-targets` would build the tests of the lib for benches too.
+bench = false
+doctest = false
+
+[dependencies]
+slint = { version = "~1.19.1", default-features = false, features = [
+  "std",
+  "compat-1-2",
+  "backend-winit",
+  "renderer-skia",
+  "accessibility",
+  "raw-window-handle-06",
+  "unstable-winit-030",
+] }
+tauri = { path = "tauri-shim" }
+typst = "=0.15.1"
+typst-ide = "=0.15.1"
+typst-kit = { version = "=0.15.1", features = [
+  "embedded-fonts",
+  "scan-fonts",
+  "system-files",
+  "system-packages",
+  "universe-packages",
+  "system-downloader",
+  "datetime",
+] }
+typst-layout = "=0.15.1"
+typst-library = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-render = "=0.15.1"
+typst-svg = "=0.15.1"
+typst-syntax = "=0.15.1"
+typst-utils = "=0.15.1"
+comemo = "0.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+specta = { version = "=2.0.0-rc.26", features = ["derive", "function"] }
+specta-typescript = "0.0.13"
+thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+slint-build = "~1.19.1"
+
+# The same as src-tauri/Cargo.toml.
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "unwind"
+strip = true
+
+[patch.crates-io]
+typst-library = { path = "../../src-tauri/vendor/typst-library" }

@@ -1,0 +1,195 @@
+//! The only `unsafe` of the prototype: the window, the screen and the keyboard.
+
+use slint::winit_030::WinitWindowAccessor;
+use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Graphics::Dwm::DwmFlush;
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, ClientToScreen, CreateCompatibleBitmap,
+    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
+    SRCCOPY, SelectObject,
+};
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput,
+    VIRTUAL_KEY, VK_CAPITAL, VkKeyScanExW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic,
+    IsWindowVisible, SW_MINIMIZE, SW_RESTORE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
+    SetWindowPos, ShowWindow,
+};
+
+fn handle(window: isize) -> HWND {
+    HWND(window as *mut core::ffi::c_void)
+}
+
+/// The window handle as a number, which may go to another thread.
+pub fn window_of(window: &slint::Window) -> Option<isize> {
+    window.with_winit_window(|winit| match winit.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(win32) => Some(win32.hwnd.get()),
+        _ => None,
+    })?
+}
+
+/// Whether the window is the one that gets the keys, and is on screen.
+pub fn is_front(window: isize) -> bool {
+    let window = handle(window);
+    // SAFETY: these only read the state of a window, and take any handle.
+    unsafe {
+        GetForegroundWindow() == window
+            && IsWindowVisible(window).as_bool()
+            && !IsIconic(window).as_bool()
+    }
+}
+
+/// Put the window on top and ask for the keys. Call it on the thread of the
+/// window. No input is sent to any program.
+pub fn bring_to_front(window: isize) {
+    let target = handle(window);
+    // SAFETY: the calls take a live window handle of this process, and thread
+    // ids read just before. The input queues are detached again at once.
+    unsafe {
+        // Each of these may be refused, and `is_front` tells the truth after.
+        let _ = SetWindowPos(
+            target,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE,
+        );
+        let _ = SetForegroundWindow(target);
+        if GetForegroundWindow() == target {
+            return;
+        }
+        let other = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let own = GetCurrentThreadId();
+        if other != 0 && AttachThreadInput(own, other, true).as_bool() {
+            let _ = BringWindowToTop(target);
+            let _ = SetForegroundWindow(target);
+            let _ = AttachThreadInput(own, other, false);
+        }
+        if GetForegroundWindow() == target {
+            return;
+        }
+        let _ = ShowWindow(target, SW_MINIMIZE);
+        let _ = ShowWindow(target, SW_RESTORE);
+        let _ = SetForegroundWindow(target);
+    }
+}
+
+/// Wait for the next composition of the desktop.
+pub fn dwm_flush() {
+    // SAFETY: the call takes nothing.
+    if let Err(error) = unsafe { DwmFlush() } {
+        eprintln!("DwmFlush failed: {error}");
+    }
+}
+
+/// A point of the window's client area, in physical pixels of the screen.
+pub fn to_screen(window: isize, x: i32, y: i32) -> (i32, i32) {
+    let mut point = POINT { x, y };
+    // SAFETY: `point` lives for the whole call.
+    let done = unsafe { ClientToScreen(handle(window), &mut point) };
+    assert!(done.as_bool(), "the window is gone");
+    (point.x, point.y)
+}
+
+/// The pixels of a rectangle as the screen shows it.
+pub fn screen_pixels(x: i32, y: i32, width: i32, height: i32) -> Vec<u8> {
+    let mut pixels = vec![0u8; (width * height * 4) as usize];
+    let mut info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // SAFETY: the device contexts and the bitmap are made here and freed here,
+    // the bitmap is selected out before `GetDIBits` reads it, and `pixels`
+    // holds the `height` rows of 32 bit pixels the header asks for.
+    unsafe {
+        let screen = GetDC(None);
+        let memory = CreateCompatibleDC(Some(screen));
+        let bitmap = CreateCompatibleBitmap(screen, width, height);
+        let before = SelectObject(memory, bitmap.into());
+        let copied = BitBlt(memory, 0, 0, width, height, Some(screen), x, y, SRCCOPY);
+        SelectObject(memory, before);
+        let rows = GetDIBits(
+            screen,
+            bitmap,
+            0,
+            height as u32,
+            Some(pixels.as_mut_ptr().cast()),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(memory);
+        ReleaseDC(None, screen);
+        assert!(
+            copied.is_ok() && rows == height,
+            "the screen cannot be read"
+        );
+    }
+    pixels
+}
+
+/// The keyboard layout of the thread of a window.
+pub fn layout_of(window: isize) -> usize {
+    // SAFETY: both only read, and take any handle and thread id.
+    unsafe {
+        let thread = GetWindowThreadProcessId(handle(window), None);
+        GetKeyboardLayout(thread).0 as usize
+    }
+}
+
+pub fn caps_lock() -> bool {
+    // SAFETY: reads the state of one key.
+    unsafe { GetKeyState(i32::from(VK_CAPITAL.0)) & 1 != 0 }
+}
+
+/// The virtual key of a character in a layout, and its modifiers: 1 Shift,
+/// 2 Ctrl, 4 Alt.
+pub fn key_of(character: char, layout: usize) -> Option<(u16, u8)> {
+    let unit = u16::try_from(u32::from(character)).ok()?;
+    let layout = windows::Win32::UI::Input::KeyboardAndMouse::HKL(layout as *mut core::ffi::c_void);
+    // SAFETY: reads the tables of a loaded layout.
+    let found = unsafe { VkKeyScanExW(unit, layout) };
+    (found != -1).then_some(((found & 0xff) as u16, (found >> 8) as u8))
+}
+
+/// Press or release one key, for whichever window is in front.
+pub fn send_key(key: u16, down: bool, extended: bool) -> bool {
+    // SAFETY: reads the tables of the current layout.
+    let scan = unsafe { MapVirtualKeyW(u32::from(key), MAPVK_VK_TO_VSC) } as u16;
+    let mut flags = Default::default();
+    if extended {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    if !down {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    let input = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(key),
+                wScan: scan,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    // SAFETY: one whole `INPUT`, with its size.
+    unsafe { SendInput(&[input], size_of::<INPUT>() as i32) == 1 }
+}

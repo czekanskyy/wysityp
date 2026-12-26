@@ -1,0 +1,121 @@
+//! The page prototype of spec 0028, task 2. A throwaway: the note is held in
+//! memory, its folder is an empty temporary one, and nothing is ever saved.
+//!
+//! `slint-gate` is for a person to try. `--bench [--density 1.333|2]
+//! [--out <file.md>]` types by itself and measures. `--keys` sends real keys.
+
+mod bench;
+mod keys;
+mod page;
+mod stats;
+mod win32;
+
+use std::path::PathBuf;
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+slint::include_modules!();
+
+/// The heavy note, with the line breaks CodeMirror gave it in Task 2a.
+fn fixture() -> String {
+    include_str!("../../../src-tauri/fixtures/heavy-30-pages.typ").replace("\r\n", "\n")
+}
+
+#[derive(Default)]
+struct Args {
+    bench: bool,
+    keys: bool,
+    density: Option<f64>,
+    out: Option<PathBuf>,
+}
+
+fn arguments() -> Result<Args, String> {
+    let mut args = Args::default();
+    let mut words = std::env::args().skip(1);
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "--bench" => args.bench = true,
+            "--keys" => args.keys = true,
+            "--density" => {
+                let value = words.next().and_then(|v| v.parse().ok());
+                args.density = Some(value.ok_or("--density needs a number")?);
+            }
+            "--out" => args.out = Some(words.next().ok_or("--out needs a file")?.into()),
+            other => return Err(format!("unknown argument {other}")),
+        }
+    }
+    Ok(args)
+}
+
+fn start() -> Result<(), String> {
+    let args = arguments()?;
+    let limit = if args.bench {
+        Some(Duration::from_secs(9 * 60))
+    } else {
+        args.keys.then_some(Duration::from_secs(90))
+    };
+    if let Some(limit) = limit {
+        // So that a run can never hang.
+        std::thread::spawn(move || {
+            std::thread::sleep(limit);
+            eprintln!("stopped: the run passed its time limit");
+            std::process::exit(2);
+        });
+    }
+
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .select()
+        .map_err(|error| error.to_string())?;
+    let ui = Gate::new().map_err(|error| error.to_string())?;
+    ui.window().set_size(slint::LogicalSize::new(1280.0, 820.0));
+
+    let root = std::env::temp_dir().join(format!("wysityp-slint-gate-{}", std::process::id()));
+    std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    let (reports, received) = channel();
+    page::view::connect(&ui, root.clone(), limit.map(|_| reports));
+
+    let (finished, result) = channel();
+    // The window exists only once the event loop runs.
+    slint::Timer::single_shot(Duration::from_millis(300), move || {
+        page::view::with_app(|app| {
+            app.text = fixture();
+            app.show_line();
+            app.ui().invoke_focus_proxy();
+            app.typeset(None);
+        });
+        if !args.bench && !args.keys {
+            return;
+        }
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(1));
+            let outcome = if args.keys {
+                keys::run(received)
+            } else {
+                bench::run(received, args.density, args.out)
+            };
+            // The receiver waits for the event loop to end.
+            let _ = finished.send(outcome);
+            if let Err(error) = slint::quit_event_loop() {
+                eprintln!("the event loop is gone: {error}");
+            }
+        });
+    });
+    ui.run().map_err(|error| error.to_string())?;
+    if let Err(error) = std::fs::remove_dir_all(&root) {
+        eprintln!("{} stays: {error}", root.display());
+    }
+    if limit.is_none() {
+        return Ok(());
+    }
+    result
+        .try_recv()
+        .unwrap_or_else(|_| Err("the window was closed before the run ended".to_string()))
+}
+
+fn main() {
+    if let Err(error) = start() {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
+}
