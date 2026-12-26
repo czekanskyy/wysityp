@@ -2672,15 +2672,15 @@ Przed *mocnym* słowem.\n\
     // covers: spec 0027 criterion 19, a line drawn across the letters
     #[test]
     fn a_click_on_an_underline_inside_a_letter_box_takes_the_letter() {
-        // `#underline[` 0..11, A 11.
+        // `#underline[` 0..11, A 11, l 12.
         let seen = Seen::new("#underline[Ala]\n");
-        let a = seen.glyph_at(11);
+        let l = seen.glyph_at(12);
         // The line of Libertinus 11 pt is drawn just under the baseline.
         for below in [0.8, 1.1, 1.4, 1.7] {
             let hit = seen
-                .click_at(a.page, a.x + a.width * 0.25, a.baseline + below)
+                .click_at(l.page, l.x + l.width * 0.25, l.baseline + below)
                 .expect("a hit");
-            assert_eq!((hit.offset, hit.code), (Some(11), None), "{below}");
+            assert_eq!((hit.offset, hit.code), (Some(12), None), "{below}");
         }
     }
 
