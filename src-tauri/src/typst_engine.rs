@@ -616,9 +616,11 @@ impl Engine {
                     world.main_id,
                     typst_sources(&mut world),
                 ));
-                result.caret = request
-                    .caret
-                    .map(|offset| shown.caret(offset, request.near.as_ref()));
+                if let Some(offset) = request.caret {
+                    let finding = Instant::now();
+                    result.caret = Some(shown.caret(offset, request.near.as_ref()));
+                    result.timings.caret_ms = millis(finding.elapsed());
+                }
                 let mut slot = self.slot();
                 // Its folder may have closed while this compiled.
                 if slot.closed.get(root).is_none_or(|&at| at <= ticket) {
@@ -2460,6 +2462,7 @@ entrypoint = \"lib.typ\"
 
             let (mut compile, mut draw, mut total) = (Vec::new(), Vec::new(), Vec::new());
             let (mut pictures, mut bytes) = (0, 0);
+            let mut caret = Vec::new();
             let mut hashes: Vec<String> = first.pages.iter().map(|p| p.hash.clone()).collect();
             let mut held: Vec<HeldPicture> = first.patches.iter().map(holding).collect();
             let mut changed = 0;
@@ -2474,6 +2477,7 @@ entrypoint = \"lib.typ\"
                 compile.push(result.timings.compile_ms);
                 draw.push(result.timings.draw_ms);
                 total.push(result.timings.total_ms);
+                caret.push(result.timings.caret_ms);
                 pictures += result.patches.len();
                 bytes += result.pixels.len();
                 if let Some(patch) = result.patches.first() {
@@ -2486,6 +2490,7 @@ entrypoint = \"lib.typ\"
             println!("  compile: {}", spread(&compile));
             println!("  hash, draw and compare: {}", spread(&draw));
             println!("  whole call: {}", spread(&total));
+            println!("  caret, part of the whole call: {}", spread(&caret));
             println!(
                 "  240 keystrokes: {pictures} pictures sent, {:.1} pages changed per keystroke, {} KB of pixels per keystroke",
                 changed as f64 / 240.0,

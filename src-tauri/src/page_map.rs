@@ -327,6 +327,9 @@ struct Line {
 /// What one walk of the frames of a page found.
 #[derive(Default)]
 struct Walk {
+    /// Collect what only a click needs too: shapes, clips and links. A caret
+    /// walks every page after every typed letter and leaves them out.
+    click: bool,
     items: Vec<Item>,
     links: Vec<(Transform, Point, Size, Destination)>,
     lines: Vec<Line>,
@@ -432,7 +435,9 @@ impl Walk {
                         continue;
                     }
                     let mut around = clips.clone();
-                    if let Some(clip) = &group.clip {
+                    if self.click
+                        && let Some(clip) = &group.clip
+                    {
                         let Some(back) = moved.invert() else {
                             continue;
                         };
@@ -474,7 +479,7 @@ impl Walk {
                         x += width;
                     }
                 }
-                FrameItem::Shape(shape, span) => {
+                FrameItem::Shape(shape, span) if self.click => {
                     let origin = spans.origin(*span);
                     let kind = Kind::Shape(*at, Box::new(shape.clone()));
                     self.items.push(drawn(kind, origin));
@@ -483,7 +488,7 @@ impl Walk {
                     let origin = spans.origin(*span);
                     self.items.push(drawn(Kind::Image(*at, *size), origin));
                 }
-                FrameItem::Link(destination, size) => {
+                FrameItem::Link(destination, size) if self.click => {
                     self.links.push((back, *at, *size, destination.clone()));
                 }
                 FrameItem::Tag(Tag::Start(content, _)) => match content.func().name() {
@@ -504,7 +509,7 @@ impl Walk {
                     }
                     _ => {}
                 },
-                FrameItem::Tag(_) => {}
+                FrameItem::Shape(..) | FrameItem::Link(..) | FrameItem::Tag(_) => {}
             }
         }
     }
@@ -642,8 +647,9 @@ pub struct Shown {
     pub document: Arc<PagedDocument>,
     note: FileId,
     sources: HashMap<FileId, Source>,
-    /// One walk for each page, made at the first lookup and kept. A caret
-    /// needs them all, since one source place can be drawn on several pages.
+    /// One walk for each page without what only a click needs, made at the
+    /// first lookup and kept. A caret needs them all, since one source place
+    /// can be drawn on several pages.
     walks: OnceLock<Vec<Walk>>,
 }
 
@@ -716,8 +722,11 @@ impl Shown {
         self.note_source().map_or("", |source| source.text())
     }
 
-    fn walk(&self, page: usize, spans: &mut Spans) -> Walk {
-        let mut walk = Walk::default();
+    fn walk(&self, page: usize, spans: &mut Spans, click: bool) -> Walk {
+        let mut walk = Walk {
+            click,
+            ..Walk::default()
+        };
         if let Some(sheet) = self.document.pages().get(page) {
             walk.frame(
                 &sheet.frame,
@@ -729,6 +738,19 @@ impl Shown {
         walk
     }
 
+    /// The spans of the note, indexed.
+    fn spans(&self) -> Spans<'_> {
+        let mut spans = Spans {
+            note: self.note,
+            sources: &self.sources,
+            found: HashMap::new(),
+        };
+        if let Some(source) = self.note_source() {
+            index(&LinkedNode::new(source.root()), &mut spans.found);
+        }
+        spans
+    }
+
     /// The walks of every page, with their lines.
     fn pages(&self) -> &[Walk] {
         self.walks.get_or_init(|| {
@@ -738,17 +760,10 @@ impl Shown {
                 empty_elements(&LinkedNode::new(source.root()), &mut items, &mut headings);
             }
             let mut items = items.into_iter();
-            let mut spans = Spans {
-                note: self.note,
-                sources: &self.sources,
-                found: HashMap::new(),
-            };
-            if let Some(source) = self.note_source() {
-                index(&LinkedNode::new(source.root()), &mut spans.found);
-            }
+            let mut spans = self.spans();
             (0..self.document.pages().len())
                 .map(|page| {
-                    let mut walk = self.walk(page, &mut spans);
+                    let mut walk = self.walk(page, &mut spans, false);
                     for (at, to_page) in std::mem::take(&mut walk.bodies) {
                         if let Some(start) = items.next() {
                             let end = source_line(text, start).1;
@@ -1082,10 +1097,11 @@ impl Shown {
     /// What a click at this point of this page leads to.
     pub fn hit(&self, page: u32, x: f64, y: f64) -> Option<PageHit> {
         let index = page as usize;
-        let walk = self.pages().get(index)?;
-        if !x.is_finite() || !y.is_finite() {
+        if index >= self.document.pages().len() || !x.is_finite() || !y.is_finite() {
             return None;
         }
+        // Only the clicked page, with everything a click can meet.
+        let walk = self.walk(index, &mut self.spans(), true);
         let click = point(x, y);
         let mut hit = PageHit::default();
         let link = walk
