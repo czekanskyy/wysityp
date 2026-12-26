@@ -568,8 +568,9 @@ impl Walk {
         });
     }
 
-    /// Group the letters of the note into page lines. A line goes on across
-    /// a wide gap only between letters that are neighbours in the source.
+    /// Group the letters of the note into page lines: near the same baseline
+    /// and no further apart than a column gutter. A justified space counts
+    /// its stretch in its width, so it leaves no gap.
     fn make_lines(&mut self, text: &str) {
         let mut lines: Vec<Line> = Vec::new();
         for (index, item) in self.items.iter().enumerate() {
@@ -583,14 +584,8 @@ impl Walk {
                 if (baseline - line.baseline).abs() >= 0.6 * size {
                     return false;
                 }
-                if bounds.left <= line.bounds.right + 1.5 * size
+                bounds.left <= line.bounds.right + 1.5 * size
                     && bounds.right >= line.bounds.left - 1.5 * size
-                {
-                    return true;
-                }
-                let last = line.items.last().map(|&at| &self.items[at].origin);
-                matches!(last, Some(Origin::Note(before))
-                    if bounds.left >= line.bounds.right && neighbours(text, before.end, range.start))
             };
             let found = lines.iter().rposition(joins);
             match found {
@@ -628,15 +623,6 @@ impl Walk {
         });
         self.lines = lines;
     }
-}
-
-/// Whether two places of the source are so close that nothing but spaces and
-/// marks of style lie between them.
-fn neighbours(text: &str, end: usize, start: usize) -> bool {
-    start.checked_sub(end).is_some_and(|far| far <= 40)
-        && text
-            .get(end..start)
-            .is_some_and(|between| !between.contains([',', '(']) && !between.contains("\n\n"))
 }
 
 /// An occurrence of something on a page: the page and the item.
@@ -2528,6 +2514,23 @@ Przed *mocnym* słowem.\n\
         assert_eq!(hit.file.as_deref(), Some("@preview/wysipkg:0.1.0/lib.typ"));
     }
 
+    // covers: spec 0027, `.typ` without regard to case
+    #[test]
+    fn a_note_with_an_upper_case_ending_answers_lookups() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let request = TypesetRequest {
+            source: "Ala\n".to_string(),
+            revision: 1,
+            caret: Some(1),
+            ..TypesetRequest::default()
+        };
+        let result = engine
+            .typeset(dir.path(), "Note.TYP", &request, &PdfDefaults::default())
+            .unwrap();
+        assert!(result.caret.and_then(|caret| caret.place).is_some());
+    }
+
     // covers: hostile input, a dash pattern is never expanded by a click
     #[test]
     fn a_click_on_a_line_with_a_tiny_dash_answers_quickly() {
@@ -2619,6 +2622,8 @@ Przed *mocnym* słowem.\n\
             step(&seen, first.offset.unwrap() as u32, MoveStep::LineEnd, None).offset
         };
         assert_eq!(end("ab#super[2] cd\n"), 14);
+        // The raised `2` ends at 10.
+        assert_eq!(end("ab#super[2]\n"), 10);
         assert_eq!(end("ab $1/2$ cd\n"), 11);
         // Two lines of 32 and 30 bytes of rules before `ab cd`.
         let wide = "#set par(justify: true)\n#set page(width: 200pt, margin: 10pt)\n";
@@ -2642,6 +2647,9 @@ Przed *mocnym* słowem.\n\
         assert_eq!(down.offset, 7);
         let further = step(&seen, 7, MoveStep::Down, Some(down.x));
         assert_eq!(further.offset, 12);
+        assert_eq!(step(&seen, 7, MoveStep::LineStart, None).offset, 7);
+        let marker = seen.click_at(0, LEFT + 1.0, down.place.unwrap().y + 4.0);
+        assert_eq!(offset_of(marker), Some(7));
         // ab 0..2, the empty line starts at 3, cd 4..6.
         let seen = Seen::new("ab\n\ncd\n");
         assert_eq!(step(&seen, 3, MoveStep::Up, Some(LEFT)).offset, 0);

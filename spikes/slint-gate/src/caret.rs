@@ -4,7 +4,6 @@
 
 use std::collections::HashMap;
 
-use typst::World;
 use typst_library::layout::{Frame, FrameItem, Point, Transform};
 use typst_syntax::{Source, Span, SyntaxKind};
 
@@ -82,8 +81,11 @@ impl Walk<'_> {
 /// which skips the outline.
 pub fn locate(engine: &Engine, revision: u32, offset: u32) -> Option<Caret> {
     let shown = engine.shown().filter(|shown| shown.revision == revision)?;
-    let source = shown.source(shown.main()).ok()?;
-    let fallback = engine.page_caret(revision, offset);
+    let source = shown.note_source()?.clone();
+    let fallback = engine
+        .page_caret(revision, offset, None)
+        .ok()
+        .and_then(|caret| caret.place);
     let pages = shown.document.pages();
     let hint = fallback.as_ref().map(|place| place.page as usize);
     let order = hint
@@ -113,7 +115,8 @@ pub fn locate(engine: &Engine, revision: u32, offset: u32) -> Option<Caret> {
     fallback.map(|place| Caret {
         page: place.page,
         x: place.x,
-        y: place.y,
+        // The place is the top of a caret, this wants its baseline.
+        y: place.y + place.height * 0.78,
         size: 11.0,
     })
 }

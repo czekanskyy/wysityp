@@ -194,7 +194,8 @@ impl Worker {
         if !whole.is_empty() {
             let again = self
                 .engine
-                .page_pixels(self.shown, &whole, self.view.density);
+                .page_pixels(self.shown, &whole, self.view.density)
+                .unwrap_or_default();
             self.patch(&again.patches, &again.pixels, answer);
         }
     }
@@ -235,6 +236,9 @@ impl Worker {
             last: job.view.last,
             held,
             density: job.view.density,
+            near: None,
+            settled: true,
+            ticket: None,
         };
         let mut answer = Answer {
             keys: job.keys,
@@ -306,7 +310,10 @@ impl Worker {
             })
             .collect();
         if !missing.is_empty() {
-            let drawn = self.engine.page_pixels(self.shown, &missing, view.density);
+            let drawn = self
+                .engine
+                .page_pixels(self.shown, &missing, view.density)
+                .unwrap_or_default();
             self.patch(&drawn.patches, &drawn.pixels, &mut answer);
         }
         self.forget(&mut answer);
@@ -318,6 +325,8 @@ impl Worker {
             hit: self
                 .engine
                 .page_hit(revision, page, x, y)
+                .ok()
+                .flatten()
                 .map(|hit| Clicked {
                     hit,
                     source: self.source.clone(),
@@ -333,7 +342,8 @@ impl Worker {
             .collect();
         let whole = self
             .engine
-            .page_pixels(self.shown, &pages, self.view.density);
+            .page_pixels(self.shown, &pages, self.view.density)
+            .unwrap_or_default();
         let mut at = 0;
         let mut lines = Vec::new();
         for patch in &whole.patches {
