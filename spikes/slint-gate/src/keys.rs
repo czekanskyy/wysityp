@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::bench::{Run, on_app};
 use crate::page::view::Report;
-use crate::win32;
+use crate::win32::{self, Stroke};
 
 const PHRASE: &str = "zażółć gęślą jaźń";
 /// The Polish programmer's layout.
@@ -31,11 +31,14 @@ fn after_tilde(letter: char) -> Option<char> {
     })
 }
 
-/// Press one character's key with its modifiers, only while the prototype is
-/// the window that gets the keys.
-fn press(window: isize, character: char) -> Result<(), String> {
-    let (key, state) = win32::key_of(character, win32::layout_of(window))
-        .ok_or_else(|| format!("the layout has no key for {character:?}"))?;
+/// The presses and releases of one character: its modifiers down, its key,
+/// and the modifiers up.
+pub fn strokes(key: u16, state: u8) -> Vec<Stroke> {
+    let stroke = |key, down, extended| Stroke {
+        key,
+        down,
+        extended,
+    };
     let mut held = Vec::new();
     if state & 1 != 0 {
         held.push((SHIFT, false));
@@ -47,20 +50,36 @@ fn press(window: isize, character: char) -> Result<(), String> {
     if state & 4 != 0 {
         held.push((RIGHT_ALT, true));
     }
-    if !win32::is_front(window) {
-        return Err("stopped: the prototype's window is not in front".to_string());
-    }
-    let mut sent = held
+    let mut strokes: Vec<Stroke> = held
         .iter()
-        .all(|&(key, extended)| win32::send_key(key, true, extended));
-    sent &= win32::send_key(key, true, false);
-    sent &= win32::send_key(key, false, false);
-    for &(key, extended) in held.iter().rev() {
-        sent &= win32::send_key(key, false, extended);
+        .map(|&(key, extended)| stroke(key, true, extended))
+        .collect();
+    strokes.push(stroke(key, true, false));
+    strokes.push(stroke(key, false, false));
+    strokes.extend(
+        held.iter()
+            .rev()
+            .map(|&(key, extended)| stroke(key, false, extended)),
+    );
+    strokes
+}
+
+/// Send one character's key, only while `window` is the one that gets the
+/// keys.
+pub fn press(window: isize, character: char) -> Result<(), String> {
+    let (key, state) = win32::key_of(character, win32::layout_of(window))
+        .ok_or_else(|| format!("the layout has no key for {character:?}"))?;
+    let strokes = strokes(key, state);
+    if !win32::is_front(window) {
+        return Err("stopped: the window is not in front".to_string());
     }
-    std::thread::sleep(Duration::from_millis(40));
-    sent.then_some(())
-        .ok_or_else(|| "a key could not be sent".to_string())
+    if win32::send(&strokes) < strokes.len() {
+        // Let no modifier stay down.
+        let ups: Vec<Stroke> = strokes.into_iter().filter(|stroke| !stroke.down).collect();
+        win32::send(&ups);
+        return Err("a key could not be sent".to_string());
+    }
+    Ok(())
 }
 
 pub fn run(reports: Receiver<Report>) -> Result<(), String> {
@@ -79,17 +98,22 @@ pub fn run(reports: Receiver<Report>) -> Result<(), String> {
     }
     let (before, at) = on_app(|app| (app.text.clone(), app.caret))?;
 
+    let slowly = |character| {
+        press(window, character)?;
+        std::thread::sleep(Duration::from_millis(40));
+        Ok::<_, String>(())
+    };
     for letter in PHRASE.chars() {
-        press(window, letter)?;
+        slowly(letter)?;
     }
-    press(window, ' ')?;
+    slowly(' ')?;
     for letter in PHRASE.chars() {
         match after_tilde(letter) {
             Some(base) => {
-                press(window, '~')?;
-                press(window, base)?;
+                slowly('~')?;
+                slowly(base)?;
             }
-            None => press(window, letter)?,
+            None => slowly(letter)?,
         }
     }
     std::thread::sleep(Duration::from_secs(1));
@@ -108,5 +132,30 @@ pub fn run(reports: Receiver<Report>) -> Result<(), String> {
         Ok(())
     } else {
         Err("the document differs from the expected text".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modifiers_go_down_before_the_key_and_up_after_it_in_reverse() {
+        // AltGr with Z: Ctrl and right Alt, which is an extended key.
+        let sent: Vec<(u16, bool, bool)> = strokes(0x5A, 6)
+            .into_iter()
+            .map(|stroke| (stroke.key, stroke.down, stroke.extended))
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                (0x11, true, false),
+                (0xA5, true, true),
+                (0x5A, true, false),
+                (0x5A, false, false),
+                (0xA5, false, true),
+                (0x11, false, false),
+            ]
+        );
     }
 }

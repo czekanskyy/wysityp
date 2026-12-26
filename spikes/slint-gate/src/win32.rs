@@ -167,29 +167,43 @@ pub fn key_of(character: char, layout: usize) -> Option<(u16, u8)> {
     (found != -1).then_some(((found & 0xff) as u16, (found >> 8) as u8))
 }
 
-/// Press or release one key, for whichever window is in front.
-pub fn send_key(key: u16, down: bool, extended: bool) -> bool {
-    // SAFETY: reads the tables of the current layout.
-    let scan = unsafe { MapVirtualKeyW(u32::from(key), MAPVK_VK_TO_VSC) } as u16;
-    let mut flags = Default::default();
-    if extended {
-        flags |= KEYEVENTF_EXTENDEDKEY;
-    }
-    if !down {
-        flags |= KEYEVENTF_KEYUP;
-    }
-    let input = INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: VIRTUAL_KEY(key),
-                wScan: scan,
-                dwFlags: flags,
-                time: 0,
-                dwExtraInfo: 0,
-            },
-        },
-    };
-    // SAFETY: one whole `INPUT`, with its size.
-    unsafe { SendInput(&[input], size_of::<INPUT>() as i32) == 1 }
+/// One press or release of a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stroke {
+    pub key: u16,
+    pub down: bool,
+    pub extended: bool,
+}
+
+/// Send the strokes in one call, to whichever window is in front, so that no
+/// other input comes between them. Answers with how many went in.
+pub fn send(strokes: &[Stroke]) -> usize {
+    let inputs: Vec<INPUT> = strokes
+        .iter()
+        .map(|stroke| {
+            // SAFETY: reads the tables of the current layout.
+            let scan = unsafe { MapVirtualKeyW(u32::from(stroke.key), MAPVK_VK_TO_VSC) } as u16;
+            let mut flags = Default::default();
+            if stroke.extended {
+                flags |= KEYEVENTF_EXTENDEDKEY;
+            }
+            if !stroke.down {
+                flags |= KEYEVENTF_KEYUP;
+            }
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VIRTUAL_KEY(stroke.key),
+                        wScan: scan,
+                        dwFlags: flags,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            }
+        })
+        .collect();
+    // SAFETY: whole `INPUT`s, with the size of one.
+    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) as usize }
 }
