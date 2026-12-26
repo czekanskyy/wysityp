@@ -11,9 +11,11 @@ use std::sync::{Arc, OnceLock};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use typst_layout::PagedDocument;
-use typst_library::introspection::Tag;
+use typst_library::foundations::Content;
+use typst_library::introspection::{Location, Tag};
 use typst_library::layout::{Abs, Frame, FrameItem, Point, Size, Transform};
-use typst_library::model::Destination;
+use typst_library::model::{Destination, EnumElem, ListElem};
+use typst_library::pdf::{PdfMarkerTag, PdfMarkerTagKind};
 use typst_library::visualize::{Curve, CurveItem, FillRule, FixedStroke, Geometry, Shape};
 use typst_syntax::{FileId, LinkedNode, Source, Span, SyntaxKind, VirtualRoot};
 
@@ -333,12 +335,34 @@ struct Walk {
     items: Vec<Item>,
     links: Vec<(Transform, Point, Size, Destination)>,
     lines: Vec<Line>,
-    /// Empty bodies of list items, as positions on the page.
-    bodies: Vec<(Point, Transform)>,
+    /// Empty bodies of list items of the note, with their source.
+    bodies: Vec<(Range<usize>, Point, Transform)>,
     /// Where each heading starts, with its source.
     headings: Vec<(Range<usize>, Point, Transform)>,
     /// The left edge of the footer, which is the left margin.
     margin: Option<f64>,
+}
+
+/// A list whose end the walk has not reached, with the spans of the items
+/// whose bodies are still to come. A list can go on over a page break.
+struct OpenList {
+    location: Option<Location>,
+    items: std::vec::IntoIter<Span>,
+}
+
+impl OpenList {
+    fn new(content: &Content) -> Option<Self> {
+        let items: Vec<Span> = if let Some(list) = content.to_packed::<ListElem>() {
+            list.children.iter().map(|item| item.span()).collect()
+        } else {
+            let list = content.to_packed::<EnumElem>()?;
+            list.children.iter().map(|item| item.span()).collect()
+        };
+        Some(Self {
+            location: content.location(),
+            items: items.into_iter(),
+        })
+    }
 }
 
 /// The bytes of a node, and whether glyphs add their offset to its start.
@@ -414,7 +438,14 @@ fn finite(t: Transform) -> bool {
 }
 
 impl Walk {
-    fn frame(&mut self, frame: &Frame, to_page: Transform, clips: &Clips, spans: &mut Spans) {
+    fn frame(
+        &mut self,
+        frame: &Frame,
+        to_page: Transform,
+        clips: &Clips,
+        spans: &mut Spans,
+        lists: &mut Vec<OpenList>,
+    ) {
         let Some(back) = to_page.invert().filter(|back| finite(*back)) else {
             return;
         };
@@ -443,7 +474,7 @@ impl Walk {
                         };
                         Arc::make_mut(&mut around).push((back, clip.clone()));
                     }
-                    self.frame(&group.frame, inner, &around, spans);
+                    self.frame(&group.frame, inner, &around, spans, lists);
                 }
                 FrameItem::Text(text) => {
                     let size = text.size.to_pt();
@@ -492,11 +523,20 @@ impl Walk {
                     self.links.push((back, *at, *size, destination.clone()));
                 }
                 FrameItem::Tag(Tag::Start(content, _)) => match content.func().name() {
-                    // A body that ends as soon as it starts draws nothing.
+                    "list" | "enum" => lists.extend(OpenList::new(content)),
                     "pdf-marker-tag"
-                        if matches!(items.peek(), Some((_, FrameItem::Tag(Tag::End(..))))) =>
+                        if content
+                            .to_packed::<PdfMarkerTag>()
+                            .is_some_and(|tag| tag.kind == PdfMarkerTagKind::ListItemBody) =>
                     {
-                        self.bodies.push((*at, to_page));
+                        // One body for each item of the innermost list.
+                        let span = lists.last_mut().and_then(|list| list.items.next());
+                        // A body that ends as soon as it starts draws nothing.
+                        if matches!(items.peek(), Some((_, FrameItem::Tag(Tag::End(..)))))
+                            && let Some(Origin::Note(range)) = span.map(|span| spans.origin(span))
+                        {
+                            self.bodies.push((range, *at, to_page));
+                        }
                     }
                     "heading" => {
                         if let Origin::Note(range) = spans.origin(content.span()) {
@@ -509,7 +549,13 @@ impl Walk {
                     }
                     _ => {}
                 },
-                FrameItem::Shape(..) | FrameItem::Link(..) | FrameItem::Tag(_) => {}
+                FrameItem::Tag(Tag::End(location, ..)) => {
+                    let ended = |list: &OpenList| list.location == Some(*location);
+                    if let Some(at) = lists.iter().rposition(ended) {
+                        lists.truncate(at);
+                    }
+                }
+                FrameItem::Shape(..) | FrameItem::Link(..) => {}
             }
         }
     }
@@ -722,7 +768,7 @@ impl Shown {
         self.note_source().map_or("", |source| source.text())
     }
 
-    fn walk(&self, page: usize, spans: &mut Spans, click: bool) -> Walk {
+    fn walk(&self, page: usize, spans: &mut Spans, lists: &mut Vec<OpenList>, click: bool) -> Walk {
         let mut walk = Walk {
             click,
             ..Walk::default()
@@ -733,6 +779,7 @@ impl Shown {
                 Transform::identity(),
                 &Clips::default(),
                 spans,
+                lists,
             );
         }
         walk
@@ -759,15 +806,16 @@ impl Shown {
             if let Some(source) = self.note_source() {
                 empty_elements(&LinkedNode::new(source.root()), &mut items, &mut headings);
             }
-            let mut items = items.into_iter();
             let mut spans = self.spans();
+            let mut lists = Vec::new();
             (0..self.document.pages().len())
                 .map(|page| {
-                    let mut walk = self.walk(page, &mut spans, false);
-                    for (at, to_page) in std::mem::take(&mut walk.bodies) {
-                        if let Some(start) = items.next() {
-                            let end = source_line(text, start).1;
-                            walk.empty(at, to_page, start..end, SIZE, false);
+                    let mut walk = self.walk(page, &mut spans, &mut lists, false);
+                    for (range, at, to_page) in std::mem::take(&mut walk.bodies) {
+                        // Only an item written empty has a place of its own.
+                        if items.binary_search(&range.start).is_ok() {
+                            let end = source_line(text, range.start).1;
+                            walk.empty(at, to_page, range.start..end, SIZE, false);
                         }
                     }
                     for (range, at, to_page) in std::mem::take(&mut walk.headings) {
@@ -1101,7 +1149,7 @@ impl Shown {
             return None;
         }
         // Only the clicked page, with everything a click can meet.
-        let walk = self.walk(index, &mut self.spans(), true);
+        let walk = self.walk(index, &mut self.spans(), &mut Vec::new(), true);
         let click = point(x, y);
         let mut hit = PageHit::default();
         let link = walk
