@@ -21,6 +21,8 @@ const GAP: f64 = 16.0;
 /// Where the time of one letter went, in milliseconds.
 #[derive(Debug, Clone, Copy)]
 pub struct Sample {
+    /// When the key was pressed. It tells one letter from another.
+    pub key: Instant,
     pub total: f64,
     pub wait: f64,
     pub compile: f64,
@@ -127,6 +129,7 @@ fn screen_thread(reports: Option<Sender<Report>>) -> Sender<(Vec<Pending>, Insta
                     continue;
                 };
                 samples.extend(pending.keys.iter().map(|&key| Sample {
+                    key,
                     total: millis(key, on_screen),
                     wait: millis(key, timings.started),
                     compile: timings.compile,
@@ -579,6 +582,15 @@ impl App {
             self.show_line();
             self.send(Msg::Caret { offset: at as u32 });
         }
+    }
+
+    /// What a run that stopped was waiting for.
+    pub fn waiting(&self) -> String {
+        format!(
+            "{} pictures wait for a frame and {} for a page",
+            self.awaiting.len(),
+            self.held_back.len()
+        )
     }
 
     fn await_frame(&mut self, mut pending: Pending) {

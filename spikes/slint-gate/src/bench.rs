@@ -70,6 +70,8 @@ pub struct Run {
     token: u64,
     /// Checks that found the window not in front.
     hidden: u32,
+    /// Samples of keys this run did not type.
+    strange: usize,
 }
 
 impl Run {
@@ -87,14 +89,15 @@ impl Run {
             window,
             token: 0,
             hidden: 0,
+            strange: 0,
         })
     }
 
     fn report(&mut self) -> Result<Report, String> {
-        let report = self
-            .reports
-            .recv_timeout(PATIENCE)
-            .map_err(|_| "no picture came to the screen".to_string())?;
+        let report = self.reports.recv_timeout(PATIENCE).map_err(|_| {
+            let state = on_app(|app| app.waiting()).unwrap_or_else(|error| error);
+            format!("no picture came to the screen: {state}")
+        })?;
         match &report.failure {
             Some(failure) => Err(format!("a sample cannot be counted: {failure}")),
             None => Ok(report),
@@ -111,25 +114,31 @@ impl Run {
         on_app(move |app| ask(app, token))?;
         loop {
             let report = self.report()?;
+            // The letters of this run were waited for before.
+            self.strange += report.samples.len();
             if report.tokens.contains(&token) {
                 return Ok(report);
             }
         }
     }
 
-    /// Wait until this many letters are on screen.
-    fn samples(&mut self, count: usize) -> Result<Vec<Sample>, String> {
+    /// Wait until the letters typed at these times are on screen. A key of
+    /// someone else must not count as one of them: the run would then stay a
+    /// letter ahead of the screen.
+    fn samples(&mut self, mut keys: Vec<Instant>) -> Result<Vec<Sample>, String> {
         let mut samples = Vec::new();
-        while samples.len() < count {
-            samples.extend(self.report()?.samples);
+        while !keys.is_empty() {
+            let (own, strange) = own(&mut keys, self.report()?.samples);
+            samples.extend(own);
+            self.strange += strange;
         }
         Ok(samples)
     }
 
     fn letter(&mut self, letter: char) -> Result<Sample, String> {
         self.check_front();
-        type_letter(letter)?;
-        Ok(self.samples(1)?[0])
+        let key = type_letter(letter)?;
+        Ok(self.samples(vec![key])?[0])
     }
 
     fn check_front(&mut self) {
@@ -230,7 +239,7 @@ impl Run {
                 }
             }
             times.push(key.elapsed().as_secs_f64() * 1000.0);
-            self.samples(1)?;
+            self.samples(vec![key])?;
         }
         Ok(times)
     }
@@ -245,6 +254,19 @@ impl Run {
             .recv_timeout(PATIENCE)
             .map_err(|_| "no comparison came".to_string())
     }
+}
+
+/// Take the samples of the keys in `waiting`, and those keys off the list.
+/// The number is that of samples of keys this run did not type.
+fn own(waiting: &mut Vec<Instant>, samples: Vec<Sample>) -> (Vec<Sample>, usize) {
+    let all = samples.len();
+    let mut own = samples;
+    own.retain(|sample| {
+        let at = waiting.iter().position(|key| *key == sample.key);
+        at.map(|at| waiting.remove(at)).is_some()
+    });
+    let strange = all - own.len();
+    (own, strange)
 }
 
 type Stage = (&'static str, fn(&Sample) -> f64);
@@ -325,14 +347,15 @@ fn one_density(run: &mut Run, density: Option<f64>, out: &mut String) -> Result<
         }
         singles.push((heading.clone(), single));
 
+        let mut keys = Vec::new();
         let start = Instant::now();
         for (index, &letter) in phrase.iter().take(BURST).enumerate() {
             let due = start + Duration::from_millis(100) * index as u32;
             std::thread::sleep(due.saturating_duration_since(Instant::now()));
             run.check_front();
-            type_letter(letter)?;
+            keys.push(type_letter(letter)?);
         }
-        bursts.push((heading, run.samples(BURST)?));
+        bursts.push((heading, run.samples(keys)?));
 
         if name == "last" {
             checks.insert("cross", cell(&run.cross_check()?));
@@ -398,11 +421,13 @@ pub fn run(
     let header = format!(
         "## The window\n\n- Inner size {} x {} physical pixels, scale factor {factor}, {pages} pages.\n\
          - Forced redraws came every {} ms (median of 60).\n\
-         - Not in front at {} checks, lost the focus {unfocused} times.\n",
+         - Not in front at {} checks, lost the focus {unfocused} times.\n\
+         - Keys typed by someone else, in no table: {}.\n",
         size.width,
         size.height,
         number(frames),
         run.hidden,
+        run.strange,
     );
     let report = format!("{header}{text}");
     println!("{report}");
@@ -410,4 +435,59 @@ pub fn run(
         std::fs::write(&path, &report).map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(key: Instant) -> Sample {
+        Sample {
+            key,
+            total: 0.0,
+            wait: 0.0,
+            compile: 0.0,
+            draw: 0.0,
+            other: 0.0,
+            strips: 0.0,
+            back: 0.0,
+            paint: 0.0,
+            screen: 0.0,
+            kilobytes: 0.0,
+            missed: false,
+        }
+    }
+
+    fn keys(samples: &[Sample]) -> Vec<Instant> {
+        samples.iter().map(|sample| sample.key).collect()
+    }
+
+    #[test]
+    fn a_key_typed_by_someone_else_does_not_stand_in_for_a_letter() {
+        let stranger = Instant::now();
+        let letter = stranger + Duration::from_millis(5);
+        let mut waiting = vec![letter];
+
+        let (samples, strange) = own(&mut waiting, vec![sample(stranger)]);
+        assert_eq!((keys(&samples), strange), (vec![], 1));
+        assert_eq!(waiting, [letter]);
+
+        let (samples, strange) = own(&mut waiting, vec![sample(letter)]);
+        assert_eq!((keys(&samples), strange), (vec![letter], 0));
+        assert!(waiting.is_empty());
+    }
+
+    #[test]
+    fn letters_that_came_in_one_picture_are_all_taken() {
+        let first = Instant::now();
+        let [stranger, second, third] = [1, 2, 3].map(|ms| first + Duration::from_millis(ms));
+        let mut waiting = vec![first, second, third];
+
+        let (samples, strange) = own(
+            &mut waiting,
+            vec![sample(first), sample(stranger), sample(second)],
+        );
+        assert_eq!((keys(&samples), strange), (vec![first, second], 1));
+        assert_eq!(waiting, [third]);
+    }
 }
