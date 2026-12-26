@@ -2,8 +2,8 @@
 //! of the Tauri app, from outside. It sends plain letters to the one window of
 //! that process with `SendInput`, and times each from the send to the first
 //! changed pixel of the window's client area, read from the screen. A title
-//! would not do: the real app has the title of its prototype. Only a release
-//! build out of a `target` folder is taken, so close the real app if it is one.
+//! would not do: the real app has the title of its prototype. Any program that
+//! is not one of the two prototypes is refused.
 //!
 //! The caret has to be in the note already, at the same place in both.
 
@@ -63,24 +63,22 @@ fn only(found: &[isize], process: u32) -> Result<isize, String> {
     }
 }
 
-/// Whether a program is a release build of one of the two prototypes. It keeps
-/// the letters out of the installed app and out of any other program.
-fn is_build(program: &Path) -> bool {
-    let named = |path: Option<&Path>, name: &str| {
-        path.and_then(Path::file_name)
-            .is_some_and(|found| found.eq_ignore_ascii_case(name))
-    };
-    let folder = program.parent();
-    (named(Some(program), "slint-gate.exe") || named(Some(program), "wysityp.exe"))
-        && named(folder, "release")
-        && named(folder.and_then(Path::parent), "target")
+/// The identifier of the Tauri prototype, which Tauri builds into the program.
+/// The real app has `app.wysityp`, and may lie at the same path.
+const MARK: &[u8] = b"app.wysityp.prototype";
+
+/// Whether a program is one of the two prototypes. It keeps the letters out of
+/// the real app and out of any other program.
+fn is_prototype(program: &Path, content: &[u8]) -> bool {
+    program.ends_with("slint-gate.exe") || content.windows(MARK.len()).any(|at| at == MARK)
 }
 
 pub fn target(process: u32) -> Result<isize, String> {
     let program = win32::program_of(process)?;
-    if !is_build(&program) {
+    let content = std::fs::read(&program).map_err(|error| error.to_string())?;
+    if !is_prototype(&program, &content) {
         return Err(format!(
-            "process {process} is not a release build of a prototype: {}",
+            "process {process} is not a prototype: {}",
             program.display()
         ));
     }
@@ -183,17 +181,16 @@ mod tests {
     }
 
     #[test]
-    fn only_a_release_build_of_a_prototype_is_typed_into() {
-        let build = |path: &str| is_build(Path::new(path));
-        assert!(build(
-            r"C:\dev\app\spikes\slint-gate\target\release\slint-gate.exe"
+    fn only_a_prototype_is_typed_into() {
+        // The prototype and the real app are built to the same path.
+        let app = Path::new(r"C:\dev\app\src-tauri\target\release\wysityp.exe");
+        assert!(is_prototype(app, b"\0app.wysityp.prototypemain\0"));
+        assert!(!is_prototype(app, b"\0app.wysitypmain\0app.wysityp.next\0"));
+        assert!(!is_prototype(app, b""));
+        assert!(is_prototype(
+            Path::new(r"C:\dev\app\spikes\slint-gate\target\release\slint-gate.exe"),
+            b""
         ));
-        assert!(build(r"C:\dev\app\src-tauri\target\release\WYSITyp.exe"));
-        // The installed app, and the one of `tauri dev`.
-        assert!(!build(r"C:\Users\a\AppData\Local\WYSITyp\wysityp.exe"));
-        assert!(!build(r"C:\dev\app\src-tauri\target\debug\wysityp.exe"));
-        assert!(!build(r"C:\dev\other\target\release\editor.exe"));
-        assert!(!build(r"C:\release\wysityp.exe"));
-        assert!(!build("wysityp.exe"));
+        assert!(!is_prototype(Path::new(r"C:\Windows\notepad.exe"), b"\0"));
     }
 }

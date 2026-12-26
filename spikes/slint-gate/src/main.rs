@@ -82,8 +82,8 @@ fn remove_root(root: &Path) {
 fn watchdog(limit: Duration, tidy: impl FnOnce() + Send + 'static) {
     std::thread::spawn(move || {
         std::thread::sleep(limit);
-        eprintln!("stopped: the run passed its time limit");
         tidy();
+        eprintln!("stopped: the run passed its time limit");
         std::process::exit(2);
     });
 }
