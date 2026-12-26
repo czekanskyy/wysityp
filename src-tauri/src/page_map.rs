@@ -960,12 +960,9 @@ impl Shown {
             let along = letter.width + gap.len() as f64 * letter.space;
             return Some(self.caret_beside(prev, along, item));
         }
+        // An offset that touches a neighbour was answered before this, so here
+        // both sides of a marker are the same place on the page.
         match (prev_here, next_here) {
-            (Some(prev), Some(next)) => Some(if offset - reached < begins - offset {
-                self.caret_on(prev, 1.0)
-            } else {
-                self.caret_on(next, 0.0)
-            }),
             (_, Some(next)) => Some(self.caret_on(next, 0.0)),
             (Some(prev), None) => Some(self.caret_on(prev, 1.0)),
             (None, None) => Some(self.on_empty_line(offset, prev, next)),
