@@ -229,8 +229,8 @@ impl<S: Letter> Run<S> {
     }
 
     /// The burst without letters: a frame asked for at such moments that shows
-    /// nothing new, until presented and until the screen. No editor on Slint can
-    /// be faster than this.
+    /// nothing new, until presented and until the screen: what a frame takes
+    /// without any editing.
     pub fn empty_burst(&mut self, late: impl Fn() -> Duration) -> Result<Vec<(f64, f64)>, String> {
         let mut times = Vec::new();
         let start = Instant::now();

@@ -6,11 +6,13 @@ verdict.
 
 ## The page (task 2)
 
-**For single letters the page part of D1 holds on this machine in the median of every run, and in
-the 95th percentile of 12 of the 21 full runs listed below. One of the 12, check 14, is on the line:
-its 66 ms is a rounded figure, as are Tauri's. Of the other nine, one had a fault of the benchmark,
-and what slowed the rest is open.** The Slint prototype and the page of the Tauri app were measured
-in one session on the same note. Where rounds **A** and **B** are named below, they are two rounds
+**For single letters the page part of D1 holds on this machine in the median of all 21 full runs of
+task 2, and in the 95th percentile of 12 of them. One of the 12, check 14, is on the line: its 66 ms
+is a rounded figure, as are Tauri's. Of the other nine, one had a fault of the benchmark, and what
+slowed the rest is open. Three later runs, made with task 3, are under
+[The page again](#the-page-again). One of them, under load, is over 66 ms in the median too, with 93 /
+108 ms at 2 pixels per point.** The Slint prototype and the page of the Tauri app were measured in one
+session on the same note. Where rounds **A** and **B** are named below, they are two rounds
 of Tauri, then Slint. They were chosen after the runs, when their numbers were known, by the load
 samples and the driver log: the two rounds with the fewest compiler samples and the fewest signs of
 another window in front.
@@ -224,7 +226,10 @@ Two probes of the prototype on the later code, at 1.33, gave 62 / 72 / 84 and, o
 - The benchmark method of Task 2a in both: three places (first, middle, last page), 11 warm up
   characters, 240 characters of `zażółć gęślą jaźń ` one at a time, then a burst of 60 at 10 a
   second.
-- **Key press** in Slint is just before the letter is dispatched to the window as a Slint key event.
+- **Key press** in Slint is just before the letter is dispatched to the window as a Slint key event, on
+  the UI thread. A wait for a busy UI thread before that was missing in all runs of this part. Task 3
+  moved the start before it (commit `922057f`). In the source editor the wait was 0.1 to 0.2 ms in the
+  median.
   In the Tauri app it is the insert into CodeMirror. The probe is the only measure that includes the
   way through Windows.
 - **On screen** in Slint is the first return of `DwmFlush` that began after the draw with the new
@@ -414,10 +419,11 @@ percentile / maximum.
 ## The source editor (task 3)
 
 **Our own part of a typed letter, from the key press until the finished frame is handed to Windows,
-stayed at or under 15 ms at the 95th percentile in every figure of the thirteen full runs. Until the
-letter is on the screen, single letters took 14 to 15 ms and a burst 17 to 27 ms. So on the first
-clock the 16 ms of D1 hold. On the second they hold for single letters and not for the burst. D1 does
-not say which clock it means.** That is for task 4 and the user to settle. No verdict is given here.
+took at most 15 ms at the 95th percentile in each of the thirteen full runs, over all places together.
+One place of the slowest run came to 16 ms, rounded. Until the letter is on the screen, single letters
+took 14 to 15 ms and a burst 17 to 27 ms. So on the first clock the 16 ms of D1 hold. On the second
+they hold for single letters, except at 10 of 156 places, and not for the burst. D1 does not say which
+clock it means.** That is for task 4 and the user to settle. No verdict is given here.
 
 | Runs 9 to 13, median / 95th percentile, all places | Single letters | Burst |
 |---|---|---|
@@ -429,13 +435,16 @@ not say which clock it means.** That is for task 4 and the user to settle. No ve
 **The second clock contains the screen.** It shows a frame every 13.3 ms (75 Hz), and a finished frame
 waits for its turn: up to 16 ms at the 95th percentile, and 20 ms at worst. The last two rows were
 asked for at the moments of the burst, with the engine at rest. They hold Slint's draw of the window
-and the wait, and no editing. To the screen their 95th percentile is above 16 ms in 7 of 10 figures,
-so in this window, on this screen, no editor could keep a burst under 16 ms there. At 60 Hz a frame
+and the wait, and no editing. To the screen their 95th percentile is 15 to 18 ms over runs 6 to 13,
+and above 16 ms in 10 of 16 figures. So a frame alone uses up about the whole 16 ms on this screen. In
+the calm run 10 it took 16 ms and the burst 18 to 19 ms, so editing added 2 to 3 ms. At 60 Hz a frame
 lasts 16.7 ms.
 
-**Under load it gets close.** The 15 ms come from run 13, at 2 pixels per point with the page live,
-while a compiler of another project held the processor at 89%. At one place of that run it was 16 ms,
-a rounded figure. With no compiler (runs 6 and 10) no burst figure of our own part was above 6.3 ms.
+**Under load our own part gets close to the limit.** The 15 ms, and the place with 16, come from the
+burst of run 13 at 2 pixels per point with the page live, while a compiler of another project ran and
+the processor load was 89%. With no compiler (runs 6 and 10) the burst was at 4.3 to 6.3 ms over all
+places and at most 7.8 at one place. Single letters were at 5.7 to 11 ms in the same two runs, so they
+do not follow the load.
 
 **Letters over the limit.** The slowest letter of our own part was over 16 ms in 15 of the 104 cells,
 with 17 to 33 ms, 13 of them of single letters. How many letters that were is not in the output. To
@@ -629,7 +638,9 @@ to 9 ms above one read and the 95th percentile 13 to 27 ms. So the probe cannot 
 - In the burst each letter is due 0 to 14 ms after a grid of 100 ms, from a fixed seed. 100 ms alone
   is 7.5 frames, and would meet the screen at only two moments of its frame.
 
-**The page again.** Its benchmark shares the clock and the driver, so it ran three more times:
+#### The page again
+
+Its benchmark shares the clock and the driver, so it ran three more times:
 
 | Page run | Single, 1.33 | Burst, 1.33 | Single, 2 | Burst, 2 | Load |
 |---|---|---|---|---|---|
@@ -637,10 +648,12 @@ to 9 ms above one read and the 95th percentile 13 to 27 ms. So the probe cannot 
 | `922057f`, with the clock started earlier | 66 / 93 | 66 / 96 | 93 / 108 | 90 / 110 | a compiler in 35 of 82 samples, median 77%, 100% in the last part with no compiler seen |
 | the same | 40 / 54 | 48 / 55 | 53 / 80 | 58 / 80 | a compiler in 1 of 65 samples, median 25%, maximum 85% |
 
-The second is the slowest page run so far. Its engine took 52 ms for a compile at 2 in the median,
-twice the usual, while the wait for an earlier compile, where the changed clock would show, was 0.7
-ms, and 1.2 ms at the 95th percentile. So it is the load, and it adds to the open question of the
-[page part](#the-page-task-2): task 4 has to measure both apps under the same load.
+The second is the slowest page run so far. It is over the 66 ms of D1 at the 95th percentile at both
+densities, and at 2 also in the median, which no run of task 2 was. Its engine took 52 ms for a
+compile at 2 in the median, twice the usual, while the wait for an earlier compile, where the changed
+clock would show, was 0.7 ms, and 1.2 ms at the 95th percentile. So the load is the likely cause, not
+the clock. The third run is over the limit at 2, at the 95th percentile. Both add to the open question
+of the [page part](#the-page-task-2): task 4 has to measure both apps under the same load.
 
 ```sh
 cd spikes/slint-gate
@@ -653,7 +666,8 @@ powershell -File screen-reader.ps1 -ProcessId <process id> # of a running slint-
 
 ### Real keys and what a screen reader gets
 
-`--source --keys`, the same key presses as [for the page](#real-keys---keys), into the source editor:
+`--source --keys` on the code of `922057f`, the same key presses as [for the page](#real-keys---keys),
+into the source editor:
 
 ```
 layout 04150415
