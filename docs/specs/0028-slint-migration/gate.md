@@ -6,35 +6,46 @@ task 4 writes the verdict.
 
 ## The page (task 2)
 
-**The page part of D1 holds on this machine.** The Slint prototype and the page of the Tauri app
-were measured in one session on the same note. In every run but the disturbed last one, single letters took a
-**median of 40 to 53 ms** and a **95th percentile of 53 to 54 ms** in Slint, against **66 / 66 ms**
-in the Tauri page. That is 13 to 26 ms less in the median.
+**The page part of D1 holds on this machine in runs without a heavy disturbance. Under load it is
+open.** The Slint prototype and the page of the Tauri app were measured in one session on the same
+note. Where rounds **A** and **B** are named below, they are two rounds of Tauri, then Slint. They
+were chosen after the runs, when their numbers were known, by the load samples and the driver log:
+the two rounds with the fewest compiler samples and the fewest signs of another window in front.
 
-Single letters flatter the difference: each key goes out right after the previous picture is on
-screen, in both apps, so both are locked to the refresh of the screen and the totals gather on whole
-frames. The two measures closer to a real key show a smaller gain:
+**Single letters.** In Slint runs 1 to 4 the median was **40 to 53 ms** and the 95th percentile
+**53 to 54 ms**, at 1.33 and 2 pixels per point. The Tauri page took **66 / 66 ms** in every run.
+In A and B that is 13 to 26 ms less in the median. Single letters are locked to the refresh of the
+screen: each key goes out right after the previous picture is on screen, in both apps, so the totals
+gather on whole frames. Burst and probe are closer to a real key.
 
-- **Burst** of 10 letters a second: Slint is 3 to 6 ms faster in the median and 14 to 18 ms in the
-  95th percentile.
-- **Outside probe**, real key presses at uneven gaps: Slint is 7 to 21 ms faster in the median. The
-  95th percentile is 18 to 25 ms better in three of four comparisons and 14 ms worse in the fourth,
-  during which a compiler of another project was running.
+**Burst of 10 letters a second.** In A and B, Slint was 3 to 6 ms faster in the median and 14 to
+18 ms in the 95th percentile. That does not hold everywhere: in the pair of runs 5, Slint was slower
+in all four burst figures (50 / 75 against 49 / 64 at 1.33, 54 / 80 against 52 / 69 at 2).
 
-The session was not calm (see "Machine and method"). One Slint run with other programs taking the
-foreground reached a 95th percentile of 70 ms at 1.33 and 86 ms at 2, above the limit of 66 ms. All
-runs are listed below.
+**Outside probe**, real key presses at uneven gaps, eight comparisons: Slint was 7 to 21 ms faster
+in the median. Its 95th percentile was 13 to 24 ms better in seven and 14 ms worse in one, during
+which a compiler of another project was running.
 
-The Rust stages cost about the same in both apps this time (36 to 40 ms together). The gain is after
-Rust: transfer to the page, canvas and second animation frame (26 to 30 ms in the medians) became
-handover, upload, draw and `DwmFlush` (5 to 6 ms at 1.33 and 15 ms at 2). The outside probe reads
-both apps by one rule and agrees, so the `DwmFlush` rule does not flatter Slint.
+**Over the limit of 66 ms.** Slint passed it in the 95th percentile of single letters in run 5 (70
+at 1.33, 86 at 2), in one further try (71 at 1.33), and in two checks of the later code (see "All
+benchmark runs"). The Tauri page stayed at 66 / 66 in its own disturbed runs 1, 4 and 5, which were
+not made at the same moments as Slint's. So the tail of Slint under load may be worse than Tauri's.
+This is open: **task 4 has to measure both apps under the same load, and once on a calm machine,
+before its verdict.**
+
+What caused the slow runs is not known. Another window in front does not explain it alone: Slint
+run 4 was not in front at 1766 checks and still gave 40 / 54. A compiler ran during the further try
+(4 of 21 load samples) and is a likely part of it there. No compiler showed in any of the 23
+samples of run 5, with a median load of 37% and a maximum of 68%.
+
+In A and B the Rust stages cost about the same in both apps (36 to 40 ms together). The gain is
+after Rust: transfer to the page, canvas and second animation frame (26 to 30 ms in the medians)
+became handover, upload, draw and `DwmFlush` (5 to 6 ms at 1.33 and 15 ms at 2).
 
 ### Stages of both apps
 
 Median / 95th percentile in milliseconds. 1.33 and 2 are pixels per point. **A** and **B** are two
-rounds of Tauri, then Slint, made between 11:15 and 11:44 with the same builds. They are the rounds
-with the fewest disturbances. A cell is empty where that app has no such stage.
+rounds of Tauri, then Slint, made between 11:15 and 11:44 with the same builds. A cell is empty where that app has no such stage.
 
 #### Single letters, 720 per cell
 
@@ -81,9 +92,12 @@ The stages are medians of their own, so they do not add up exactly to the total.
 
 ### Outside probe
 
-`slint-gate --probe "<window title>"` finds a window by its exact title and sends 100 plain letters
-to it with `SendInput`, checking before each that it is in front and that its client area has stayed
-the same for a moment. Each letter is timed from the send to the first changed pixel of the client
+`slint-gate --probe <process id>` takes the one window of that process that a person can switch to,
+refuses none or more than one, and sends 100 plain letters to it with `SendInput`. Before each it
+checks that this window is in front and still belongs to the process, that no Shift, Ctrl, Alt or
+Windows key is held, and that the client area has stayed the same for a moment. (The runs in the
+table below found the window by its title, which the real app shares with its prototype. They sent
+and timed the letters in the same way.) Each letter is timed from the send to the first changed pixel of the client
 area (1280 x 820), read from the screen. One read takes about 12.7 ms, which is also the resolution.
 The caret was at the same place of the same note in both apps, and a space, not timed, went out
 after every fifth letter. Median / 95th percentile / maximum in milliseconds.
@@ -113,10 +127,28 @@ Totals for all places, median / 95th percentile in milliseconds, in the order th
 | Tauri 4 | 66 / 66 | 51 / 75 | 66 / 66 | 54 / 76 | compiler running, one stall of 1187 ms |
 | Slint 4 | 40 / 54 | 47 / 53 | 53 / 54 | 50 / 57 | not in front at 1766 checks |
 | Tauri 5 | 66 / 66 | 49 / 64 | 66 / 66 | 52 / 69 | another window in front |
-| Slint 5 | 50 / 70 | 50 / 75 | 53 / 86 | 54 / 80 | disturbed: another program starting and building, not in front at 124 checks |
+| Slint 5 | 50 / 70 | 50 / 75 | 53 / 86 | 54 / 80 | other programs in front at times (124 checks), no compiler sampled |
 
-One further Slint try during run 5 was not in front at 1887 checks and gave 52 / 71 for single
-letters and 51 / 127 for the burst at 1.33.
+Run 5 was the fourth try of that hour. The third gave 52 / 71 for single letters and 51 / 127 for
+the burst at 1.33, and 53 / 56 and 51 / 63 at 2, with a compiler in 4 of 21 load samples and another
+window in front in 20 of them (1887 checks). The output of the first two tries was overwritten
+unread: the first ran with a compiler and the processor at 100%, the second with a compiler in 5
+samples and another window in front.
+
+#### Checks of the later code
+
+After these sessions, commits changed how the probe finds its window and puts it back, the checks
+before a key and before a screen read, and where the proxy sits while the caret is out of view (a
+fault seen in a live window). The numbers in the tables stay from their session. The benchmark was
+run three times on the later code, to see that it still works:
+
+| Check | Single, 1.33 | Burst, 1.33 | Single, 2 | Burst, 2 | Note |
+|---|---|---|---|---|---|
+| 1 | 53 / 54 | 50 / 58 | 53 / 67 | 54 / 62 | compiler of another project running at its start |
+| 2 | 53 / 67 | 51 / 70 | 53 / 81 | 53 / 74 | not in front at 1304 checks, focus lost 5 times |
+| 3, final code | 40 / 53 | 45 / 52 | 53 / 54 | 49 / 55 | no compiler before or after, in front throughout |
+
+One probe of the prototype on the later code, at 1.33, gave 62 / 72 / 84.
 
 ### Machine and method
 
@@ -153,7 +185,9 @@ letters and 51 / 127 for the burst at 1.33.
   one changed rectangle over most of a page (a whole page is 3480 and 7834 KB).
 - Cross check of the prototype, 45 letters on the last page with the caret hidden, key press to
   changed pixels read from the screen, median / p95 / max: A 54 / 54 / 54 at 1.33 and 54 / 54 / 55
-  at 2, B 41 / 54 / 54 and 54 / 54 / 54.
+  at 2, B 41 / 54 / 54 and 54 / 54 / 54. Three of the four agree with the `DwmFlush` clock on that
+  page. A at 1.33 does not: the clock gives a median of 40, one frame less than the screen. So 40 ms
+  may be one frame optimistic in some runs. 54 ms is still under 66.
 - In A and B no sample left a page in view without a picture, and the strips held at the end matched
   whole pictures from `page_pixels` with no byte different.
 
@@ -162,7 +196,7 @@ cd spikes/slint-gate
 cargo build --release --locked
 ./target/release/slint-gate --bench --out bench.md
 ./target/release/slint-gate --keys
-./target/release/slint-gate --probe "WYSITyp Slint page prototype"
+./target/release/slint-gate --probe <process id>   # of a running slint-gate or of the Tauri app
 
 # From the root, the Tauri side, with the two temporary edits. The config file
 # sets the identifier to app.wysityp.prototype. "=bench" types by itself, "=1" is for the probe.
@@ -171,7 +205,8 @@ VITE_PAGE_PROTOTYPE=bench bun run tauri build --no-bundle --config <config.json>
 
 The Tauri commands, the draft it needs and how its results are read over the WebView2 debugging port
 are in [spec 0027](../0027-typeset-page-editing-latency.md). For the probe, click at the same place
-in the note in both apps first (`slint-gate --density 2` starts the prototype at 2).
+in the note in both apps first (`slint-gate --density 2` starts the prototype at 2). The process id
+is the one in the Task Manager, of `slint-gate.exe` or `wysityp.exe`.
 
 ### Task 2a, for reference only
 
@@ -223,12 +258,89 @@ Known limits of the prototype, not to be counted as failures:
 - The caret is not drawn on an empty line or other place with no letter (task 5).
 - The arrow keys left and right stay within one line, and there is no selection or undo on the page.
 - Pasted line breaks become spaces, because the proxy that takes the typing is a single line.
+- While the text does not compile, the caret after a move is looked up in the last good page with
+  an offset of the newer text, and can be drawn in the wrong place.
 
 ### For the later tasks
 
 - `skia-bindings` downloads a prebuilt Skia archive from GitHub at build time with no hash check, so
   `Cargo.lock` does not cover it. Before a release build (task 24), pin the SHA-256 of the archive
   and point `SKIA_BINARIES_URL` at the checked copy.
+- A click waits for a running compile in the prototype, because it goes through the engine thread,
+  so a letter typed at once after it lands at the old caret. The engine's `page_hit` has its own
+  lock and needs no wait: task 14 should answer clicks beside the compile and put the input that
+  follows after them.
+- Slint scrolls a focused input, and its moved cursor, into view. A proxy left at a caret outside
+  the window moves the page on the next click, so the app has to hold it inside the window.
+- Memory, for task 4: one `slint-gate` process held 1,073,408 KB of working set (`tasklist`). It
+  was the prototype in hand mode, about 50 seconds after its start, after one probe of 100 letters
+  at 1.33 on the heavy fixture. Another, read 6 seconds after its start, held 337,504 KB. Neither
+  was investigated.
+
+### Every page, Slint B
+
+Run 3 of the benchmarks (round B), as the program wrote it. Milliseconds, median / 95th
+percentile / maximum.
+
+#### 1.333 pixels per point, single letters
+
+| Stage | first page (1) | middle page (15) | last page (31) | All 720 |
+|---|---|---|---|---|
+| **Total** | 40 / 54 / 93 | 40 / 54 / 54 | 40 / 41 / 54 | 40 / 53 / 93 |
+| Waiting for an earlier compile | 0.4 / 0.7 / 0.8 | 0.4 / 0.8 / 0.9 | 0.4 / 0.7 / 0.7 | 0.4 / 0.7 / 0.9 |
+| Compile | 24 / 28 / 61 | 24 / 27 / 31 | 24 / 25 / 29 | 24 / 27 / 61 |
+| Hash, draw and compare | 5.1 / 5.8 / 14 | 4.7 / 5.8 / 10 | 4.0 / 4.4 / 4.7 | 4.7 / 5.7 / 14 |
+| Other Rust | 6.4 / 10.0 / 26 | 6.8 / 7.4 / 8.3 | 6.7 / 7.0 / 7.5 | 6.7 / 7.4 / 26 |
+| Strips, patching and copying | 0.1 / 0.1 / 0.9 | 0.1 / 0.1 / 0.5 | 0.1 / 0.1 / 0.1 | 0.1 / 0.1 / 0.9 |
+| Back to the UI thread | 0.1 / 0.1 / 0.2 | 0.1 / 0.1 / 0.4 | 0.1 / 0.1 / 0.6 | 0.1 / 0.1 / 0.6 |
+| Upload and draw, to presented | 1.7 / 2.0 / 2.2 | 1.7 / 2.0 / 3.0 | 1.7 / 1.9 / 2.0 | 1.7 / 1.9 / 3.0 |
+| Wait for the screen | 2.5 / 14 / 14 | 2.5 / 14 / 15 | 2.9 / 4.1 / 15 | 2.7 / 14 / 15 |
+| Changed strips, KB | 198 / 397 / 2978 | 198 / 397 / 1786 | 198 / 397 / 397 | 198 / 397 / 2978 |
+
+#### 1.333 pixels per point, burst of 10 letters a second
+
+| Stage | first page (1) | middle page (15) | last page (31) | All 180 |
+|---|---|---|---|---|
+| **Total** | 45 / 52 / 60 | 47 / 52 / 57 | 45 / 51 / 52 | 46 / 52 / 60 |
+| Waiting for an earlier compile | 0.4 / 0.6 / 0.8 | 0.5 / 0.6 / 0.8 | 0.4 / 0.6 / 0.6 | 0.4 / 0.6 / 0.8 |
+| Compile | 24 / 26 / 32 | 24 / 25 / 29 | 24 / 25 / 26 | 24 / 26 / 32 |
+| Hash, draw and compare | 5.0 / 5.3 / 14 | 4.7 / 5.8 / 6.0 | 4.1 / 4.4 / 4.8 | 4.7 / 5.4 / 14 |
+| Other Rust | 6.6 / 7.2 / 7.5 | 6.8 / 7.3 / 7.9 | 6.8 / 7.0 / 7.3 | 6.7 / 7.2 / 7.9 |
+| Strips, patching and copying | 0.1 / 0.1 / 0.8 | 0.1 / 0.1 / 0.1 | 0.1 / 0.1 / 0.2 | 0.1 / 0.1 / 0.8 |
+| Back to the UI thread | 0.1 / 0.1 / 0.2 | 0.1 / 0.1 / 0.2 | 0.1 / 0.1 / 0.5 | 0.1 / 0.1 / 0.5 |
+| Upload and draw, to presented | 1.7 / 2.0 / 2.2 | 1.7 / 2.0 / 2.3 | 1.7 / 1.9 / 2.2 | 1.7 / 2.0 / 2.3 |
+| Wait for the screen | 7.4 / 14 / 14 | 8.7 / 14 / 14 | 7.1 / 14 / 15 | 7.7 / 14 / 15 |
+| Changed strips, KB | 198 / 397 / 2779 | 198 / 397 / 397 | 397 / 397 / 397 | 198 / 397 / 2779 |
+
+#### 2 pixels per point, single letters
+
+| Stage | first page (1) | middle page (15) | last page (31) | All 720 |
+|---|---|---|---|---|
+| **Total** | 53 / 54 / 107 | 53 / 54 / 66 | 53 / 54 / 54 | 53 / 54 / 107 |
+| Waiting for an earlier compile | 0.5 / 0.7 / 0.8 | 0.5 / 0.7 / 0.8 | 0.4 / 0.5 / 1.0 | 0.4 / 0.7 / 1.0 |
+| Compile | 24 / 27 / 63 | 24 / 26 / 28 | 25 / 27 / 29 | 24 / 27 / 63 |
+| Hash, draw and compare | 7.0 / 7.6 / 19 | 6.6 / 7.9 / 14 | 5.8 / 6.4 / 8.6 | 6.6 / 7.7 / 19 |
+| Other Rust | 6.9 / 13 / 33 | 7.1 / 7.6 / 9.0 | 6.9 / 7.5 / 8.7 | 7.0 / 7.7 / 33 |
+| Strips, patching and copying | 0.1 / 0.2 / 2.7 | 0.1 / 0.3 / 1.2 | 0.2 / 0.2 / 0.6 | 0.1 / 0.2 / 2.7 |
+| Back to the UI thread | 0.1 / 0.3 / 0.5 | 0.1 / 0.1 / 0.5 | 0.1 / 0.1 / 0.2 | 0.1 / 0.2 / 0.5 |
+| Upload and draw, to presented | 1.7 / 2.1 / 3.5 | 1.7 / 2.0 / 2.3 | 1.8 / 2.1 / 2.5 | 1.7 / 2.1 / 3.5 |
+| Wait for the screen | 12 / 13 / 15 | 13 / 13 / 14 | 13 / 14 / 15 | 13 / 14 / 15 |
+| Changed strips, KB | 298 / 596 / 6550 | 298 / 893 / 3573 | 596 / 596 / 596 | 298 / 596 / 6550 |
+
+#### 2 pixels per point, burst of 10 letters a second
+
+| Stage | first page (1) | middle page (15) | last page (31) | All 180 |
+|---|---|---|---|---|
+| **Total** | 50 / 56 / 74 | 50 / 56 / 58 | 48 / 54 / 54 | 49 / 55 / 74 |
+| Waiting for an earlier compile | 0.4 / 0.6 / 0.8 | 0.5 / 0.6 / 0.7 | 0.4 / 0.5 / 0.6 | 0.4 / 0.6 / 0.8 |
+| Compile | 24 / 27 / 34 | 25 / 27 / 29 | 25 / 26 / 26 | 25 / 27 / 34 |
+| Hash, draw and compare | 7.1 / 7.6 / 19 | 6.8 / 8.1 / 8.9 | 5.8 / 6.1 / 6.8 | 6.7 / 7.6 / 19 |
+| Other Rust | 6.8 / 7.3 / 8.2 | 7.2 / 7.7 / 8.2 | 7.0 / 7.3 / 7.5 | 7.1 / 7.5 / 8.2 |
+| Strips, patching and copying | 0.1 / 0.2 / 2.0 | 0.1 / 0.3 / 0.3 | 0.2 / 0.2 / 0.2 | 0.1 / 0.2 / 2.0 |
+| Back to the UI thread | 0.1 / 0.2 / 0.4 | 0.1 / 0.1 / 0.1 | 0.1 / 0.1 / 0.2 | 0.1 / 0.1 / 0.4 |
+| Upload and draw, to presented | 1.7 / 1.9 / 3.1 | 1.7 / 1.9 / 2.3 | 1.7 / 1.9 / 2.0 | 1.7 / 1.9 / 3.1 |
+| Wait for the screen | 8.0 / 14 / 14 | 7.8 / 14 / 14 | 8.3 / 14 / 14 | 8.1 / 14 / 14 |
+| Changed strips, KB | 298 / 596 / 6253 | 298 / 893 / 893 | 596 / 596 / 596 | 298 / 596 / 6253 |
 
 ### Not measured
 
