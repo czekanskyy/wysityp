@@ -199,6 +199,8 @@ const LINE: f64 = 1.309;
 const ASCENDER: f64 = 0.894;
 const DESCENDER: f64 = 0.246;
 const CAP_HEIGHT: f64 = 0.658;
+/// How many of the last page lines a letter can join.
+const LOOK_BACK: usize = 64;
 /// The text size of an empty note.
 const SIZE: f64 = 11.0;
 /// The longest stroke width and side, in points, a click is tested against.
@@ -638,7 +640,10 @@ impl Walk {
                 bounds.left <= line.bounds.right + 1.5 * size
                     && bounds.right >= line.bounds.left - 1.5 * size
             };
-            let found = lines.iter().rposition(joins);
+            // Letters come in drawing order, so only the last lines are
+            // looked at. Every line would be quadratic in the letters.
+            let from = lines.len().saturating_sub(LOOK_BACK);
+            let found = lines[from..].iter().rposition(joins).map(|at| from + at);
             match found {
                 Some(at) => {
                     let line = &mut lines[at];
