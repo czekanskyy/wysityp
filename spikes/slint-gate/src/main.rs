@@ -1,12 +1,15 @@
 //! The page prototype of spec 0028, task 2. A throwaway: the note is held in
 //! memory, its folder is an empty temporary one, and nothing is ever saved.
 //!
-//! `slint-gate` is for a person to try. `--bench [--density 1.333|2]
-//! [--out <file.md>]` types by itself and measures. `--keys` sends real keys.
+//! `slint-gate [--density 2]` is for a person to try. `--bench [--density
+//! 1.333|2] [--out <file.md>]` types by itself and measures. `--keys` sends
+//! real keys. `--probe "<window title>" [--out <file>]` times real keys to
+//! another window from outside.
 
 mod bench;
 mod keys;
 mod page;
+mod probe;
 mod stats;
 mod win32;
 
@@ -25,6 +28,7 @@ fn fixture() -> String {
 struct Args {
     bench: bool,
     keys: bool,
+    probe: Option<String>,
     density: Option<f64>,
     out: Option<PathBuf>,
 }
@@ -36,6 +40,7 @@ fn arguments() -> Result<Args, String> {
         match word.as_str() {
             "--bench" => args.bench = true,
             "--keys" => args.keys = true,
+            "--probe" => args.probe = Some(words.next().ok_or("--probe needs a window title")?),
             "--density" => {
                 let value = words.next().and_then(|v| v.parse().ok());
                 args.density = Some(value.ok_or("--density needs a number")?);
@@ -81,7 +86,7 @@ fn watchdog(limit: Duration, root: Option<PathBuf>) {
     });
 }
 
-fn window(args: Args, limit: Option<Duration>, root: PathBuf) -> Result<(), String> {
+fn window(args: Args, root: PathBuf) -> Result<(), String> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .select()
@@ -89,19 +94,21 @@ fn window(args: Args, limit: Option<Duration>, root: PathBuf) -> Result<(), Stri
     let ui = Gate::new().map_err(|error| error.to_string())?;
     ui.window().set_size(slint::LogicalSize::new(1280.0, 820.0));
 
+    let measuring = args.bench || args.keys;
     let (reports, received) = channel();
-    page::view::connect(&ui, root, limit.map(|_| reports));
+    page::view::connect(&ui, root, measuring.then_some(reports));
 
     let (finished, result) = channel();
     // The window exists only once the event loop runs.
     slint::Timer::single_shot(Duration::from_millis(300), move || {
         page::view::with_app(|app| {
+            app.density = args.density;
             app.text = fixture();
             app.show_line();
             app.ui().invoke_focus_proxy();
             app.typeset(None);
         });
-        if !args.bench && !args.keys {
+        if !measuring {
             return;
         }
         std::thread::spawn(move || {
@@ -119,7 +126,7 @@ fn window(args: Args, limit: Option<Duration>, root: PathBuf) -> Result<(), Stri
         });
     });
     ui.run().map_err(|error| error.to_string())?;
-    if limit.is_none() {
+    if !measuring {
         return Ok(());
     }
     result
@@ -129,16 +136,17 @@ fn window(args: Args, limit: Option<Duration>, root: PathBuf) -> Result<(), Stri
 
 fn start() -> Result<(), String> {
     let args = arguments()?;
-    let limit = if args.bench {
-        Some(Duration::from_secs(9 * 60))
-    } else {
-        args.keys.then_some(Duration::from_secs(90))
-    };
-    let root = new_root()?;
-    if let Some(limit) = limit {
-        watchdog(limit, Some(root.clone()));
+    if let Some(title) = &args.probe {
+        watchdog(Duration::from_secs(3 * 60), None);
+        return probe::run(title, args.out);
     }
-    let outcome = window(args, limit, root.clone());
+    let root = new_root()?;
+    if args.bench {
+        watchdog(Duration::from_secs(9 * 60), Some(root.clone()));
+    } else if args.keys {
+        watchdog(Duration::from_secs(90), Some(root.clone()));
+    }
+    let outcome = window(args, root.clone());
     remove_root(&root);
     outcome
 }

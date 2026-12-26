@@ -2,7 +2,7 @@
 
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, ClientToScreen, CreateCompatibleBitmap,
@@ -10,16 +10,20 @@ use windows::Win32::Graphics::Gdi::{
     SRCCOPY, SelectObject,
 };
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput,
     VIRTUAL_KEY, VK_CAPITAL, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic,
-    IsWindowVisible, SW_MINIMIZE, SW_RESTORE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
-    SetWindowPos, ShowWindow,
+    BringWindowToTop, FindWindowW, GetClientRect, GetForegroundWindow, GetWindowTextW,
+    GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible, SW_MINIMIZE, SW_RESTORE,
+    SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos, ShowWindow,
 };
+use windows::core::PCWSTR;
 
 fn handle(window: isize) -> HWND {
     HWND(window as *mut core::ffi::c_void)
@@ -95,6 +99,33 @@ pub fn to_screen(window: isize, x: i32, y: i32) -> Result<(i32, i32), String> {
     done.as_bool()
         .then_some((point.x, point.y))
         .ok_or_else(|| "the window is gone".to_string())
+}
+
+/// The client area of a window, as left, top, width and height on the screen.
+pub fn client_area(window: isize) -> Result<(i32, i32, i32, i32), String> {
+    let mut area = RECT::default();
+    // SAFETY: `area` lives for the whole call.
+    unsafe { GetClientRect(handle(window), &mut area) }.map_err(|error| error.to_string())?;
+    let (left, top) = to_screen(window, 0, 0)?;
+    Ok((left, top, area.right, area.bottom))
+}
+
+/// Let this process read the screen in physical pixels, when it has no window.
+pub fn dpi_aware() {
+    // SAFETY: takes a constant. It fails only when already set.
+    let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+/// The window with exactly this title.
+pub fn window_titled(title: &str) -> Option<isize> {
+    let wide: Vec<u16> = title.encode_utf16().chain([0]).collect();
+    // SAFETY: `wide` ends with a zero and lives for the whole call.
+    let window = unsafe { FindWindowW(None, PCWSTR(wide.as_ptr())) }.ok()?;
+    let mut read = [0u16; 256];
+    // SAFETY: the buffer is passed with its length. `FindWindowW` ignores case.
+    let length = unsafe { GetWindowTextW(window, &mut read) };
+    (String::from_utf16_lossy(&read[..length.max(0) as usize]) == title)
+        .then_some(window.0 as isize)
 }
 
 /// The pixels of a rectangle as the screen shows it. It fails on a locked
