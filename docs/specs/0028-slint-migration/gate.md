@@ -27,8 +27,8 @@ in the median. Its 95th percentile was 13 to 24 ms better in seven and 14 ms wor
 which a compiler of another project was running.
 
 **Over the limit of 66 ms.** Slint passed it in the 95th percentile of single letters in run 5 (70
-at 1.33, 86 at 2), in one further try (71 at 1.33), and in two checks of the later code (see "All
-benchmark runs"). The Tauri page stayed at 66 / 66 in its own disturbed runs 1, 4 and 5, which were
+at 1.33, 86 at 2), in one further try (71 at 1.33), and in three checks of the later code (see "All
+benchmark runs"; a fault of the benchmark explains one of them). The Tauri page stayed at 66 / 66 in its own disturbed runs 1, 4 and 5, which were
 not made at the same moments as Slint's. So the tail of Slint under load may be worse than Tauri's.
 This is open: **task 4 has to measure both apps under the same load, and once on a calm machine,
 before its verdict.**
@@ -140,13 +140,40 @@ samples and another window in front.
 After these sessions, commits changed how the probe finds its window and puts it back, the checks
 before a key and before a screen read, and where the proxy sits while the caret is out of view (a
 fault seen in a live window). The numbers in the tables stay from their session. The benchmark was
-run three times on the later code, to see that it still works:
+run again on the later code, to see that it still works. Checks 5 to 11 are all the full runs after
+the fault below was fixed, without those that ended at the start because the window could not come
+to the front:
 
 | Check | Single, 1.33 | Burst, 1.33 | Single, 2 | Burst, 2 | Note |
 |---|---|---|---|---|---|
 | 1 | 53 / 54 | 50 / 58 | 53 / 67 | 54 / 62 | compiler of another project running at its start |
 | 2 | 53 / 67 | 51 / 70 | 53 / 81 | 53 / 74 | not in front at 1304 checks, focus lost 5 times |
-| 3, final code | 40 / 53 | 45 / 52 | 53 / 54 | 49 / 55 | no compiler before or after, in front throughout |
+| 3 | 40 / 53 | 45 / 52 | 53 / 54 | 49 / 55 | no compiler before or after, in front throughout |
+| 4 | 53 / 80 | 47 / 54 | 53 / 54 | 52 / 65 | the fault below, not in front at 103 checks |
+| 5 | | | | | stopped, see below |
+| 6 | 40 / 54 | 47 / 57 | 53 / 54 | 49 / 57 | not in front at 1922 checks |
+| 7 | 40 / 53 | 45 / 52 | 53 / 54 | 48 / 54 | not in front at 1917 checks |
+| 8 | 53 / 67 | 49 / 127 | 53 / 68 | 54 / 70 | not in front at 1842 checks |
+| 9 | 40 / 54 | 47 / 54 | 53 / 54 | 50 / 56 | in front throughout |
+| 10 | 40 / 54 | 48 / 60 | 53 / 54 | 54 / 60 | in front throughout |
+| 11 | 53 / 54 | 49 / 56 | 53 / 54 | 50 / 56 | in front throughout |
+
+No compiler ran before or after checks 3 to 11.
+
+**A fault of the benchmark, now fixed.** It counted pictures, not its own letters. One key of the
+person at the computer that landed in the window put it a letter ahead until the next place, so
+every letter was sent while the one before was still compiling. That made Slint look slower. Check 4
+shows it: "Waiting for an earlier compile" had a 95th percentile of 33 ms on the first page, where
+single letters should not wait at all. One letter posted to the window during a run gave 92 / 121 on
+the first page before the fix, and 40 / 53 after it. Now a letter waits for its own picture, and the
+report counts the keys of others. In the other runs that were kept from before the fix this stage
+has a 95th percentile of at most 1.7 ms at every place, so the fault does not explain the other slow
+runs.
+
+**One stop, not explained.** Check 5 ended with "no picture came to the screen": about a second into
+the first page no picture was reported for 30 seconds. The person was using the computer. It did not
+come back in the six runs after it. Minimising or closing the window during a run ends in another
+way. The message now says what the run was waiting for. Task 4 should watch for it.
 
 One probe of the prototype on the later code, at 1.33, gave 62 / 72 / 84.
 
@@ -272,6 +299,10 @@ Known limits of the prototype, not to be counted as failures:
   follows after them.
 - Slint scrolls a focused input, and its moved cursor, into view. A proxy left at a caret outside
   the window moves the page on the next click, so the app has to hold it inside the window.
+- With the system menu of the window open, which Alt pressed alone does, a run stops until the menu
+  closes. In the sources, Slint asks again for a frame from a timer of its own, and that timer does
+  not run inside the menu's loop. Nobody types then, but a page that changes meanwhile would stay
+  old. Not looked into further.
 - Memory, for task 4: one `slint-gate` process held 1,073,408 KB of working set (`tasklist`). It
   was the prototype in hand mode, about 50 seconds after its start, after one probe of 100 letters
   at 1.33 on the heavy fixture. Another, read 6 seconds after its start, held 337,504 KB. Neither
