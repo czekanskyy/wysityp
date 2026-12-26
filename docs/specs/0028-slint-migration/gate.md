@@ -7,12 +7,13 @@ task 4 writes the verdict.
 ## The page (task 2)
 
 **For single letters the page part of D1 holds on this machine in the median of every run, and in
-the 95th percentile of 11 of the 19 full runs listed below. Of the other eight, one had a fault of
-the benchmark, and what slowed the rest is open.** The Slint prototype and the page of the Tauri app
-were measured in one session on the same note. Where rounds **A** and **B** are named below, they
-are two rounds of Tauri, then Slint. They were chosen after the runs, when their numbers were known,
-by the load samples and the driver log: the two rounds with the fewest compiler samples and the
-fewest signs of another window in front.
+the 95th percentile of 11 of the 19 full runs listed below. One of the 11, check 14, is on the line:
+its 66 ms is a rounded figure, as are Tauri's. Of the other eight, one had a fault of the benchmark,
+and what slowed the rest is open.** The Slint prototype and the page of the Tauri app were measured
+in one session on the same note. Where rounds **A** and **B** are named below, they are two rounds
+of Tauri, then Slint. They were chosen after the runs, when their numbers were known, by the load
+samples and the driver log: the two rounds with the fewest compiler samples and the fewest signs of
+another window in front.
 
 **Single letters.** In Slint runs 1 to 4 the median was **40 to 53 ms** and the 95th percentile
 **53 to 54 ms**, at 1.33 and 2 pixels per point. The Tauri page took **66 / 66 ms** in every run.
@@ -42,19 +43,19 @@ the tail of Slint under load may be worse than Tauri's. This is open: **task 4 h
 apps under the same load, and once on a calm machine, before its verdict.**
 
 What caused the slow runs is not known. Another window in front does not explain it: Slint run 4 was
-not in front at 1766 checks and still gave 40 / 54, and check 12 was in front throughout and gave
-53 / 67. A compiler ran during the further try (4 of 21 load samples) and is a likely part of it
-there. No compiler showed in any of the 23 samples of run 5, with a median load of 37% and a maximum
-of 68%, nor before or after checks 12 and 13. In these two the engine itself was slower: the compile
-had a 95th percentile of 37 and 38 ms at 1.33 and of 33 and 35 ms at 2, against 30 and 30 in check 9,
-and the stages after Rust cost about the same. So the margin to the fourth frame looks like a few milliseconds of compile
-time.
+not in front at 1766 checks and still gave 40 / 54, and check 12 was in front throughout and gave 53
+/ 67. A compiler ran during the further try (4 of 21 load samples) and is a likely part of it there.
+No compiler showed in any of the 23 samples of run 5, with a median load of 37% and a maximum of
+68%, nor before or after checks 12 and 13. In these two the engine itself was slower: the compile
+had a 95th percentile of 37 and 38 ms at 1.33 and of 33 and 35 ms at 2, against 30 and 30 in check
+9, and the stages after Rust cost about the same. So the margin to the fourth frame looks like a few
+milliseconds of compile time.
 
 In A and B the Rust stages cost about the same in both apps (36 to 40 ms together). The gain is
 after Rust: transfer to the page, canvas and second animation frame (26 to 30 ms in the medians)
 became handover, upload, draw and `DwmFlush` (5 to 6 ms at 1.33 and 15 ms at 2). These are sums of
-the medians of the stages, and the totals gain less: 14 ms in A at 1.33, where many letters waited
-for one more frame.
+the medians of the stages. The totals gain about as much, except in A at 1.33: 14 ms there, because
+many letters waited for one more frame.
 
 ### Stages of both apps
 
@@ -107,15 +108,15 @@ The stages are medians of their own, so they do not add up exactly to the total.
 ### Outside probe
 
 `slint-gate --probe <process id>` takes the one window of that process that a person can switch to,
-refuses none or more than one and any program that is not a release build of one of the two
-prototypes, and sends 100 plain letters to it with `SendInput`. Before each it
-checks that this window is in front and still belongs to the process, that no Shift, Ctrl, Alt or
-Windows key is held, and that the client area has stayed the same for a moment. (The runs in the
-table below found the window by its title, which the real app shares with its prototype. They sent
-and timed the letters in the same way.) Each letter is timed from the send to the first changed pixel of the client
-area (1280 x 820), read from the screen. One read takes about 12.7 ms, which is also the resolution.
-The caret was at the same place of the same note in both apps, and a space, not timed, went out
-after every fifth letter. Median / 95th percentile / maximum in milliseconds.
+refuses none or more than one and any program that is not one of the two prototypes, and sends 100
+plain letters to it with `SendInput`. Before each it checks that this window is in front and still
+belongs to the process, that no Shift, Ctrl, Alt or Windows key is held, and that the client area
+has stayed the same for a moment. (The runs in the table below found the window by its title, which
+the real app shares with its prototype. They sent and timed the letters in the same way.) Each
+letter is timed from the send to the first changed pixel of the client area (1280 x 820), read from
+the screen. One read takes about 12.7 ms, which is also the resolution. The caret was at the same
+place of the same note in both apps, and a space, not timed, went out after every fifth letter.
+Median / 95th percentile / maximum in milliseconds.
 
 | Round | Tauri, 1.33 | Slint, 1.33 | Tauri, 2 | Slint, 2 |
 |---|---|---|---|---|
@@ -254,9 +255,11 @@ VITE_PAGE_PROTOTYPE=bench bun run tauri build --no-bundle --config <config.json>
 
 The Tauri commands, the draft it needs and how its results are read over the WebView2 debugging port
 are in [spec 0027](../0027-typeset-page-editing-latency.md). For the probe, click at the same place
-in the note in both apps first (`slint-gate --density 2` starts the prototype at 2). **Close
-the real app first:** its program has the same name, and a release build of it would be typed into.
-Take the process id from the start itself, `(Start-Process <program> -PassThru).Id` in PowerShell.
+in the note in both apps first (`slint-gate --density 2` starts the prototype at 2). Take the
+process id from the start itself, `(Start-Process <program> -PassThru).Id` in PowerShell. The real
+app is built to the same path as its prototype. The probe tells them apart by the identifier
+`app.wysityp.prototype`, which Tauri writes into the program, so build the prototype with that
+config.
 
 ### Task 2a, for reference only
 
