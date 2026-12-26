@@ -2255,6 +2255,48 @@ Przed *mocnym* słowem.\n\
         }
     }
 
+    // covers: spec 0027 criterion 18, an empty item that is never drawn
+    #[test]
+    fn an_empty_item_that_is_not_drawn_takes_no_place_from_a_drawn_one() {
+        // `#let t = [` 0..10, `- ` 11..13, `]` 14, `- x` 16..19, `- ` 20..22,
+        // `- y` 23..26.
+        let seen = Seen::new("#let t = [\n- \n]\n- x\n- \n- y\n");
+        let (x, y) = (seen.glyph_at(18), seen.glyph_at(25));
+        let caret = place(&seen, 22);
+        near(caret.x, x.x);
+        near(baseline(caret), (x.baseline + y.baseline) / 2.0);
+    }
+
+    // covers: spec 0027 criterion 18, empty items at two depths
+    #[test]
+    fn empty_items_of_a_nested_and_an_outer_list_keep_their_own_places() {
+        // `- a` 0..3, `  - ` 4..8, `  - b` 9..14, `- ` 15..17, `- c` 18..21.
+        let seen = Seen::new("- a\n  - \n  - b\n- \n- c\n");
+        let (a, b, c) = (seen.glyph_at(2), seen.glyph_at(13), seen.glyph_at(20));
+        let inner = place(&seen, 8);
+        near(inner.x, b.x);
+        near(baseline(inner), (a.baseline + b.baseline) / 2.0);
+        let outer = place(&seen, 17);
+        near(outer.x, a.x);
+        near(baseline(outer), (b.baseline + c.baseline) / 2.0);
+    }
+
+    // covers: spec 0027 criterion 18, a list that goes on to the next page
+    #[test]
+    fn an_empty_item_after_a_page_break_inside_its_list_has_its_place() {
+        // The page holds three lines. `+ ` 12..14 is the fifth item.
+        let items = "+ a\n+ b\n+ c\n+ d\n+ \n+ f\n";
+        let source = format!("#set page(height: 100pt, margin: 25pt)\n{items}");
+        let seen = Seen::new(&source);
+        let list = source.find('+').unwrap();
+        let (d, f) = (seen.glyph_at(list + 14), seen.glyph_at(list + 21));
+        assert!(d.page > 0 && d.page == f.page, "{d:?} {f:?}");
+        let caret = place(&seen, (list + 18) as u32);
+        assert_eq!(caret.page, d.page);
+        near(caret.x, d.x);
+        near(baseline(caret), (d.baseline + f.baseline) / 2.0);
+    }
+
     // covers: spec 0027 criterion 18, `= ` with nothing typed yet
     #[test]
     fn an_empty_heading_has_a_place_between_its_neighbours() {
