@@ -158,7 +158,7 @@ to the front:
 | 10 | 40 / 54 | 48 / 60 | 53 / 54 | 54 / 60 | in front throughout |
 | 11 | 53 / 54 | 49 / 56 | 53 / 54 | 50 / 56 | in front throughout |
 
-No compiler ran before or after checks 3 to 11.
+No compiler showed before or after checks 3 to 5 and 8 to 11. Nobody looked at 6 and 7.
 
 **A fault of the benchmark, now fixed.** It counted pictures, not its own letters. One key of the
 person at the computer that landed in the window put it a letter ahead until the next place, so
@@ -170,8 +170,8 @@ report counts the keys of others. In the other runs that were kept from before t
 has a 95th percentile of at most 1.7 ms at every place, so the fault does not explain the other slow
 runs.
 
-**One stop, not explained.** Check 5 ended with "no picture came to the screen": about a second into
-the first page no picture was reported for 30 seconds. The person was using the computer. It did not
+**One stop, not explained.** Check 5 ended with "no picture came to the screen": soon after the first
+page began no picture was reported for 30 seconds. The person was using the computer. It did not
 come back in the six runs after it. Minimising or closing the window during a run ends in another
 way. The message now says what the run was waiting for. Task 4 should watch for it.
 
@@ -299,10 +299,10 @@ Known limits of the prototype, not to be counted as failures:
   follows after them.
 - Slint scrolls a focused input, and its moved cursor, into view. A proxy left at a caret outside
   the window moves the page on the next click, so the app has to hold it inside the window.
-- With the system menu of the window open, which Alt pressed alone does, a run stops until the menu
-  closes. In the sources, Slint asks again for a frame from a timer of its own, and that timer does
-  not run inside the menu's loop. Nobody types then, but a page that changes meanwhile would stay
-  old. Not looked into further.
+- A run stopped when the window was sent into its system menu, as Alt pressed alone does, and was
+  ended by hand after some minutes. A likely cause, from the sources: Slint asks again for a frame
+  from a timer of its own, which does not run inside the menu's loop. Nobody types then, but a page
+  that changes meanwhile would stay old. Not looked into further.
 - Memory, for task 4: one `slint-gate` process held 1,073,408 KB of working set (`tasklist`). It
   was the prototype in hand mode, about 50 seconds after its start, after one probe of 100 letters
   at 1.33 on the heavy fixture. Another, read 6 seconds after its start, held 337,504 KB. Neither
