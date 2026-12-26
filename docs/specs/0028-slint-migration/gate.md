@@ -6,11 +6,13 @@ task 4 writes the verdict.
 
 ## The page (task 2)
 
-**The page part of D1 holds on this machine in runs without a heavy disturbance. Under load it is
-open.** The Slint prototype and the page of the Tauri app were measured in one session on the same
-note. Where rounds **A** and **B** are named below, they are two rounds of Tauri, then Slint. They
-were chosen after the runs, when their numbers were known, by the load samples and the driver log:
-the two rounds with the fewest compiler samples and the fewest signs of another window in front.
+**For single letters the page part of D1 holds on this machine in the median of every run, and in
+the 95th percentile of 10 of the 17 full runs that were read. Of the other seven, one had a fault of
+the benchmark, and what slowed the rest is open.** The Slint prototype and the page of the Tauri app
+were measured in one session on the same note. Where rounds **A** and **B** are named below, they
+are two rounds of Tauri, then Slint. They were chosen after the runs, when their numbers were known,
+by the load samples and the driver log: the two rounds with the fewest compiler samples and the
+fewest signs of another window in front.
 
 **Single letters.** In Slint runs 1 to 4 the median was **40 to 53 ms** and the 95th percentile
 **53 to 54 ms**, at 1.33 and 2 pixels per point. The Tauri page took **66 / 66 ms** in every run.
@@ -26,17 +28,23 @@ in all four burst figures (50 / 75 against 49 / 64 at 1.33, 54 / 80 against 52 /
 in the median. Its 95th percentile was 13 to 24 ms better in seven and 14 ms worse in one, during
 which a compiler of another project was running.
 
-**Over the limit of 66 ms.** Slint passed it in the 95th percentile of single letters in run 5 (70
-at 1.33, 86 at 2), in one further try (71 at 1.33), and in three checks of the later code (see "All
-benchmark runs"; a fault of the benchmark explains one of them). The Tauri page stayed at 66 / 66 in its own disturbed runs 1, 4 and 5, which were
-not made at the same moments as Slint's. So the tail of Slint under load may be worse than Tauri's.
-This is open: **task 4 has to measure both apps under the same load, and once on a calm machine,
-before its verdict.**
+**Over the limit of 66 ms.** Seven full Slint runs passed it in the 95th percentile of single
+letters: run 5 (70 at 1.33, 86 at 2), one further try (71 at 1.33), and checks 1, 2, 4, 8 and 12 of
+the later code (67 to 81, see "All benchmark runs"). A fault of the benchmark explains check 4. A
+letter takes whole frames of the screen: 54 ms is four of them, and 66 or 67 is five, which is what
+the Tauri page takes. So 67 is a letter that missed the fourth frame. The Tauri page stayed at
+66 / 66 in its own disturbed runs 1, 4 and 5, which were not made at the same moments as Slint's. So
+the tail of Slint under load may be worse than Tauri's. This is open: **task 4 has to measure both
+apps under the same load, and once on a calm machine, before its verdict.**
 
-What caused the slow runs is not known. Another window in front does not explain it alone: Slint
-run 4 was not in front at 1766 checks and still gave 40 / 54. A compiler ran during the further try
-(4 of 21 load samples) and is a likely part of it there. No compiler showed in any of the 23
-samples of run 5, with a median load of 37% and a maximum of 68%.
+What caused the slow runs is not known. Another window in front does not explain it: Slint run 4 was
+not in front at 1766 checks and still gave 40 / 54, and check 12 was in front throughout and gave
+53 / 67. A compiler ran during the further try (4 of 21 load samples) and is a likely part of it
+there. No compiler showed in any of the 23 samples of run 5, with a median load of 37% and a maximum
+of 68%, nor before or after check 12. In check 12 the engine itself was slower: the compile had a
+95th percentile of 37 ms at 1.33 and 33 ms at 2, against 30 and 30 in check 9, and the stages after
+Rust cost about the same. So the margin to the fourth frame looks like a few milliseconds of compile
+time.
 
 In A and B the Rust stages cost about the same in both apps (36 to 40 ms together). The gain is
 after Rust: transfer to the page, canvas and second animation frame (26 to 30 ms in the medians)
@@ -140,8 +148,8 @@ samples and another window in front.
 After these sessions, commits changed how the probe finds its window and puts it back, the checks
 before a key and before a screen read, and where the proxy sits while the caret is out of view (a
 fault seen in a live window). The numbers in the tables stay from their session. The benchmark was
-run again on the later code, to see that it still works. Checks 5 to 11 are all the full runs after
-the fault below was fixed, without those that ended at the start because the window could not come
+run again on the later code, to see that it still works. Checks 5 to 12 are all the full runs up to
+this text after the fault below was fixed, without those that ended at the start because the window could not come
 to the front:
 
 | Check | Single, 1.33 | Burst, 1.33 | Single, 2 | Burst, 2 | Note |
@@ -157,8 +165,9 @@ to the front:
 | 9 | 40 / 54 | 47 / 54 | 53 / 54 | 50 / 56 | in front throughout |
 | 10 | 40 / 54 | 48 / 60 | 53 / 54 | 54 / 60 | in front throughout |
 | 11 | 53 / 54 | 49 / 56 | 53 / 54 | 50 / 56 | in front throughout |
+| 12 | 53 / 67 | 52 / 65 | 53 / 67 | 55 / 67 | in front throughout, the engine slower (see the summary) |
 
-No compiler showed before or after checks 3 to 5 and 8 to 11. Nobody looked at 6 and 7.
+No compiler showed before or after checks 3 to 5 and 8 to 12. Nobody looked at 6 and 7.
 
 **A fault of the benchmark, now fixed.** It counted pictures, not its own letters. One key of the
 person at the computer that landed in the window put it a letter ahead until the next place, so
@@ -172,7 +181,7 @@ runs.
 
 **One stop, not explained.** Check 5 ended with "no picture came to the screen": soon after the first
 page began no picture was reported for 30 seconds. The person was using the computer. It did not
-come back in the six runs after it. Minimising or closing the window during a run ends in another
+come back in the seven runs after it. Minimising or closing the window during a run ends in another
 way. The message now says what the run was waiting for. Task 4 should watch for it.
 
 One probe of the prototype on the later code, at 1.33, gave 62 / 72 / 84.
