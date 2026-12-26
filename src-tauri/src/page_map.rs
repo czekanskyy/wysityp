@@ -161,6 +161,7 @@ impl IdeWorld for Shown {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::page_pixels::HeldPicture;
     use crate::settings::PdfDefaults;
     use crate::typst_engine::{Engine, TypesetRequest, TypesetResult};
     use typst_library::layout::{Frame, FrameItem};
@@ -380,19 +381,23 @@ mod tests {
     }
 
     #[test]
-    fn a_one_letter_edit_sends_only_the_picture_of_its_page() {
+    fn a_one_letter_edit_sends_only_the_changed_pixels_of_its_page() {
         let before = "Pierwsza.\n\n#pagebreak()\n\nDruga.\n\n#pagebreak()\n\nTrzecia.\n";
         let after = "Pierwsza.\n\n#pagebreak()\n\nDrugaa.\n\n#pagebreak()\n\nTrzecia.\n";
         let seen = Seen::new(before);
-        assert_eq!(seen.result.svgs.len(), 3);
+        assert_eq!(seen.result.patches.len(), 3);
         let request = TypesetRequest {
             source: after.to_string(),
             revision: 2,
-            have: seen
+            held: seen
                 .result
-                .pages
+                .patches
                 .iter()
-                .map(|page| page.hash.clone())
+                .map(|patch| HeldPicture {
+                    page: patch.page,
+                    hash: patch.hash.clone(),
+                    density: patch.density,
+                })
                 .collect(),
             last: u32::MAX,
             ..TypesetRequest::default()
@@ -407,9 +412,8 @@ mod tests {
             )
             .unwrap();
         assert_eq!(result.pages.len(), 3);
-        let sent: Vec<u32> = result.svgs.iter().map(|svg| svg.page).collect();
+        let sent: Vec<u32> = result.patches.iter().map(|patch| patch.page).collect();
         assert_eq!(sent, [1]);
-        assert!(result.svgs[0].svg.starts_with("<svg"));
     }
 
     #[test]
@@ -427,7 +431,7 @@ mod tests {
             .typeset(dir.path(), "note.typ", &request, &PdfDefaults::default())
             .unwrap();
         assert_eq!(result.pages.len(), 3);
-        let sent: Vec<u32> = result.svgs.iter().map(|svg| svg.page).collect();
+        let sent: Vec<u32> = result.patches.iter().map(|patch| patch.page).collect();
         assert_eq!(sent, [1]);
     }
 

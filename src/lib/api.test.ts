@@ -25,6 +25,7 @@ vi.mock("../bindings", () => ({
     noteChangedOnDisk: vi.fn(),
     renderNote: vi.fn(),
     typesetNote: vi.fn(),
+    pagePixels: vi.fn(),
     pageHit: vi.fn(),
     pageCaret: vi.fn(),
     exportPdf: vi.fn(),
@@ -197,25 +198,77 @@ describe("workspace api", () => {
     expect(mocked.noteChangedOnDisk).toHaveBeenCalledWith("notes/one.typ");
   });
 
-  it("typesets with the caret, the pictures it has and the pages in view", async () => {
-    const result = { revision: 3, pages: [], svgs: [] };
+  /** A binary answer as Rust writes it: header length, JSON, pixels. */
+  function binary(header: unknown, pixels: number[]): ArrayBuffer {
+    const json = new TextEncoder().encode(JSON.stringify(header));
+    const buffer = new ArrayBuffer(4 + json.length + pixels.length);
+    new DataView(buffer).setUint32(0, json.length, true);
+    new Uint8Array(buffer).set(json, 4);
+    new Uint8Array(buffer).set(pixels, 4 + json.length);
+    return buffer;
+  }
+
+  const patch = (page: number, width: number) => ({
+    page,
+    hash: `ł${page}`,
+    base: null,
+    density: 2,
+    x: 0,
+    y: 0,
+    width,
+    height: 1,
+    page_width: 2,
+    page_height: 1,
+  });
+
+  it("typesets with the pictures on screen and gives each patch its own pixels", async () => {
+    const header = { revision: 3, patches: [patch(4, 1), patch(5, 2)] };
     mocked.typesetNote.mockResolvedValue({
       status: "ok",
-      data: result,
+      data: binary(header, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
     } as never);
+    const held = [{ page: 4, hash: "abc", density: 2 }];
 
-    await expect(
-      api.typesetNote("a.typ", "= Łódź\n", 3, 2, ["abc"], 4, 5),
-    ).resolves.toEqual(result);
+    const result = await api.typesetNote(
+      "a.typ",
+      "= Łódź\n",
+      3,
+      2,
+      held,
+      4,
+      5,
+      2,
+    );
+
     expect(mocked.typesetNote).toHaveBeenCalledWith(
       "a.typ",
       "= Łódź\n",
       3,
       2,
-      ["abc"],
+      held,
       4,
       5,
+      2,
     );
+    expect(result.revision).toBe(3);
+    expect(result.patches?.map((p) => [p.hash, [...p.pixels]])).toEqual([
+      ["ł4", [1, 2, 3, 4]],
+      ["ł5", [5, 6, 7, 8, 9, 10, 11, 12]],
+    ]);
+  });
+
+  it("asks for whole pages at a density without sending the note", async () => {
+    mocked.pagePixels.mockResolvedValue({
+      status: "ok",
+      data: binary({ revision: 3, patches: [patch(1, 1)] }, [9, 8, 7, 6]),
+    } as never);
+
+    const result = await api.pagePixels(3, [1], 2);
+
+    expect(mocked.pagePixels).toHaveBeenCalledWith(3, [1], 2);
+    expect(result.patches.map((p) => [p.page, [...p.pixels]])).toEqual([
+      [1, [9, 8, 7, 6]],
+    ]);
   });
 
   it("asks what a click on a page leads to, in revision, page, x, y order", async () => {

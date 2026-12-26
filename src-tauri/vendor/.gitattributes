@@ -1,0 +1,2 @@
+# Keep the released bytes, so a diff against the crate shows only our change.
+* -text

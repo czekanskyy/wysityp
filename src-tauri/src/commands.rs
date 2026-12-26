@@ -1,4 +1,5 @@
 use crate::page_map::{PageHit, PagePlace};
+use crate::page_pixels::{HeldPicture, PixelAnswer};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -25,7 +26,7 @@ use crate::settings::{self, PdfDefaults, Settings};
 use crate::spellcheck::{self, SpellIssue};
 use crate::symbols::{self, SymbolInfo};
 use crate::templates;
-use crate::typst_engine::{Engine, RenderResult, TypesetRequest, TypesetResult};
+use crate::typst_engine::{Engine, RenderResult, TypesetRequest};
 
 fn root_or_err(state: &AppState) -> Result<PathBuf, String> {
     state
@@ -760,7 +761,8 @@ fn preview_target(state: &AppState, path: &str) -> Result<(PathBuf, String), Str
     Ok((resolved.root, resolved.relative))
 }
 
-/// Typeset the note as the PDF export would write it (spec 0027).
+/// Typeset the note as the PDF export would write it (spec 0027). The answer
+/// is a `TypesetResult` header with the changed pixels behind it.
 #[tauri::command]
 #[specta::specta]
 #[expect(clippy::too_many_arguments, reason = "the page sends flat arguments")]
@@ -770,10 +772,11 @@ pub async fn typeset_note(
     source: String,
     revision: u32,
     caret: Option<u32>,
-    have: Vec<String>,
+    held: Vec<HeldPicture>,
     first: u32,
     last: u32,
-) -> Result<TypesetResult, String> {
+    density: f64,
+) -> Result<PixelAnswer, String> {
     let (root, note_path) = preview_target(&state, &path)?;
     let defaults = settings::pdf_defaults(&settings_file(&state)?).map_err(String::from)?;
     let engine = state.engine.clone();
@@ -781,12 +784,38 @@ pub async fn typeset_note(
         source,
         revision,
         caret,
-        have,
+        held,
         first,
         last,
+        density,
     };
     tauri::async_runtime::spawn_blocking(move || {
-        engine.typeset(&root, &note_path, &request, &defaults)
+        let result = engine.typeset(&root, &note_path, &request, &defaults)?;
+        pixel_answer(&result, &result.pixels)
+    })
+    .await
+    .map_err(|err| AppError::Message(err.to_string()).to_string())?
+    .map_err(String::from)
+}
+
+fn pixel_answer(header: &impl Serialize, pixels: &[u8]) -> AppResult<PixelAnswer> {
+    PixelAnswer::new(header, pixels).map_err(|err| AppError::Message(err.to_string()))
+}
+
+/// Whole pictures of shown pages, drawn without a compile. The answer is a
+/// `PagePictures` header with the pixels behind it.
+#[tauri::command]
+#[specta::specta]
+pub async fn page_pixels(
+    state: State<'_, AppState>,
+    revision: u32,
+    pages: Vec<u32>,
+    density: f64,
+) -> Result<PixelAnswer, String> {
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let answer = engine.page_pixels(revision, &pages, density);
+        pixel_answer(&answer, &answer.pixels)
     })
     .await
     .map_err(|err| AppError::Message(err.to_string()).to_string())?

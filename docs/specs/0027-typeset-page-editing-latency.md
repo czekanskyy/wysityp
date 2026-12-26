@@ -290,3 +290,114 @@ With both changes the fixture falls in D1's middle band: a go only with the type
 once. It is not under 50 ms.
 
 Neither change is enough alone. A bitmap renderer is a new library, which D11 leaves to the user.
+
+## Task 2a: bitmap pages in the app window (criterion 53)
+
+With the memoized search for a figure's kind (D24) and pages drawn as bitmaps (D11), the heavy
+fixture, unchanged, meets the limit of criterion 53 on a calm machine: a **median of 66 ms** and a
+**95th percentile of 66 ms** from key press to the new picture, at 1.33 and at 2 pixels per point,
+over 720 characters each, 603 letters and 117 spaces (maximum 186 ms). That is above D1's 50 ms, so
+task 6a (draw the typed letter at once) still applies. Under load from another project's tests the
+limit was missed, see "Other runs".
+
+### Method
+
+- The same machine, fixture, three places, 11 warm up characters, 240 characters one at a time and
+  a burst of 60 at 10 a second as above, in the real app window of 1280 x 820 CSS pixels at a
+  device pixel ratio of 1. The note is put back to the fixture before the second density.
+- The Rust part was a release build with `lto`, as configured, now with `panic = "unwind"`. The
+  page came from the Vite dev server. Commands as above, with `VITE_PAGE_PROTOTYPE=bench`,
+  `--release`, the `--config` identifier `app.wysityp.prototype` and the WebView2 debugging port.
+  Its two app folders were removed afterwards.
+- The benchmark sets the density itself. At 1.33 pixels per point (96/72) a picture pixel is a
+  screen pixel. At 2 the browser scales the picture down.
+- **On screen.** A canvas has no Element Timing, so a letter ends at the **second animation frame
+  after the last pixels it needs were put on a canvas** with `putImageData`. This compares with
+  the second frame numbers of task 2 (226 / 317 ms for SVG), not with its 247 / 344 ms. Totals
+  gather on whole frames: 66 ms is five frames of 13.3 ms.
+- A sample ends only once the pages in view and the caret's page are painted. No sample needed a
+  further request for that, and none ended without the caret's page.
+- The window was visible and focused (hidden 0 times), and frames came every 13.4 ms.
+- Processor load, the app's own included, was sampled every 5 s: median 31%, maximum 91%, and no
+  other build or test run in any sample.
+
+### Single letters
+
+All times are milliseconds, median / 95th percentile / maximum.
+
+At 1.33 pixels per point:
+
+| Stage | First page (1) | Middle page (15) | Last page (31) | All 720 |
+|---|---|---|---|---|
+| **Total** | 66 / 66 / 106 | 66 / 66 / 93 | 66 / 66 / 66 | **66 / 66 / 106** |
+| Waiting for the earlier picture | 0.1 / 0.2 / 0.2 | 0.1 / 0.6 / 0.7 | 0.1 / 0.1 / 0.2 | 0.1 / 0.5 / 0.7 |
+| Compile | 25 / 28 / 59 | 25 / 36 / 38 | 36 / 37 / 41 | 26 / 37 / 59 |
+| Hash, draw and compare | 5.2 / 5.7 / 14 | 4.8 / 7.2 / 15 | 6.2 / 6.3 / 6.5 | 5.3 / 7.0 / 15 |
+| Other Rust | 5.8 / 6.9 / 7.5 | 5.9 / 7.6 / 8.4 | 7.2 / 7.6 / 7.8 | 6.1 / 7.5 / 8.4 |
+| Transfer to the page | 5.1 / 5.7 / 20 | 5.4 / 6.9 / 14 | 5.9 / 6.4 / 7.7 | 5.5 / 6.5 / 20 |
+| Draw on the canvas | 1.1 / 1.4 / 1.7 | 1.1 / 1.6 / 1.8 | 1.1 / 1.7 / 1.9 | 1.1 / 1.6 / 1.9 |
+| Wait for the second frame | 24 / 25 / 25 | 23 / 25 / 26 | 10 / 23 / 25 | 22 / 25 / 26 |
+| Pixels sent, KB | 18 / 80 / 2125 | 20 / 170 / 1125 | 15 / 76 / 80 | 15 / 80 / 2125 |
+
+At 2 pixels per point:
+
+| Stage | First page (1) | Middle page (15) | Last page (31) | All 720 |
+|---|---|---|---|---|
+| **Total** | 66 / 66 / 186 | 66 / 66 / 102 | 66 / 66 / 66 | **66 / 66 / 186** |
+| Waiting for the earlier picture | 0.1 / 0.2 / 0.2 | 0.1 / 0.6 / 0.7 | 0.1 / 0.1 / 0.2 | 0.1 / 0.5 / 0.7 |
+| Compile | 35 / 37 / 103 | 33 / 36 / 39 | 35 / 37 / 39 | 35 / 37 / 103 |
+| Hash, draw and compare | 10 / 11 / 28 | 8.3 / 11 / 20 | 8.4 / 8.8 / 9.6 | 8.5 / 11 / 28 |
+| Other Rust | 7.1 / 7.6 / 9.4 | 6.7 / 7.5 / 7.8 | 7.2 / 7.6 / 8.9 | 7.1 / 7.6 / 9.4 |
+| Transfer to the page | 5.7 / 7.0 / 43 | 5.8 / 8.9 / 26 | 5.9 / 6.6 / 7.5 | 5.8 / 7.2 / 43 |
+| Draw on the canvas | 1.1 / 1.7 / 2.2 | 1.1 / 1.7 / 1.9 | 1.1 / 1.7 / 1.9 | 1.1 / 1.7 / 2.2 |
+| Wait for the second frame | 7.0 / 21 / 22 | 11 / 20 / 26 | 8.4 / 22 / 23 | 8.4 / 21 / 26 |
+| Pixels sent, KB | 39 / 180 / 4785 | 44 / 383 / 2533 | 32 / 168 / 181 | 33 / 181 / 4785 |
+
+"Draw on the canvas" is from the answer to the last `putImageData`, with the update of the page's
+elements. "Transfer" now also holds writing the binary answer and reading its JSON header.
+
+### Burst of 10 letters a second
+
+| Total, median / p95 / max | First page | Middle page | Last page | All 180 |
+|---|---|---|---|---|
+| 1.33 pixels per point | 50 / 51 / 92 | 66 / 79 / 80 | 74 / 79 / 84 | **63 / 79 / 92** |
+| 2 pixels per point | 74 / 80 / 117 | 70 / 80 / 84 | 66 / 79 / 79 | **71 / 80 / 117** |
+
+The app keeps up with 10 letters a second: the 95th percentile of the wait for an earlier picture
+is 1 ms.
+
+### Other runs
+
+Totals for all places, median / p95 / max. Runs 1 to 3 were on the build before the fixes of the
+first review (`panic = "abort"`, no guard before drawing), runs 4 and 5 on the build after them.
+The tables above are run 5.
+
+| Run | Condition | Single, 1.33 | Single, 2 | Burst, 1.33 | Burst, 2 |
+|---|---|---|---|---|---|
+| 1 | Right after a release build, load not sampled | 66 / 93 / 145 | 66 / 92 / 186 | 75 / 88 / 114 | 67 / 85 / 143 |
+| 2 | Another project's test run going, processor at or near 100% when checked | 132 / 212 / 733 | 131 / 172 / 412 | 225 / 330 / 376 | 197 / 280 / 444 |
+| 3 | Calm, sampled, window not focused | 66 / 66 / 133 | 66 / 66 / 266 | 50 / 65 / 87 | 54 / 74 / 116 |
+| 4 | Right after the release build, load not sampled | 66 / 92 / 171 | 66 / 93 / 159 | 68 / 80 / 119 | 77 / 92 / 139 |
+| 5 | Calm, sampled | 66 / 66 / 106 | 66 / 66 / 186 | 63 / 79 / 92 | 71 / 80 / 117 |
+
+Run 2 **misses** the limit at both densities: compile alone rose to a median of 83 ms. The margin
+on this machine is real but it is not proof for a slow or busy laptop.
+
+### The pictures stay right, and the app stays up
+
+After the 1800 and more letters of run 1, the canvases of pages 1, 14, 15, 30 and 31, built from
+changed rectangles, were compared with whole pictures from `page_pixels`: no byte differed. Page
+2, which had changed while out of view, was left empty, not out of date.
+
+In the release app of run 5, six notes were typeset whose first page cannot be drawn: a tile under
+one pixel, tiled text, a flattening skew, an image and a gradient of 100000 pt, and a page 1e39 pt
+wide. Each answer named the page as not drawn, and an ordinary note typeset after them was drawn.
+
+Being able to catch a panic costs size: the release binary of `tauri dev --release` grew from 47.8
+to 60.6 MB (12.9 MB, 27%).
+
+The copy of `typst-library` differs from the released 0.15.1 crate in `src/model/figure.rs` only,
+besides the added `LICENSE` and `WYSITYP-CHANGES.md` (`diff -rq` against the cargo registry; the
+registry's `.cargo-ok` marker is not part of the crate).
+
+Not measured: memory use, which belongs to criterion 45.

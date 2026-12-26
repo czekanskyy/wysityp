@@ -10,7 +10,9 @@ mod math_render;
 mod media;
 mod metadata;
 mod packages;
+mod page_guard;
 mod page_map;
+mod page_pixels;
 mod refs;
 mod settings;
 mod spellcheck;
@@ -72,7 +74,11 @@ impl AppState {
 }
 
 fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
-    tauri_specta::Builder::new().commands(tauri_specta::collect_commands![
+    // The headers of the binary pixel answers, which no command's type names.
+    let builder = tauri_specta::Builder::new()
+        .typ::<typst_engine::TypesetResult>()
+        .typ::<page_pixels::PagePictures>();
+    builder.commands(tauri_specta::collect_commands![
         commands::open_workspace,
         commands::list_recent_folders,
         commands::open_recent_folder,
@@ -107,6 +113,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         commands::typeset_note,
         commands::page_hit,
         commands::page_caret,
+        commands::page_pixels,
         commands::export_pdf,
         math_render::render_math,
         media::read_note_image,

@@ -35,6 +35,7 @@ typst = "0.15"
 typst-pdf = "0.15"
 typst-ide = "0.15"
 typst-svg = "0.15"
+typst-render = "0.15"
 typst-layout = "0.15"
 typst-library = "0.15"
 typst-syntax = "0.15"
@@ -52,8 +53,16 @@ comemo = "0.5"
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+# Unwinding, so that a panic of `typst-render` on note content is caught and
+# leaves one page undrawn instead of closing the app.
+panic = "unwind"
 strip = true
 
 [dev-dependencies]
 tempfile = "3"
+
+# A copy with one change, the memoized search for a figure's kind (spec 0027,
+# D24). See vendor/typst-library/WYSITYP-CHANGES.md. Drop it once a Typst
+# release has a fix.
+[patch.crates-io]
+typst-library = { path = "vendor/typst-library" }

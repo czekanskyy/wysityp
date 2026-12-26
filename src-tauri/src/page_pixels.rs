@@ -1,0 +1,455 @@
+//! Bitmap pictures of the shown pages (spec 0027, criterion 52).
+//!
+//! The engine keeps the last pixels it sent for the pages near the window.
+//! The page says which picture it holds for each page, and gets the rectangle
+//! that differs from exactly that picture, or the whole page.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use specta::datatype::DataType;
+use tauri::ipc::{InvokeResponseBody, IpcResponse};
+use typst_layout::{Page, PagedDocument};
+use typst_render::{RenderOptions, render};
+use typst_utils::Scalar;
+
+use crate::page_guard::{Buffers, LIMITS, buffers};
+
+/// The most pixels one page picture may have. A denser request is drawn at a
+/// lower density.
+pub const MAX_PAGE_PIXELS: u64 = 1 << 25;
+/// The longest side of a picture, which a canvas can still hold.
+const MAX_SIDE: f64 = 16_384.0;
+/// The most pixels one answer may carry. Pages past it are left out.
+const MAX_ANSWER_PIXELS: u64 = 1 << 26;
+/// The most pages one answer may carry.
+const MAX_PAGES: usize = 32;
+/// Pictures are kept for this many pages on each side of the ones asked for.
+const NEAR: u32 = 2;
+/// The pixels per point a page may ask for.
+const DENSITIES: (f64, f64) = (0.1, 8.0);
+/// The longest side of a page, in points, that is drawn. Far past it, sides
+/// stop being finite in the `f32` that `typst-render` counts in.
+const MAX_PAGE_POINTS: f64 = 1e6;
+/// The most bytes of pictures kept between answers.
+const MAX_KEPT_BYTES: usize = 1 << 28;
+/// The most bytes of textures, gradients and glyph bitmaps that drawing adds
+/// to the memoized caches before the old entries are freed.
+const MAX_CACHED_BYTES: u64 = 1 << 28;
+/// The evictions an unused entry outlives. The caches are aged once for each
+/// whole budget of new bytes, the rest is dropped from the count, so what stays
+/// can reach nearly twice four budgets. The compiler's caches are aged by the
+/// same call. At 1 or less the next compile of the heavy fixture took 700 ms in
+/// place of 40. At 3 one or two evictions cost nothing, but four with no compile
+/// between them still throw the compiler's entries out.
+const SPARED_AGE: usize = 3;
+
+/// One picture the page holds on screen.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct HeldPicture {
+    pub page: u32,
+    pub hash: String,
+    /// Pixels per point, as the patch that drew it said.
+    pub density: f64,
+}
+
+/// A rectangle of RGBA pixels of one page. Lengths are pixels.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct PagePatch {
+    pub page: u32,
+    /// The hash of the page once the rectangle is in place.
+    pub hash: String,
+    /// The hash of the picture the rectangle goes over, or none when the
+    /// rectangle is the whole page.
+    pub base: Option<String>,
+    /// The pixels per point the page asked for, as Rust read them.
+    pub density: f64,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub page_width: u32,
+    pub page_height: u32,
+}
+
+/// Pictures of shown pages. `pixels` holds the rectangles of `patches` one
+/// after another and travels beside the JSON, never inside it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
+pub struct PagePictures {
+    pub revision: u32,
+    pub patches: Vec<PagePatch>,
+    /// Pages that could not be drawn. The page keeps what it shows of them.
+    pub undrawn: Vec<u32>,
+    #[serde(skip)]
+    pub pixels: Vec<u8>,
+}
+
+/// The hash that names what a page looks like.
+pub fn page_hash(page: &Page) -> String {
+    format!("{:032x}", typst_utils::hash128(page))
+}
+
+/// The density the page asked for, held within bounds. It is rounded, so the
+/// same number compares equal after its trip through JSON.
+fn wanted_density(asked: f64) -> f64 {
+    if !asked.is_finite() {
+        return 1.0;
+    }
+    (asked.clamp(DENSITIES.0, DENSITIES.1) * 1000.0).round() / 1000.0
+}
+
+/// The density a page of this size in points is drawn at: the wanted one,
+/// lowered until the picture is within its bounds.
+fn drawn_density(wanted: f64, width: f64, height: f64) -> f64 {
+    // The margin keeps the rounding of each side inside the bound.
+    let area = (MAX_PAGE_PIXELS as f64 * 0.99 / (width * height)).sqrt();
+    wanted
+        .min(area)
+        .min(MAX_SIDE / width)
+        .min(MAX_SIDE / height)
+}
+
+/// The pages of `first..=last` that exist, at most [`MAX_PAGES`] of them.
+pub fn view(first: u32, last: u32, pages: usize) -> Range<usize> {
+    let start = (first as usize).min(pages);
+    let end = (last as usize).saturating_add(1).min(pages);
+    start..end.min(start + MAX_PAGES).max(start)
+}
+
+/// The asked pages that exist, each once, at most [`MAX_PAGES`] of them.
+pub fn chosen(asked: &[u32], pages: usize) -> Vec<usize> {
+    let mut chosen: Vec<usize> = Vec::new();
+    for &page in asked {
+        let page = page as usize;
+        if page < pages && !chosen.contains(&page) && chosen.len() < MAX_PAGES {
+            chosen.push(page);
+        }
+    }
+    chosen
+}
+
+/// The density a page is drawn at and the pixels of its picture, or none for
+/// a page whose size cannot be drawn.
+fn measure(page: &Page, wanted: f64) -> Option<(f64, u64)> {
+    let size = page.frame.size();
+    let (width, height) = (size.x.to_pt(), size.y.to_pt());
+    let sane = |side: f64| side > 0.0 && side <= MAX_PAGE_POINTS;
+    if !sane(width) || !sane(height) {
+        return None;
+    }
+    let density = drawn_density(wanted, width, height);
+    // Each side is rounded as `render` rounds it, in `f32`.
+    let side = |length: f64| (density as f32 * length as f32).round().max(1.0) as u64;
+    Some((density, side(width) * side(height)))
+}
+
+/// What drawing the page caches, or none when it asks for too large a buffer.
+fn inspect(page: &Page, density: f64) -> Option<Buffers> {
+    catch_unwind(AssertUnwindSafe(|| buffers(page, density, LIMITS)))
+        .ok()
+        .flatten()
+}
+
+/// The picture of a page as opaque RGBA. A page with no fill is put on white,
+/// as a PDF viewer shows it.
+///
+/// There is none when `typst-render` panics on the page. It has `unwrap`s that
+/// note content reaches, a tile under one pixel or a transform that flattens
+/// among them.
+fn picture(page: &Page, density: f64) -> Option<(u32, u32, Vec<u8>)> {
+    // `render` only reads the page, and its memoized caches take a result
+    // only once it is whole.
+    catch_unwind(AssertUnwindSafe(|| opaque(page, density))).ok()
+}
+
+fn opaque(page: &Page, density: f64) -> (u32, u32, Vec<u8>) {
+    let options = RenderOptions {
+        pixel_per_pt: Scalar::new(density),
+        ..RenderOptions::default()
+    };
+    let pixmap = render(page, &options);
+    let (width, height) = (pixmap.width(), pixmap.height());
+    let mut rgba = pixmap.take();
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        let clear = 255 - pixel[3];
+        if clear != 0 {
+            for channel in pixel {
+                *channel = channel.saturating_add(clear);
+            }
+        }
+    }
+    (width, height, rgba)
+}
+
+/// The smallest rectangle, as x, y, width and height in pixels, that holds
+/// every difference between two pictures of the same size. It is empty when
+/// they are equal.
+fn difference(old: &[u8], new: &[u8], width: u32) -> (u32, u32, u32, u32) {
+    let row = width as usize * 4;
+    let (mut left, mut top, mut right, mut bottom) = (usize::MAX, usize::MAX, 0, 0);
+    for (y, (a, b)) in old.chunks_exact(row).zip(new.chunks_exact(row)).enumerate() {
+        if a == b {
+            continue;
+        }
+        let differs = |(a, b): (&u8, &u8)| a != b;
+        let start = a.iter().zip(b).position(differs).unwrap_or(0) / 4;
+        let end = a.iter().zip(b).rposition(differs).unwrap_or(0) / 4 + 1;
+        (left, top) = (left.min(start), top.min(y));
+        (right, bottom) = (right.max(end), y + 1);
+    }
+    if bottom == 0 {
+        return (0, 0, 0, 0);
+    }
+    (
+        left as u32,
+        top as u32,
+        (right - left) as u32,
+        (bottom - top) as u32,
+    )
+}
+
+/// The last pixels sent for one page.
+struct Kept {
+    hash: String,
+    density: f64,
+    width: u32,
+    rgba: Vec<u8>,
+}
+
+/// What one drawing of pages brings.
+#[derive(Default)]
+pub struct Drawn {
+    pub patches: Vec<PagePatch>,
+    /// The rectangles of `patches`, one after another.
+    pub pixels: Vec<u8>,
+    /// Pages that could not be drawn.
+    pub undrawn: Vec<u32>,
+}
+
+/// The last pictures of the pages near the window, by page index.
+pub struct Pictures {
+    kept: HashMap<usize, Kept>,
+    budget: usize,
+    /// The textures and gradients in the caches, by their keys.
+    cached: HashSet<u128>,
+    /// Their bytes, and roughly those of the glyph bitmaps.
+    cached_bytes: u64,
+    cache_budget: u64,
+    freed: usize,
+}
+
+impl Default for Pictures {
+    fn default() -> Self {
+        Self {
+            kept: HashMap::new(),
+            budget: MAX_KEPT_BYTES,
+            cached: HashSet::new(),
+            cached_bytes: 0,
+            cache_budget: MAX_CACHED_BYTES,
+            freed: 0,
+        }
+    }
+}
+
+impl Pictures {
+    /// A store that keeps at most this many bytes of pictures.
+    #[cfg(test)]
+    pub fn with_budget(bytes: usize) -> Self {
+        Self {
+            budget: bytes,
+            ..Self::default()
+        }
+    }
+
+    /// A store that frees the draw caches past this many bytes of buffers.
+    #[cfg(test)]
+    pub fn with_cache_budget(bytes: u64) -> Self {
+        Self {
+            cache_budget: bytes,
+            ..Self::default()
+        }
+    }
+
+    /// How often the draw caches were freed.
+    #[cfg(test)]
+    pub fn freed(&self) -> usize {
+        self.freed
+    }
+
+    /// The pages a picture is kept for, in order.
+    #[cfg(test)]
+    pub fn kept_pages(&self) -> Vec<usize> {
+        let mut pages: Vec<usize> = self.kept.keys().copied().collect();
+        pages.sort_unstable();
+        pages
+    }
+
+    /// Count what drawing a page left in the memoized caches, and free the old
+    /// entries once that passes the budget. `typst-render`'s caches cannot be
+    /// freed apart from those of the compiler.
+    /// Glyphs are counted for pages drawn whole: what typing redraws is
+    /// freed by the eviction after each compile.
+    fn count(&mut self, buffers: Buffers, whole: bool) {
+        for (key, bytes) in buffers.cached {
+            if self.cached.insert(key) {
+                self.cached_bytes = self.cached_bytes.saturating_add(bytes);
+            }
+        }
+        if whole {
+            self.cached_bytes = self.cached_bytes.saturating_add(buffers.glyphs);
+        }
+        if self.cached_bytes > self.cache_budget {
+            // A page of several budgets ages them as far as several pages.
+            let budgets = self.cached_bytes / self.cache_budget.max(1);
+            for _ in 0..budgets.min(SPARED_AGE as u64 + 1) {
+                comemo::evict(SPARED_AGE);
+            }
+            self.cached.clear();
+            self.cached_bytes = 0;
+            self.freed += 1;
+        }
+    }
+
+    /// What brings the page's pictures of `pages` up to date: nothing for a
+    /// page it already holds, the changed rectangle when it holds the picture
+    /// kept here, and the whole page otherwise. A page that cannot be drawn is
+    /// named, and its kept picture stays. `pages` come from [`view`] or
+    /// [`chosen`].
+    pub fn draw(
+        &mut self,
+        document: &PagedDocument,
+        pages: &[usize],
+        density: f64,
+        held: &[HeldPicture],
+    ) -> Drawn {
+        let wanted = wanted_density(density);
+        let held: HashMap<u32, (&str, f64)> = held
+            .iter()
+            .map(|h| (h.page, (h.hash.as_str(), wanted_density(h.density))))
+            .collect();
+        let (mut out, mut drawn) = (Drawn::default(), 0);
+        for &index in pages {
+            let Some(page) = document.pages().get(index) else {
+                continue;
+            };
+            let hash = page_hash(page);
+            let on_screen = held.get(&(index as u32)).copied();
+            if on_screen == Some((hash.as_str(), wanted)) {
+                continue;
+            }
+            let Some((used, count)) = measure(page, wanted) else {
+                out.undrawn.push(index as u32);
+                continue;
+            };
+            if drawn + count > MAX_ANSWER_PIXELS {
+                break;
+            }
+            let Some(buffers) = inspect(page, used) else {
+                out.undrawn.push(index as u32);
+                continue;
+            };
+            let Some((width, height, rgba)) = picture(page, used) else {
+                self.count(buffers, true);
+                out.undrawn.push(index as u32);
+                continue;
+            };
+            drawn += count;
+
+            let base = self.kept.get(&index).filter(|kept| {
+                on_screen == Some((kept.hash.as_str(), kept.density))
+                    && kept.density == wanted
+                    && kept.width == width
+                    && kept.rgba.len() == rgba.len()
+            });
+            let (x, y, w, h) = match base {
+                Some(kept) => difference(&kept.rgba, &rgba, width),
+                None => (0, 0, width, height),
+            };
+            let whole = base.is_none();
+            for line in y..y + h {
+                let at = (line as usize * width as usize + x as usize) * 4;
+                out.pixels.extend_from_slice(&rgba[at..at + w as usize * 4]);
+            }
+            out.patches.push(PagePatch {
+                page: index as u32,
+                hash: hash.clone(),
+                base: base.map(|kept| kept.hash.clone()),
+                density: wanted,
+                x,
+                y,
+                width: w,
+                height: h,
+                page_width: width,
+                page_height: height,
+            });
+            self.count(buffers, whole);
+            self.kept.insert(
+                index,
+                Kept {
+                    hash,
+                    density: wanted,
+                    width,
+                    rgba,
+                },
+            );
+        }
+        out
+    }
+
+    /// Forget the pictures of pages far from every one of `pages`, and then
+    /// the farthest ones until the rest fit the byte budget.
+    pub fn keep_near(&mut self, pages: &[usize]) {
+        if pages.is_empty() {
+            return;
+        }
+        let distance = |page: usize| pages.iter().map(|&asked| page.abs_diff(asked)).min();
+        let mut near: Vec<(usize, usize)> = self
+            .kept
+            .keys()
+            .filter_map(|&page| Some((distance(page)?, page)))
+            .filter(|&(away, _)| away <= NEAR as usize)
+            .collect();
+        near.sort_unstable();
+        let mut bytes = 0;
+        let keep: Vec<usize> = near
+            .into_iter()
+            .map(|(_, page)| page)
+            .take_while(|page| {
+                bytes += self.kept[page].rgba.len();
+                bytes <= self.budget
+            })
+            .collect();
+        self.kept.retain(|page, _| keep.contains(page));
+    }
+}
+
+/// A binary answer: the length of the header as a little endian u32, the
+/// header as JSON, then the pixels.
+pub struct PixelAnswer(Vec<u8>);
+
+impl PixelAnswer {
+    pub fn new(header: &impl Serialize, pixels: &[u8]) -> Result<Self, serde_json::Error> {
+        let json = serde_json::to_vec(header)?;
+        let mut body = Vec::with_capacity(4 + json.len() + pixels.len());
+        body.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        body.extend_from_slice(&json);
+        body.extend_from_slice(pixels);
+        Ok(Self(body))
+    }
+}
+
+impl IpcResponse for PixelAnswer {
+    fn body(self) -> tauri::Result<InvokeResponseBody> {
+        Ok(InvokeResponseBody::Raw(self.0))
+    }
+}
+
+/// What the generated bindings call it.
+impl Type for PixelAnswer {
+    fn definition(_: &mut specta::Types) -> DataType {
+        DataType::Reference(specta_typescript::define("ArrayBuffer"))
+    }
+}

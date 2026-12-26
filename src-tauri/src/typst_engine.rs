@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -23,6 +23,7 @@ use typst_utils::LazyHash;
 use crate::error::{AppError, AppResult};
 use crate::packages::PackageSource;
 use crate::page_map::{PageHit, PagePlace, Shown};
+use crate::page_pixels::{self, Drawn, HeldPicture, PagePatch, PagePictures, Pictures};
 use crate::settings::PdfDefaults;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -49,11 +50,13 @@ pub struct TypesetRequest {
     pub source: String,
     pub revision: u32,
     pub caret: Option<u32>,
-    /// Hashes of the pages the page already has a picture of.
-    pub have: Vec<String>,
     /// First and last page in view.
     pub first: u32,
     pub last: u32,
+    /// The pictures the page has on screen.
+    pub held: Vec<HeldPicture>,
+    /// The pixels per point the page wants its pictures at.
+    pub density: f64,
 }
 
 /// One page of the typeset note. Sizes are in points.
@@ -64,30 +67,29 @@ pub struct PageInfo {
     pub height: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
-pub struct PageSvg {
-    pub page: u32,
-    pub svg: String,
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 pub struct TypesetResult {
     pub revision: u32,
     pub pages: Vec<PageInfo>,
-    /// Pictures of the pages in view that the page does not have yet.
-    pub svgs: Vec<PageSvg>,
     /// Where the requested caret offset is on the page.
     pub caret: Option<PagePlace>,
     pub diagnostics: Vec<RenderDiagnostic>,
     pub timings: TypesetTimings,
+    /// What changed in the pictures of the pages in view.
+    pub patches: Vec<PagePatch>,
+    /// Pages in view that could not be drawn.
+    pub undrawn: Vec<u32>,
+    /// The pixels of `patches`, one after another.
+    #[serde(skip)]
+    pub pixels: Vec<u8>,
 }
 
 /// Where the time of one typeset went in Rust, for the latency report.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 pub struct TypesetTimings {
     pub compile_ms: f64,
-    /// Hashing the pages and writing the SVG of the changed ones.
-    pub svg_ms: f64,
+    /// Hashing the pages, drawing the changed ones and comparing them.
+    pub draw_ms: f64,
     /// The whole call, with waiting for a running compile.
     pub total_ms: f64,
 }
@@ -321,6 +323,7 @@ pub struct Engine {
     /// The last typeset document. It has its own lock, so a click never
     /// waits for a running compile.
     shown: Mutex<Option<Arc<Shown>>>,
+    pictures: Mutex<Pictures>,
 }
 
 impl Engine {
@@ -336,6 +339,7 @@ impl Engine {
             world: Mutex::new(None),
             gate: Mutex::new(()),
             shown: Mutex::new(None),
+            pictures: Mutex::new(Pictures::default()),
         }
     }
 
@@ -431,6 +435,36 @@ impl Engine {
         self.shown().map(|shown| shown.document.clone())
     }
 
+    /// Whole pictures of shown pages, drawn without a compile.
+    pub fn page_pixels(&self, revision: u32, pages: &[u32], density: f64) -> PagePictures {
+        let mut answer = PagePictures {
+            revision,
+            ..PagePictures::default()
+        };
+        if let Some(shown) = self.shown().filter(|shown| shown.revision == revision) {
+            let pages = page_pixels::chosen(pages, shown.document.pages().len());
+            let drawn = self.draw(&shown.document, &pages, density, &[]);
+            (answer.patches, answer.pixels) = (drawn.patches, drawn.pixels);
+            answer.undrawn = drawn.undrawn;
+        }
+        answer
+    }
+
+    fn draw(
+        &self,
+        document: &PagedDocument,
+        pages: &[usize],
+        density: f64,
+        held: &[HeldPicture],
+    ) -> Drawn {
+        // A poisoned lock still holds whole pictures, and the page names the
+        // one it has before any of them is used.
+        let mut pictures = self.pictures.lock().unwrap_or_else(|err| err.into_inner());
+        let drawn = pictures.draw(document, pages, density, held);
+        pictures.keep_near(pages);
+        drawn
+    }
+
     /// What a click on the shown page leads to. A revision that is not the
     /// shown one finds nothing.
     pub fn page_hit(&self, revision: u32, page: u32, x: f64, y: f64) -> Option<PageHit> {
@@ -445,8 +479,8 @@ impl Engine {
     }
 
     /// Compile the note through the PDF main file, so the page is the PDF.
-    /// Only the pages in view that the page has no picture of come back as
-    /// SVG. An export of the same source with the same defaults writes this
+    /// Only what changed in the pictures of the pages in view comes back, as
+    /// pixels. An export of the same source with the same defaults writes this
     /// very document.
     pub fn typeset(
         &self,
@@ -487,25 +521,19 @@ impl Engine {
                 world.last_document = Some(document.clone());
 
                 let drawing = Instant::now();
-                let have: HashSet<&str> = request.have.iter().map(String::as_str).collect();
-                for (index, page) in document.pages().iter().enumerate() {
-                    let index = index as u32;
-                    let hash = format!("{:032x}", typst_utils::hash128(page));
-                    if (request.first..=request.last).contains(&index)
-                        && !have.contains(hash.as_str())
-                    {
-                        result.svgs.push(PageSvg {
-                            page: index,
-                            svg: typst_svg::svg(page, &typst_svg::SvgOptions::default()),
-                        });
-                    }
+                for page in document.pages() {
                     result.pages.push(PageInfo {
-                        hash,
+                        hash: page_pixels::page_hash(page),
                         width: page.frame.width().to_pt(),
                         height: page.frame.height().to_pt(),
                     });
                 }
-                result.timings.svg_ms = millis(drawing.elapsed());
+                let view: Vec<usize> =
+                    page_pixels::view(request.first, request.last, result.pages.len()).collect();
+                let drawn = self.draw(&document, &view, request.density, &request.held);
+                (result.patches, result.pixels) = (drawn.patches, drawn.pixels);
+                result.undrawn = drawn.undrawn;
+                result.timings.draw_ms = millis(drawing.elapsed());
 
                 let shown = Arc::new(Shown::new(
                     request.revision,
@@ -767,6 +795,8 @@ impl Default for Engine {
 mod tests {
     use super::*;
     use crate::files::SAMPLE_TEXT;
+    use crate::page_guard::{Limits, fits};
+    use crate::page_pixels::{MAX_PAGE_PIXELS, Pictures};
     use typst_library::visualize::{CurveItem, Geometry};
 
     #[test]
@@ -1554,6 +1584,677 @@ entrypoint = \"lib.typ\"
         assert_eq!(exported.pages().len(), 2);
     }
 
+    fn typed(engine: &Engine, root: &Path, request: &TypesetRequest) -> TypesetResult {
+        engine
+            .typeset(root, "note.typ", request, &PdfDefaults::default())
+            .unwrap()
+    }
+
+    fn request(source: &str, revision: u32, density: f64) -> TypesetRequest {
+        TypesetRequest {
+            source: source.to_string(),
+            revision,
+            density,
+            ..TypesetRequest::default()
+        }
+    }
+
+    /// The page says it holds the picture this patch left on screen.
+    fn holding(patch: &PagePatch) -> HeldPicture {
+        HeldPicture {
+            page: patch.page,
+            hash: patch.hash.clone(),
+            density: patch.density,
+        }
+    }
+
+    /// The patch of one page and its pixels.
+    fn patch_of<'a>(
+        patches: &'a [PagePatch],
+        pixels: &'a [u8],
+        page: u32,
+    ) -> Option<(&'a PagePatch, &'a [u8])> {
+        let mut at = 0;
+        for patch in patches {
+            let end = at + (patch.width * patch.height * 4) as usize;
+            if patch.page == page {
+                return Some((patch, &pixels[at..end]));
+            }
+            at = end;
+        }
+        None
+    }
+
+    /// Put a rectangle over a picture, as the canvas does.
+    fn put(canvas: &mut [u8], patch: &PagePatch, pixels: &[u8]) {
+        let row = (patch.width * 4) as usize;
+        for line in 0..patch.height {
+            let to = (((patch.y + line) * patch.page_width + patch.x) * 4) as usize;
+            let from = line as usize * row;
+            canvas[to..to + row].copy_from_slice(&pixels[from..from + row]);
+        }
+    }
+
+    /// The picture of a shown page, drawn by `typst-render` itself.
+    fn drawn(engine: &Engine, page: usize, density: f64) -> Vec<u8> {
+        let document = engine.shown_document().expect("a shown document");
+        let options = typst_render::RenderOptions {
+            pixel_per_pt: typst_utils::Scalar::new(density),
+            ..Default::default()
+        };
+        typst_render::render(&document.pages()[page], &options).take()
+    }
+
+    const TWO_LINES: &str = "= Wykład\n\nPierwsza linia.\n\nOstatnia linia";
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_one_letter_edit_sends_a_rectangle_that_rebuilds_the_new_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let first = typed(&engine, dir.path(), &request(TWO_LINES, 1, 1.5));
+        assert_eq!(first.patches.len(), 1, "{:?}", first.diagnostics);
+        let (whole, pixels) = patch_of(&first.patches, &first.pixels, 0).expect("page 1");
+        assert_eq!(whole.base, None);
+        // A4 is 595.28 by 841.89 pt, at 1.5 pixels per point.
+        assert_eq!((whole.page_width, whole.page_height), (893, 1263));
+        assert_eq!(
+            (whole.x, whole.y, whole.width, whole.height),
+            (0, 0, 893, 1263)
+        );
+        let mut canvas = pixels.to_vec();
+
+        let mut edit = request(&format!("{TWO_LINES} ż"), 2, 1.5);
+        edit.held = vec![holding(whole)];
+        let second = typed(&engine, dir.path(), &edit);
+        let (patch, pixels) = patch_of(&second.patches, &second.pixels, 0).expect("page 1");
+
+        assert_eq!(patch.base.as_ref(), Some(&whole.hash));
+        assert!(patch.width > 0 && patch.width < 100, "{}", patch.width);
+        assert!(patch.height > 0 && patch.height < 100, "{}", patch.height);
+        assert_eq!(second.pixels.len(), pixels.len());
+        put(&mut canvas, patch, pixels);
+        assert!(canvas == drawn(&engine, 0, 1.5), "not the new picture");
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_page_that_did_not_change_sends_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let first = typed(&engine, dir.path(), &request(TWO_LINES, 1, 1.0));
+        assert_eq!(first.patches.len(), 1);
+
+        let mut again = request(TWO_LINES, 2, 1.0);
+        again.held = vec![holding(&first.patches[0])];
+        let second = typed(&engine, dir.path(), &again);
+
+        assert_eq!(second.pages.len(), 1);
+        assert!(second.patches.is_empty(), "{:?}", second.patches);
+        assert!(second.pixels.is_empty());
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_lost_answer_is_followed_by_the_whole_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let first = typed(&engine, dir.path(), &request(TWO_LINES, 1, 1.0));
+        assert_eq!(first.patches.len(), 1);
+        let held = vec![holding(&first.patches[0])];
+
+        // The answer to this edit never reaches the page.
+        let mut lost = request(&format!("Nowy początek. {TWO_LINES}"), 2, 1.0);
+        lost.held = held.clone();
+        typed(&engine, dir.path(), &lost);
+
+        let mut next = request(&format!("Nowy początek. {TWO_LINES} ż"), 3, 1.0);
+        next.held = held;
+        let third = typed(&engine, dir.path(), &next);
+        let (patch, pixels) = patch_of(&third.patches, &third.pixels, 0).expect("page 1");
+
+        assert_eq!(patch.base, None);
+        assert_eq!((patch.width, patch.height), (595, 842));
+        assert!(pixels == drawn(&engine, 0, 1.0), "not the new picture");
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn only_pages_near_the_window_keep_a_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = format!("A{}", "\n#pagebreak()\nB".repeat(9));
+        let first = typed(&engine, dir.path(), &request(&source, 1, 0.5));
+        assert_eq!(first.pages.len(), 10, "{:?}", first.diagnostics);
+        assert_eq!(first.patches.len(), 1);
+        let held = holding(&first.patches[0]);
+
+        let mut far = request(&source, 2, 0.5);
+        (far.first, far.last) = (8, 8);
+        let away = typed(&engine, dir.path(), &far);
+        assert_eq!(away.patches.len(), 1);
+        assert_eq!(away.patches[0].page, 8);
+
+        let mut back = request(&format!("Z{source}"), 3, 0.5);
+        back.held = vec![held];
+        let third = typed(&engine, dir.path(), &back);
+        let (patch, _) = patch_of(&third.patches, &third.pixels, 0).expect("page 1");
+
+        assert_eq!(patch.base, None, "the far page's picture was kept");
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_change_of_density_draws_the_shown_pages_again_without_a_compile() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let first = typed(&engine, dir.path(), &request(TWO_LINES, 1, 1.0));
+        assert_eq!(first.patches.len(), 1);
+        let shown = engine.shown_document().expect("a shown document");
+
+        let again = engine.page_pixels(1, &[0], 2.0);
+
+        let (patch, pixels) = patch_of(&again.patches, &again.pixels, 0).expect("page 1");
+        assert_eq!(patch.base, None);
+        assert_eq!(patch.density, 2.0);
+        assert_eq!((patch.page_width, patch.page_height), (1191, 1684));
+        assert!(pixels == drawn(&engine, 0, 2.0), "not the picture at 2");
+        let after = engine.shown_document().expect("a shown document");
+        assert!(Arc::ptr_eq(&shown, &after), "a compile ran");
+        assert!(engine.page_pixels(7, &[0], 2.0).patches.is_empty());
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn no_density_or_page_number_from_the_page_forces_a_huge_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let first = typed(&engine, dir.path(), &request("A", 1, 1.0));
+        assert_eq!(first.pages.len(), 1);
+
+        // Densities are held between 0.1 and 8 pixels per point.
+        for (asked, used) in [(1e9, 8.0), (-3.0, 0.1), (f64::NAN, 1.0)] {
+            let patches = engine.page_pixels(1, &[0, 0, u32::MAX], asked).patches;
+            assert_eq!(patches.len(), 1, "{asked}");
+            assert_eq!(patches[0].density, used, "{asked}");
+        }
+
+        let mut far = request("A", 2, 1.0);
+        (far.first, far.last) = (u32::MAX, u32::MAX);
+        assert!(typed(&engine, dir.path(), &far).patches.is_empty());
+        (far.first, far.last) = (0, u32::MAX);
+        assert_eq!(typed(&engine, dir.path(), &far).patches.len(), 1);
+
+        let huge = "#set page(width: 20000pt, height: 20000pt)\nA";
+        let big = typed(&engine, dir.path(), &request(huge, 3, 8.0));
+        let (patch, pixels) = patch_of(&big.patches, &big.pixels, 0).expect("page 1");
+        let count = u64::from(patch.page_width) * u64::from(patch.page_height);
+        assert!(count <= MAX_PAGE_PIXELS, "{count}");
+        assert!(count > MAX_PAGE_PIXELS / 2, "{count}");
+        assert_eq!(pixels.len() as u64, count * 4);
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_page_with_no_fill_is_drawn_on_white() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "#set page(width: 40pt, height: 20pt, fill: none, margin: 0pt)\n";
+        let result = typed(&engine, dir.path(), &request(source, 1, 1.0));
+        assert_eq!(result.patches.len(), 1, "{:?}", result.diagnostics);
+        assert!(result.pixels.iter().all(|&channel| channel == 255));
+        assert_eq!(result.pixels.len(), 40 * 20 * 4);
+    }
+
+    /// Typeset, and whether drawing panicked on the way.
+    fn survives(engine: &Engine, root: &Path, request: &TypesetRequest) -> Option<TypesetResult> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            typed(engine, root, request)
+        }))
+        .ok()
+    }
+
+    fn pages_of(patches: &[PagePatch]) -> Vec<u32> {
+        patches.iter().map(|patch| patch.page).collect()
+    }
+
+    /// Typeset one note at one density and expect its first page refused.
+    fn refused(source: &str, density: f64) {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let result = survives(&engine, dir.path(), &request(source, 1, density))
+            .unwrap_or_else(|| panic!("drawing panicked: {source}"));
+        assert_eq!(result.pages.len(), 1, "{:?}", result.diagnostics);
+        assert_eq!(result.undrawn, [0], "{source}");
+        assert!(result.patches.is_empty(), "{source}");
+        let again = engine.page_pixels(1, &[0], density);
+        assert_eq!(again.undrawn, [0], "{source}");
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_tile_under_one_pixel_leaves_its_page_undrawn() {
+        refused("#rect(fill: tiling(size: (0.2pt, 0.2pt))[])", 1.0);
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn tiled_text_that_cannot_be_drawn_leaves_its_page_undrawn() {
+        refused(
+            "#set text(fill: tiling(size: (10pt, 10pt), circle(radius: 5pt)))\n#lorem(60)",
+            96.0 / 72.0,
+        );
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_flattening_transform_leaves_its_page_undrawn() {
+        refused("#skew(ax: 45deg, ay: 45deg)[#box[#box[x]]]", 1.0);
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_page_too_large_to_measure_is_left_undrawn() {
+        refused("#set page(width: 1e39pt)\nA", 1.0);
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_huge_image_leaves_its_page_undrawn() {
+        refused(
+            "#box(width: 5cm, height: 5cm, clip: true, image(bytes(\"<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>\"), format: \"svg\", width: 12000pt))",
+            1.0,
+        );
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_huge_gradient_or_tile_leaves_its_page_undrawn() {
+        refused(
+            "#rect(width: 40000pt, height: 3600pt, fill: gradient.linear(red, blue))",
+            1.0,
+        );
+        refused(
+            "#rect(fill: tiling(size: (40000pt, 3600pt), circle(radius: 5pt)))",
+            1.0,
+        );
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn deeply_nested_clips_on_a_large_page_leave_it_undrawn() {
+        refused(
+            "#set page(width: 4000pt, height: 4000pt)\n#let n(d) = if d == 0 [x] else { box(clip: true, n(d - 1)) }\n#n(40)",
+            1.0,
+        );
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn many_cached_buffers_on_one_page_count_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        // Two gradients of 100 by 100 pixels, 40 000 bytes each.
+        let source = "#set page(width: 100pt, height: 300pt, margin: 0pt)\n#rect(width: 100pt, height: 100pt, fill: gradient.linear(red, blue))\n#rect(width: 100pt, height: 100pt, fill: gradient.linear(red, green))";
+        typed(&engine, dir.path(), &request(source, 1, 0.1));
+        let document = engine.shown_document().expect("a shown document");
+        let page = &document.pages()[0];
+        let limits = |all| Limits { one: 1 << 20, all };
+        assert!(fits(page, 1.0, limits(100_000)));
+        assert!(!fits(page, 1.0, limits(60_000)));
+        assert!(!fits(
+            page,
+            1.0,
+            Limits {
+                one: 30_000,
+                all: 100_000
+            }
+        ));
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_page_with_an_image_a_gradient_and_a_tile_is_drawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "#box(clip: true, image(bytes(\"<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>\"), format: \"svg\", width: 100%))\n#rect(width: 100%, fill: gradient.linear(red, blue))\n#rect(fill: tiling(size: (9pt, 9pt), circle(radius: 2pt)))\n#text(fill: gradient.linear(red, blue))[słowo]";
+        let result = typed(&engine, dir.path(), &request(source, 1, 8.0));
+        assert_eq!(pages_of(&result.patches), [0], "{:?}", result.diagnostics);
+        assert!(result.undrawn.is_empty());
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_page_that_cannot_be_drawn_keeps_its_picture_and_the_others_are_drawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let note = |middle: &str| format!("A\n#pagebreak()\nB {middle}\n#pagebreak()\nC");
+        let all_in_view = |note: &str, revision| TypesetRequest {
+            last: u32::MAX,
+            ..request(note, revision, 1.0)
+        };
+        let first = typed(&engine, dir.path(), &all_in_view(&note(""), 1));
+        assert_eq!(
+            pages_of(&first.patches),
+            [0, 1, 2],
+            "{:?}",
+            first.diagnostics
+        );
+        let held: Vec<HeldPicture> = first.patches.iter().map(holding).collect();
+
+        let bad = "#skew(ax: 45deg, ay: 45deg)[#box[#box[x]]]";
+        let mut broken = all_in_view(&note(bad), 2);
+        broken.held = held.clone();
+        let second = survives(&engine, dir.path(), &broken).expect("drawing panicked");
+        assert_eq!(second.undrawn, [1]);
+        assert!(second.patches.is_empty(), "{:?}", pages_of(&second.patches));
+
+        let all = engine.page_pixels(2, &[0, 1, 2], 1.0);
+        assert_eq!(pages_of(&all.patches), [0, 2]);
+        assert_eq!(all.undrawn, [1]);
+
+        let mut mended = all_in_view(&note("ż"), 3);
+        mended.held = held;
+        let third = typed(&engine, dir.path(), &mended);
+        let (patch, _) = patch_of(&third.patches, &third.pixels, 1).expect("page 2");
+        assert_eq!(patch.base.as_ref(), Some(&first.patches[1].hash));
+        assert!(third.undrawn.is_empty());
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_release_build_can_recover_from_a_panic() {
+        let manifest = include_str!("../Cargo.toml");
+        assert!(
+            !manifest.contains("panic = \"abort\""),
+            "drawing cannot be caught when a panic aborts"
+        );
+    }
+
+    /// A note of `pages` pages with a letter on each.
+    fn many_pages(setup: &str, pages: usize) -> String {
+        format!("{setup}A{}", "\n#pagebreak()\nA".repeat(pages - 1))
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_picture_is_kept_only_near_an_asked_page_not_between_two() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request(&many_pages("", 12), 1, 0.2));
+        let document = engine.shown_document().expect("a shown document");
+        let mut pictures = Pictures::default();
+        pictures.draw(&document, &[5], 0.2, &[]);
+        pictures.keep_near(&[5]);
+        pictures.draw(&document, &[0, 11], 0.2, &[]);
+        pictures.keep_near(&[0, 11]);
+        assert_eq!(pictures.kept_pages(), [0, 11]);
+        pictures.draw(&document, &[2], 0.2, &[]);
+        pictures.keep_near(&[0, 4]);
+        assert_eq!(pictures.kept_pages(), [0, 2]);
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn kept_pictures_stay_within_their_byte_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let setup = "#set page(width: 100pt, height: 100pt, margin: 0pt)\n";
+        typed(&engine, dir.path(), &request(&many_pages(setup, 3), 1, 1.0));
+        let document = engine.shown_document().expect("a shown document");
+        // Each picture is 40 000 bytes.
+        let mut pictures = Pictures::with_budget(90_000);
+        pictures.draw(&document, &[0, 1, 2], 1.0, &[]);
+        pictures.keep_near(&[1, 2]);
+        assert_eq!(pictures.kept_pages(), [1, 2]);
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn one_answer_carries_at_most_32_pages_and_its_pixel_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let mut view = request(&many_pages("", 40), 1, 0.1);
+        view.last = u32::MAX;
+        assert_eq!(typed(&engine, dir.path(), &view).patches.len(), 32);
+        let all: Vec<u32> = (0..40).collect();
+        assert_eq!(engine.page_pixels(1, &all, 0.2).patches.len(), 32);
+
+        // 4096 by 4096 pixels: four of them fill the 2^26 pixels of one answer.
+        let setup = "#set page(width: 4096pt, height: 4096pt)\n";
+        let mut large = request(&many_pages(setup, 5), 2, 1.0);
+        large.last = u32::MAX;
+        let result = typed(&engine, dir.path(), &large);
+        assert_eq!(pages_of(&result.patches), [0, 1, 2, 3]);
+        assert!(result.undrawn.is_empty());
+    }
+
+    /// Whether the first page of `source` is drawn at one pixel per point
+    /// within these limits.
+    fn within(source: &str, limits: Limits) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let result = typed(&engine, dir.path(), &request(source, 1, 0.1));
+        let document = engine.shown_document();
+        let document = document.unwrap_or_else(|| panic!("{:?}", result.diagnostics));
+        fits(&document.pages()[0], 1.0, limits)
+    }
+
+    /// A square of 100 pt filled with `levels` tiles of 100 pt, each inside
+    /// the one before.
+    fn nested_tiles(levels: u32) -> String {
+        format!(
+            "#set page(width: 100pt, height: 100pt, margin: 0pt)\n#let p = red\n#for _ in range({levels}) {{ p = tiling(size: (100pt, 100pt), rect(fill: p)) }}\n#rect(width: 100pt, height: 100pt, fill: p)"
+        )
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn tiles_inside_tiles_count_together() {
+        // Each tile is 40 000 bytes, and all of them are held at once.
+        let limits = Limits {
+            one: 100_000,
+            all: 1 << 20,
+        };
+        assert!(within(&nested_tiles(2), limits));
+        assert!(!within(&nested_tiles(3), limits));
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_clip_mask_held_around_a_tile_counts_with_it() {
+        let limits = Limits {
+            one: 45_000,
+            all: 1 << 20,
+        };
+        let tiled =
+            "#rect(width: 100pt, height: 100pt, fill: tiling(size: (100pt, 100pt), rect()))";
+        let page = "#set page(width: 100pt, height: 100pt, margin: 0pt)\n";
+        assert!(within(&format!("{page}{tiled}"), limits));
+        // The mask of the clip is another 10 000 bytes.
+        assert!(!within(
+            &format!("{page}#box(clip: true, {})", &tiled[1..]),
+            limits
+        ));
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn tiles_nest_four_deep_and_no_deeper() {
+        let limits = Limits {
+            one: 1 << 20,
+            all: 1 << 20,
+        };
+        assert!(within(&nested_tiles(4), limits));
+        assert!(!within(&nested_tiles(5), limits));
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn gradients_that_are_cached_apart_are_counted_apart() {
+        let limits = Limits {
+            one: 1 << 20,
+            all: 100_000,
+        };
+        let note = |sign: &str| {
+            let mut note = String::from("#set page(width: 100pt, height: 400pt, margin: 0pt)\n");
+            for width in ["99.2", "99.4", "99.6"] {
+                note.push_str(&format!(
+                    "#rect(width: {sign}{width}pt, height: 100pt, fill: gradient.linear(red, blue))\n"
+                ));
+            }
+            note
+        };
+        // Each buffer is 100 by 100 pixels. Widths that round up to the same
+        // one share it, unless they are negative: then the exact width is in
+        // the cache key too.
+        assert!(within(&note(""), limits));
+        assert!(!within(&note("-"), limits));
+    }
+
+    #[comemo::memoize]
+    fn remembered(value: u64) -> Arc<u64> {
+        Arc::new(value)
+    }
+
+    /// Three pages of 100 pt with a gradient of their own, 40 000 bytes each
+    /// at one pixel per point.
+    const THREE_GRADIENTS: &str = "#set page(width: 100pt, height: 100pt, margin: 0pt)\n#for colour in (blue, green, black) { rect(width: 100pt, height: 100pt, fill: gradient.linear(red, colour)) }";
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn the_draw_caches_are_freed_past_their_budget_and_every_page_is_drawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request(THREE_GRADIENTS, 1, 1.0));
+        let document = engine.shown_document().expect("a shown document");
+        assert_eq!(document.pages().len(), 3);
+
+        let cached = Arc::downgrade(&remembered(7001));
+        assert!(cached.upgrade().is_some(), "nothing was cached");
+        let mut pictures = Pictures::with_cache_budget(90_000);
+        // Every density makes buffers of its own, so each passes the budget.
+        for density in [1.0, 1.1, 1.2, 1.3, 1.4] {
+            let drawn = pictures.draw(&document, &[0, 1, 2], density, &[]);
+            assert_eq!(pages_of(&drawn.patches), [0, 1, 2]);
+            assert!(drawn.undrawn.is_empty());
+        }
+
+        assert!(pictures.freed() >= 4, "{}", pictures.freed());
+        assert!(cached.upgrade().is_none(), "the caches still hold");
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_page_of_many_budgets_frees_as_much_as_that_many_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request(THREE_GRADIENTS, 1, 1.0));
+        let document = engine.shown_document().expect("a shown document");
+        let cached = Arc::downgrade(&remembered(7002));
+        // One page of 40 000 bytes is more than four budgets of 9 000.
+        let mut pictures = Pictures::with_cache_budget(9_000);
+        pictures.draw(&document, &[0], 1.0, &[]);
+        assert!(cached.upgrade().is_none(), "the caches still hold");
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn freeing_the_draw_caches_spares_what_was_just_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request(THREE_GRADIENTS, 1, 1.0));
+        let document = engine.shown_document().expect("a shown document");
+        // Other tests age the same caches while this one runs, so it has a
+        // few tries. Dropping everything would fail all of them.
+        let spared = (0..20).any(|attempt| {
+            let used = Arc::downgrade(&remembered(8000 + attempt));
+            let mut pictures = Pictures::with_cache_budget(90_000);
+            pictures.draw(&document, &[0, 1, 2], 1.0, &[]);
+            assert_eq!(pictures.freed(), 1);
+            used.upgrade().is_some()
+        });
+        assert!(spared, "what was just used was dropped");
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn a_buffer_drawn_again_is_counted_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request(THREE_GRADIENTS, 1, 1.0));
+        let document = engine.shown_document().expect("a shown document");
+        // The three gradients and nothing else fit.
+        let mut pictures = Pictures::with_cache_budget(130_000);
+        for _ in 0..4 {
+            pictures.draw(&document, &[0, 1, 2], 1.0, &[]);
+        }
+        assert_eq!(pictures.freed(), 0);
+        // Another density makes other buffers.
+        pictures.draw(&document, &[0, 1, 2], 1.5, &[]);
+        assert!(pictures.freed() > 0);
+    }
+
+    // covers: spec 0027 criterion 52
+    #[test]
+    fn glyphs_of_pages_drawn_whole_count_towards_the_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request(&"słowo ".repeat(200), 1, 2.0));
+        let document = engine.shown_document().expect("a shown document");
+        // A thousand glyphs, each some hundreds of bytes as a bitmap.
+        let mut pictures = Pictures::with_cache_budget(100_000);
+        pictures.draw(&document, &[0], 2.0, &[]);
+        assert_eq!(pictures.freed(), 1);
+    }
+
+    // covers: spec 0027 criterion 51
+    #[test]
+    fn a_figure_with_no_kind_is_numbered_by_what_its_body_holds() {
+        fn text(frame: &Frame, out: &mut String) {
+            for (_, item) in frame.items() {
+                match item {
+                    FrameItem::Group(group) => text(&group.frame, out),
+                    FrameItem::Text(run) => out.push_str(&run.text),
+                    _ => {}
+                }
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = concat!(
+            "#figure(table(columns: 1, [a]), caption: [jeden])\n\n",
+            "#figure(raw(\"x\"), caption: [dwa])\n\n",
+            "#figure(rect(width: 10pt), caption: [trzy])\n\n",
+            "#figure(image(bytes(\"<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>\"), ",
+            "format: \"svg\"), caption: [cztery])\n\n",
+            "#figure(block(stack(table(columns: 1, [b]))), caption: [pięć])\n",
+        );
+        // The second compile answers from what the first one remembered.
+        for (revision, source) in [(1, source.to_string()), (2, format!("{source}\nkoniec\n"))] {
+            let result = typed(&engine, dir.path(), &request(&source, revision, 1.0));
+            let document = engine.shown_document().expect("a shown document");
+            let mut all = String::new();
+            for page in document.pages() {
+                text(&page.frame, &mut all);
+            }
+            let all = all.replace('\u{a0}', " ");
+            for caption in [
+                "Table 1: jeden",
+                "Listing 1: dwa",
+                "Figure 1: trzy",
+                "Figure 2: cztery",
+                "Table 2: pięć",
+            ] {
+                assert!(
+                    all.contains(caption),
+                    "no {caption:?} in {all:?}: {:?}",
+                    result.diagnostics
+                );
+            }
+        }
+    }
+
     /// Median, 95th percentile (nearest rank) and maximum.
     fn spread(values: &[f64]) -> String {
         let mut sorted = values.to_vec();
@@ -1596,20 +2297,20 @@ entrypoint = \"lib.typ\"
             let opened = typeset(&request);
             let page = opened.caret.expect("a caret place").page;
             (request.first, request.last) = (page, page);
-            request.have = opened.pages.iter().map(|page| page.hash.clone()).collect();
-            request.have.remove(page as usize);
+            request.density = 2.0;
             let first = typeset(&request);
             println!(
-                "{name}: page {} of {}, open {:.0} ms, SVG of that page {} KB",
+                "{name}: page {} of {}, open {:.0} ms, that page {} KB of pixels",
                 page + 1,
                 opened.pages.len(),
                 opened.timings.total_ms,
-                first.svgs.first().map_or(0, |svg| svg.svg.len() / 1024),
+                first.pixels.len() / 1024,
             );
 
-            let (mut compile, mut svg, mut total) = (Vec::new(), Vec::new(), Vec::new());
-            let mut pictures = 0;
+            let (mut compile, mut draw, mut total) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut pictures, mut bytes) = (0, 0);
             let mut hashes: Vec<String> = first.pages.iter().map(|p| p.hash.clone()).collect();
+            let mut held: Vec<HeldPicture> = first.patches.iter().map(holding).collect();
             let mut changed = 0;
             for letter in LETTERS.chars().cycle().take(240) {
                 source.insert(at, letter);
@@ -1617,22 +2318,27 @@ entrypoint = \"lib.typ\"
                 request.source = source.clone();
                 request.revision += 1;
                 request.caret = Some(at as u32);
-                request.have = hashes.clone();
+                request.held = held.clone();
                 let result = typeset(&request);
                 compile.push(result.timings.compile_ms);
-                svg.push(result.timings.svg_ms);
+                draw.push(result.timings.draw_ms);
                 total.push(result.timings.total_ms);
-                pictures += result.svgs.len();
+                pictures += result.patches.len();
+                bytes += result.pixels.len();
+                if let Some(patch) = result.patches.first() {
+                    held = vec![holding(patch)];
+                }
                 let next: Vec<String> = result.pages.iter().map(|p| p.hash.clone()).collect();
                 changed += next.iter().filter(|hash| !hashes.contains(hash)).count();
                 hashes = next;
             }
             println!("  compile: {}", spread(&compile));
-            println!("  hash and SVG: {}", spread(&svg));
+            println!("  hash, draw and compare: {}", spread(&draw));
             println!("  whole call: {}", spread(&total));
             println!(
-                "  240 keystrokes: {pictures} pictures sent, {:.1} pages changed per keystroke",
-                changed as f64 / 240.0
+                "  240 keystrokes: {pictures} pictures sent, {:.1} pages changed per keystroke, {} KB of pixels per keystroke",
+                changed as f64 / 240.0,
+                bytes / 240 / 1024
             );
         }
     }
