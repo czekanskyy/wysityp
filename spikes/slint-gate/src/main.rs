@@ -10,6 +10,7 @@ mod bench;
 mod keys;
 mod page;
 mod probe;
+mod source;
 mod stats;
 mod win32;
 
