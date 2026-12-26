@@ -124,8 +124,7 @@ pub fn takes(key: Key, line: (usize, usize), anchor: usize, caret: usize) -> boo
         Key::Right => crossing || caret == line.1,
         Key::Backspace => crossing || (anchor == caret && caret == line.0),
         Key::Delete => crossing || (anchor == caret && caret == line.1),
-        // Not decided yet.
-        Key::Cut | Key::Copy | Key::SelectAll => false,
+        Key::Cut | Key::Copy => crossing,
         _ => true,
     }
 }

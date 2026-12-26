@@ -124,6 +124,7 @@ export component PageView inherits Rectangle {
         // quarter of a line is for the cursor of its font, which is a little
         // taller than the caret.
         proxy := TextInput {
+            enabled: !root.display-only;
             property <length> cursor-left;
             x: Page.caret-x - self.cursor-left;
             y: clamp(Page.caret-y, -scroll.content-y, -scroll.content-y + scroll.visible-height - 1.25 * self.height);

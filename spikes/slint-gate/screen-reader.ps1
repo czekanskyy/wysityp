@@ -10,6 +10,8 @@
 param([Parameter(Mandatory)][int]$ProcessId, [int]$Watch = 0)
 
 $ErrorActionPreference = 'Stop'
+# The app names its editor alike, and this moves the caret.
+if ((Get-Process -Id $ProcessId).ProcessName -ne 'slint-gate') { throw "process $ProcessId is not the prototype" }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $element = [System.Windows.Automation.AutomationElement]

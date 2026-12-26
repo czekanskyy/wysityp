@@ -31,6 +31,7 @@ pub struct Sample {
     pub total: f64,
     /// Everything before the wait for the screen.
     pub ours: f64,
+    pub waited: f64,
     pub to_document: f64,
     pub edit: f64,
     pub colours: f64,
@@ -58,6 +59,8 @@ struct Spent {
 /// A letter on its way to the screen.
 struct Clock {
     key: Instant,
+    /// When the UI thread took it up.
+    taken: Instant,
     /// When its `edited` callback started.
     started: Instant,
     edited: Instant,
@@ -86,7 +89,8 @@ impl Frame for Pending {
             key: clock.key,
             total: millis(clock.key, on_screen),
             ours: millis(clock.key, presented),
-            to_document: millis(clock.key, clock.started),
+            waited: millis(clock.key, clock.taken),
+            to_document: millis(clock.taken, clock.started),
             edit: millis(clock.started, clock.edited),
             colours: clock.spent.colours,
             shape: clock.spent.shape,
@@ -109,8 +113,9 @@ pub struct Editor {
     model: Rc<VecModel<RowData>>,
     /// The pixels per point, when not those of the screen.
     density: Option<f64>,
-    /// The key times of the letters that come next.
-    pub keys: Vec<Instant>,
+    /// The letters that come next: when each was pressed, and when the UI thread
+    /// took it up.
+    pub keys: Vec<(Instant, Instant)>,
     awaiting: Vec<Pending>,
     screen: Sender<(Vec<Pending>, Instant)>,
     /// What the proxy holds: its text, its anchor and its cursor.
@@ -385,7 +390,7 @@ impl Editor {
     fn edit(&mut self, start: usize, end: usize, with: &str, caret: usize, started: Instant) {
         // A letter of this run has its key noted. One of anybody else does
         // not, and counts as strange.
-        let key = self.keys.drain(..).next().unwrap_or(started);
+        let (key, taken) = self.keys.drain(..).next().unwrap_or((started, started));
         let lines = self.doc.replace(start, end, with);
         self.layout.edit(self.doc.text(), lines);
         (self.doc.caret, self.doc.anchor) = (caret, caret);
@@ -396,6 +401,7 @@ impl Editor {
         self.await_frame(Pending {
             clock: Some(Clock {
                 key,
+                taken,
                 started,
                 edited,
                 spent,
@@ -510,7 +516,7 @@ impl Editor {
             Key::Home | Key::End => self
                 .layout
                 .row_edge(&mut self.fonts, caret, key == Key::End),
-            // Nothing is lost that is not on the clipboard.
+            // The proxy would copy its part, and cut all of it: better nothing.
             Key::Cut | Key::Copy => return true,
             Key::SelectAll => {
                 (self.doc.anchor, self.doc.caret) = line;

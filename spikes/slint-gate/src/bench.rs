@@ -114,11 +114,12 @@ fn busy() -> String {
     "the editor is busy".to_string()
 }
 
-/// One key as Slint gets it, to the focused proxy. Answers with its time.
+/// One key as Slint gets it, to the focused proxy. Answers with its time, which
+/// is before the UI thread takes it up: a key press waits for a busy thread too.
 fn type_letter<S: Letter>(letter: char) -> Result<Instant, String> {
+    let key = Instant::now();
     on_ui(move || {
         let ui = with_app(|app| app.ui()).ok_or_else(busy)?;
-        let key = Instant::now();
         let before = S::note(key).ok_or_else(busy)?;
         let text = slint::SharedString::from(letter);
         ui.window()
@@ -228,8 +229,9 @@ impl<S: Letter> Run<S> {
     }
 
     /// The burst without letters: a frame asked for at such moments that shows
-    /// nothing new. What it takes is the part of the screen, not of the editor.
-    pub fn empty_burst(&mut self, late: impl Fn() -> Duration) -> Result<Vec<f64>, String> {
+    /// nothing new, until presented and until the screen. No editor on Slint can
+    /// be faster than this.
+    pub fn empty_burst(&mut self, late: impl Fn() -> Duration) -> Result<Vec<(f64, f64)>, String> {
         let mut times = Vec::new();
         let start = Instant::now();
         for index in 0..BURST {
@@ -237,7 +239,8 @@ impl<S: Letter> Run<S> {
             self.check_front();
             let asked = Instant::now();
             let report = self.settle_ui(S::force_frame)?;
-            times.push((report.on_screen - asked).as_secs_f64() * 1000.0);
+            let until = |then: Instant| (then - asked).as_secs_f64() * 1000.0;
+            times.push((until(report.presented), until(report.on_screen)));
         }
         Ok(times)
     }

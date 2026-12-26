@@ -41,9 +41,10 @@ const NOTES: [Note; 2] = [
     },
 ];
 
-const STAGES: [Stage<Sample>; 12] = [
+const STAGES: [Stage<Sample>; 13] = [
     ("**Total, to the screen**", |s| s.total),
     ("**Our part, to presented**", |s| s.ours),
+    ("Wait for the UI thread", |s| s.waited),
     ("Slint, to the document", |s| s.to_document),
     ("Edit and parse", |s| s.edit),
     ("Colours", |s| s.colours),
@@ -63,7 +64,7 @@ impl Letter for Sample {
 
     fn note(key: Instant) -> Option<usize> {
         with_editor(|editor| {
-            editor.keys.push(key);
+            editor.keys.push((key, Instant::now()));
             editor.doc.text().len()
         })
     }
@@ -200,8 +201,8 @@ fn one_note(
         lines.push(format!(
             "- {name} place: the paragraph had {before} rows after the warm up and {} at the end. \
              Cross check, {CROSS} letters, key press to changed pixels read from the screen: \
-             {cross}. {differ} of {rows} rows differ from a fresh build, and the page has the same \
-             text.",
+             {cross}. {differ} of {rows} rows differ from a fresh build, and the page was given the \
+             same text.",
             paragraph_rows()?,
         ));
     }
@@ -242,11 +243,20 @@ pub fn run(
         );
         text.push_str("All times are milliseconds, median / 95th percentile / maximum.\n");
         let seed = Cell::new(1);
+        let (mut ours, mut total) = (Vec::new(), Vec::new());
+        for _ in PLACES {
+            for frame in run.empty_burst(|| late(&seed))? {
+                ours.push(frame.0);
+                total.push(frame.1);
+            }
+        }
         let _ = writeln!(
             text,
-            "\n- Frames that show nothing new, asked for at the moments of the burst while the engine \
-             rests, until the screen: {}.",
-            cell(&run.empty_burst(|| late(&seed))?)
+            "\n- {} frames that show nothing new, asked for at the moments of the burst while the \
+             engine rests: to presented {}, to the screen {}.",
+            total.len(),
+            cell(&ours),
+            cell(&total),
         );
         for note in &NOTES {
             one_note(&mut run, density, note, &mut text)?;

@@ -127,7 +127,16 @@ export component SourceView inherits Rectangle {
         }
         key-pressed(event) => {
             // Its own undo knows nothing of the document.
-            if (event.modifiers.control && (event.text == "z" || event.text == "y")) {
+            if (event.modifiers.control && (event.text.to-lowercase() == "z" || event.text.to-lowercase() == "y")) {
+                return accept;
+            }
+            if (event.modifiers.control && event.text.to-lowercase() == "a" && Code.key("select-all", event.modifiers.shift, true)) {
+                return accept;
+            }
+            if (event.modifiers.control && event.text.to-lowercase() == "x" && Code.key("cut", event.modifiers.shift, true)) {
+                return accept;
+            }
+            if (event.modifiers.control && event.text.to-lowercase() == "c" && Code.key("copy", event.modifiers.shift, true)) {
                 return accept;
             }
             if (event.text == Key.Return && Code.key("enter", event.modifiers.shift, event.modifiers.control)) {
