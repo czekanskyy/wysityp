@@ -510,6 +510,14 @@ impl Editor {
             Key::Home | Key::End => self
                 .layout
                 .row_edge(&mut self.fonts, caret, key == Key::End),
+            // Nothing is lost that is not on the clipboard.
+            Key::Cut | Key::Copy => return true,
+            Key::SelectAll => {
+                (self.doc.anchor, self.doc.caret) = line;
+                self.goal = None;
+                self.moved();
+                return true;
+            }
         };
         self.goal = goal;
         self.doc.caret = at;

@@ -43,6 +43,9 @@ pub enum Key {
     Right,
     Backspace,
     Delete,
+    Cut,
+    Copy,
+    SelectAll,
 }
 
 impl Key {
@@ -60,6 +63,9 @@ impl Key {
             "right" => Self::Right,
             "backspace" => Self::Backspace,
             "delete" => Self::Delete,
+            "cut" => Self::Cut,
+            "copy" => Self::Copy,
+            "select-all" => Self::SelectAll,
             _ => return None,
         })
     }
@@ -118,6 +124,8 @@ pub fn takes(key: Key, line: (usize, usize), anchor: usize, caret: usize) -> boo
         Key::Right => crossing || caret == line.1,
         Key::Backspace => crossing || (anchor == caret && caret == line.0),
         Key::Delete => crossing || (anchor == caret && caret == line.1),
+        // Not decided yet.
+        Key::Cut | Key::Copy | Key::SelectAll => false,
         _ => true,
     }
 }
@@ -349,6 +357,25 @@ mod tests {
         // A selection inside the line is deleted by the proxy.
         assert!(!takes(Key::Backspace, line, 6, 3));
         assert!(!takes(Key::Delete, line, 6, 10));
+    }
+
+    #[test]
+    fn a_selection_across_lines_is_not_left_to_the_proxy_to_cut_or_copy() {
+        let line = (3, 10);
+        for key in [Key::Cut, Key::Copy] {
+            // The proxy has only a part of it selected, or nothing.
+            assert!(takes(key, line, 1, 6), "{key:?}");
+            assert!(takes(key, line, 1, 3), "{key:?}");
+            assert!(!takes(key, line, 6, 10), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn the_document_selects_the_whole_line() {
+        // The proxy would select its line and leave a selection across lines
+        // in the document as it was.
+        assert!(takes(Key::SelectAll, (3, 10), 1, 6));
+        assert!(takes(Key::SelectAll, (3, 10), 6, 6));
     }
 
     fn mark(start: usize, end: usize) -> Mark {
