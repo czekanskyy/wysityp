@@ -1,8 +1,8 @@
 # Gate of spec 0028
 
-This file holds the reports of the gate. So far it has the part about the page (task 2). The source
-editor (task 3) and the window, size, memory, start and CI (task 4) are added by those tasks, and
-task 4 writes the verdict.
+This file holds the reports of the gate. So far it has the parts about the page (task 2) and
+the source editor (task 3). Task 4 adds the window, size, memory, start and CI, and writes the
+verdict.
 
 ## The page (task 2)
 
@@ -409,4 +409,247 @@ percentile / maximum.
 - The emoji panel, any input method, the place of the candidate window, and Narrator.
 - Another display scaling than 100%, another machine, a laptop, and a calm machine for the whole
   session.
-- Scrolling, resizing, opening, memory and program size (task 4), and the source editor (task 3).
+- Scrolling, resizing, opening, memory and program size (task 4).
+
+## The source editor (task 3)
+
+**Our own part of a typed letter, from the key press until the finished frame is handed to Windows,
+took 3.2 to 6.8 ms in the median and 3.7 to 13 ms at the 95th percentile in all eight full runs. Until
+the letter is on the screen it took 13 / 14 ms for single letters and 11 to 17 / 17 to 24 ms in a
+burst. So the 16 ms of D1 hold on the first clock and not on the second, and D1 does not say which one
+it means.** That is for task 4 and the user to settle. No verdict is given here.
+
+The second clock contains the screen itself. It shows a frame every 13.3 ms (75 Hz), so a finished
+frame waits up to that long for its turn. Runs 6 to 8 also timed frames that show nothing new, asked
+for at the moments of the burst with the engine at rest: they alone took **11 to 13 / 15 to 17 ms**,
+25 at most. In three of those six figures the 95th percentile of an empty frame is above 16 ms before
+any editing is done. At 60 Hz a frame lasts 16.7 ms.
+
+Single letters go out right after the previous picture is on screen, so they are locked to the
+refresh. The burst (every 100 ms plus 0 to 14 ms) is closer to a real key.
+
+**Letters over the limit.** At the 95th percentile our own part passed 16 ms at no place of any run.
+In 8 of the 64 cells of its table below the slowest letter did, with 17 to 33 ms, always a single
+letter. To the screen, single letters had a 95th percentile of 22 to 26 ms at 4 of the 96 places, all
+in the note with an error, where some letters missed a frame. The check against the screen (below) saw
+letters a frame late more often than this clock.
+
+What was on: colours, wrap, line numbers, a wavy mark under a warning or an error in the paragraph
+being typed, the proxy with the whole paragraph, and the typeset page of the right half. The benchmark
+checks that the mark is on screen and under the right words before the first letter and after the last
+one.
+
+![The source editor beside the page, a warning under a font that does not exist](source-editor-warning.png)
+
+![An error in the paragraph being typed](source-editor-error.png)
+
+### All benchmark runs of the source editor
+
+Median / 95th percentile in milliseconds, all places together (720 single letters or 180 of the burst
+in a cell). **Warning**: the note has a warning and compiles, so the page is drawn after each letter.
+**Error**: it does not compile, and the page keeps its last good picture. 1.33 and 2 are pixels per
+point, which is 1 and 1.5 pixels per logical pixel for the rows of the source.
+
+To the screen:
+
+| Run | 1.33 warning, single | 1.33 warning, burst | 1.33 error, single | 1.33 error, burst | 2 warning, single | 2 warning, burst | 2 error, single | 2 error, burst | Empty frame, 1.33 | Empty frame, 2 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 13 / 14 | 13 / 19 | 13 / 14 | 12 / 18 | 13 / 14 | 13 / 19 | 13 / 14 | 13 / 18 | | |
+| 2 | 13 / 14 | 16 / 22 | 13 / 14 | 16 / 21 | 13 / 14 | 17 / 24 | 13 / 14 | 16 / 22 | | |
+| 3 | 13 / 14 | 15 / 22 | 13 / 14 | 15 / 20 | 13 / 14 | 16 / 23 | 13 / 14 | 13 / 19 | | |
+| 4 | 13 / 14 | 15 / 21 | 13 / 14 | 15 / 21 | 13 / 14 | 14 / 20 | 13 / 14 | 15 / 20 | | |
+| 5 | 13 / 14 | 14 / 19 | 13 / 14 | 14 / 20 | 13 / 14 | 15 / 22 | 13 / 14 | 14 / 20 | | |
+| 6 | 13 / 14 | 13 / 19 | 13 / 14 | 13 / 19 | 13 / 14 | 13 / 20 | 13 / 14 | 13 / 18 | 11 / 17 | 12 / 17 |
+| 7 | 13 / 14 | 13 / 18 | 13 / 14 | 12 / 18 | 13 / 14 | 13 / 18 | 13 / 14 | 13 / 18 | 12 / 16 | 11 / 16 |
+| 8 | 13 / 14 | 15 / 21 | 13 / 14 | 12 / 18 | 13 / 14 | 11 / 17 | 13 / 14 | 12 / 18 | 13 / 17 | 11 / 15 |
+
+Our own part, to the finished frame:
+
+| Run | 1.33 warning, single | 1.33 warning, burst | 1.33 error, single | 1.33 error, burst | 2 warning, single | 2 warning, burst | 2 error, single | 2 error, burst |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 3.6 / 8.1 | 3.8 / 5.9 | 3.8 / 8.7 | 3.4 / 4.4 | 4.3 / 6.2 | 4.2 / 5.3 | 4.8 / 8.1 | 3.9 / 5.0 |
+| 2 | 6.6 / 8.2 | 6.0 / 12 | 6.3 / 9.2 | 5.9 / 7.0 | 6.6 / 8.5 | 6.1 / 13 | 6.8 / 8.5 | 6.1 / 7.6 |
+| 3 | 5.9 / 8.2 | 5.2 / 9.9 | 5.3 / 7.7 | 5.1 / 6.7 | 6.6 / 8.6 | 6.0 / 12 | 5.0 / 8.2 | 4.6 / 5.8 |
+| 4 | 6.2 / 8.2 | 5.1 / 7.5 | 6.2 / 8.0 | 5.5 / 6.9 | 5.3 / 7.0 | 4.7 / 5.7 | 5.8 / 7.7 | 5.1 / 6.8 |
+| 5 | 4.9 / 7.7 | 4.7 / 5.6 | 5.1 / 7.7 | 4.1 / 6.6 | 5.7 / 7.3 | 5.5 / 10 | 5.6 / 7.6 | 4.9 / 6.6 |
+| 6 | 5.9 / 10 | 3.6 / 5.5 | 4.6 / 8.5 | 3.7 / 5.4 | 6.0 / 9.7 | 3.8 / 5.7 | 5.8 / 9.8 | 3.7 / 5.3 |
+| 7 | 3.8 / 5.4 | 3.4 / 4.2 | 3.9 / 10 | 3.5 / 4.2 | 4.1 / 6.6 | 3.6 / 5.1 | 4.4 / 6.1 | 3.7 / 5.0 |
+| 8 | 5.5 / 7.5 | 5.0 / 6.5 | 3.8 / 7.5 | 3.5 / 4.3 | 4.0 / 10 | 3.2 / 3.7 | 3.9 / 8.0 | 3.4 / 5.2 |
+
+A compiler of another project ran during most runs. It and the processor load were sampled every two
+seconds, and looked at right before and after each run:
+
+| Run | Before | Compiler during | Load during, median and maximum | After |
+|---|---|---|---|---|
+| 1 | no compiler, load 74% | in 34 of 85 samples | 35%, 100% | compiler |
+| 2 | no compiler, 71% | 56 of 86 | 100%, 100% | compiler |
+| 3 | no compiler, 87% | 55 of 86 | 84%, 100% | compiler |
+| 4 | no compiler, 100% | 74 of 85 | 78%, 100% | compiler |
+| 5 | no compiler, 59% | 63 of 84 | 81%, 100% | compiler |
+| 6 | no compiler, 38% | 0 of 92 | 43%, 82% | no compiler |
+| 7 | no compiler, 8% | 75 of 91 | 27%, 74% | no compiler |
+| 8 | compiler, 37% | 50 of 91 | 28%, 100% | no compiler |
+
+These are all the full runs made on the finished editor before this text. Runs 1 to 5 used the code of
+`c752053`, runs 6 to 8 that of `4968934`, which only adds the empty frames. The window was in front
+throughout in all but run 6 (not in front at 2613 checks). No run lost the focus, and none got a key
+from somebody else.
+
+The slower burst figures of our own part come with a busy processor (runs 2, 3 and 5) and only with
+the page live. A likely reason for the second is that the frame of the letter waits behind a frame of
+the page. That is a guess from the stages and was not looked into.
+
+### Stages, run 8
+
+The last run, chosen for being the last. Median / 95th percentile in milliseconds, all places.
+
+| Stage | 1.33 warning, single | 1.33 warning, burst | 1.33 error, single | 1.33 error, burst | 2 warning, single | 2 warning, burst | 2 error, single | 2 error, burst |
+|---|---|---|---|---|---|---|---|---|
+| **Total, to the screen** | 13 / 14 | 15 / 21 | 13 / 14 | 12 / 18 | 13 / 14 | 11 / 17 | 13 / 14 | 12 / 18 |
+| **Our part, to presented** | 5.5 / 7.5 | 5.0 / 6.5 | 3.8 / 7.5 | 3.5 / 4.3 | 4.0 / 10 | 3.2 / 3.7 | 3.9 / 8.0 | 3.4 / 5.2 |
+| Slint, to the document | 0.6 / 0.8 | 0.6 / 0.8 | 0.4 / 0.6 | 0.4 / 0.6 | 0.4 / 0.5 | 0.4 / 0.5 | 0.4 / 0.6 | 0.4 / 0.6 |
+| Edit and parse | 0.2 / 0.2 | 0.2 / 0.2 | 0.1 / 0.2 | 0.1 / 0.2 | 0.1 / 0.2 | 0.1 / 0.2 | 0.1 / 0.1 | 0.1 / 0.2 |
+| Colours | 0.2 / 0.3 | 0.2 / 0.3 | 0.1 / 0.2 | 0.1 / 0.2 | 0.1 / 0.2 | 0.1 / 0.2 | 0.1 / 0.2 | 0.1 / 0.2 |
+| Wrap and shape | 0.4 / 0.6 | 0.5 / 0.7 | 0.3 / 0.4 | 0.3 / 0.5 | 0.3 / 0.4 | 0.3 / 0.4 | 0.3 / 0.3 | 0.3 / 0.4 |
+| Draw the rows | 0.6 / 0.7 | 0.6 / 0.8 | 0.4 / 0.6 | 0.4 / 0.5 | 0.4 / 0.6 | 0.5 / 0.6 | 0.4 / 0.6 | 0.5 / 0.7 |
+| Hand over | 0.0 / 0.1 | 0.1 / 0.1 | 0.0 / 0.1 | 0.0 / 0.1 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.1 |
+| Upload and draw, to presented | 3.4 / 5.3 | 2.8 / 4.1 | 2.4 / 5.8 | 2.0 / 2.7 | 2.6 / 8.7 | 1.7 / 2.0 | 2.3 / 6.9 | 1.9 / 3.2 |
+| Wait for the screen | 7.6 / 8.8 | 9.8 / 15 | 9.4 / 11 | 8.6 / 14 | 9.2 / 11 | 7.9 / 14 | 9.4 / 10 | 8.3 / 14 |
+| New row pictures, KB | 50 / 150 | 50 / 150 | 50 / 150 | 50 / 150 | 112 / 338 | 112 / 338 | 112 / 338 | 112 / 338 |
+| New row pictures | 1.0 / 3.0 | 1.0 / 3.0 | 1.0 / 3.0 | 1.0 / 3.0 | 1.0 / 3.0 | 1.0 / 3.0 | 1.0 / 3.0 | 1.0 / 3.0 |
+| To the screen, first place | 13 / 14 | 15 / 20 | 13 / 14 | 13 / 18 | 13 / 14 | 13 / 18 | 13 / 14 | 13 / 18 |
+| Our part, first place | 5.5 / 8.0 | 4.9 / 5.9 | 4.4 / 9.2 | 3.5 / 4.9 | 4.3 / 9.5 | 3.2 / 3.8 | 3.3 / 6.6 | 3.3 / 3.8 |
+| To the screen, middle place | 13 / 14 | 16 / 21 | 13 / 14 | 11 / 17 | 13 / 14 | 10.0 / 17 | 13 / 14 | 10 / 17 |
+| Our part, middle place | 5.7 / 8.7 | 5.7 / 8.7 | 4.5 / 6.3 | 3.6 / 4.3 | 8.4 / 11 | 3.3 / 3.8 | 3.3 / 4.4 | 3.4 / 4.0 |
+| To the screen, last place | 13 / 14 | 13 / 19 | 13 / 14 | 11 / 18 | 13 / 14 | 11 / 17 | 13 / 14 | 13 / 19 |
+| Our part, last place | 5.0 / 6.4 | 4.1 / 5.1 | 2.9 / 3.9 | 3.3 / 3.9 | 3.1 / 4.1 | 3.1 / 3.4 | 5.8 / 9.2 | 3.8 / 5.7 |
+
+In the medians, our own code for the letter (from the document to the handover) costs 0.9 to 1.6 ms
+together, no more than the 1.6 ms the [rationale](rationale.md) measured for D5 without a window. The
+larger part is Slint's upload and draw of the whole window. Most letters need one new row picture, a
+letter that moves a wrap needs up to seven.
+
+### Is the picture right
+
+- **Against the screen.** At each of the 12 places of a run, 45 more letters were timed from the key
+  press to changed pixels read from the screen, with the caret hidden. The median was 14 ms at all 96
+  places. The 95th percentile was 14 to 16 at 82 of them and 25 to 29 at 14, all with the warning
+  note, in runs 2 to 5 and 8. The `DwmFlush` clock gave 14 for the single letters of the same places.
+  One read takes 13 ms, so a letter that just misses one shows a frame later than it came. Whether
+  these letters were late, or only read late, was not settled. As for the page, a figure "to the
+  screen" may be a frame too good for some letters.
+- **Against a fresh build.** After each place the rows on screen were compared, pixel by pixel, with
+  rows built from nothing for the same text: 0 of 40 or 41 rows differed at all 96 places, and the
+  text of the page was that of the editor.
+
+### Outside probe of the source editor
+
+`--probe` of task 2, unchanged: 100 real key presses into the prototype started with `--source`, the
+caret set by a click into the paragraph of line 33, first changed pixel of the client area. There was
+no error mark in that paragraph. Median / 95th percentile / maximum in milliseconds.
+
+| Density | Key to screen | One read of the screen | Compilers before, after |
+|---|---|---|---|
+| 1.33 | 29 / 49 / 54 | 24 | 3, 1 |
+| 1.33 | 28 / 47 / 51 | 22 | 1, 2 |
+| 2 | 21 / 28 / 49 | 15 | 0, 0 |
+| 2 | 26 / 44 / 51 | 17 | 2, 2 |
+
+One read of the whole client area costs 15 to 24 ms here, which is as much as the limit itself. So the
+probe shows that a real key takes about one frame and one read, and cannot decide about 16 ms.
+
+### Method, where it differs from the page
+
+- The machine, the fixture, the window and the letters are those of [Machine and
+  method](#machine-and-method). The window shows Split: the source on the left, the page on the right.
+  Font: JetBrains Mono, from the app.
+- Each letter goes in inside a paragraph, right before the marked words, near the start, in the middle
+  and at the end of the note. With the letters the paragraph grows from 3 to 8, 6 to 12 and 2 to 7
+  visual rows.
+- "Our own part" ends when the draw of the window with the letter in it has returned. "To the screen"
+  ends at the first return of `DwmFlush` that began after that, as for the page.
+- The gaps of the burst are 100 ms plus 0 to 14 ms from a fixed seed. 100 ms alone is 7.5 frames, and
+  would meet the screen at only two moments of its frame.
+- The page benchmark ran once more on this code, because both share the clock and the driver, with no
+  compiler in 63 samples: 40 / 54 single and 47 / 55 burst at 1.33, 53 / 54 and 50 / 58 at 2.
+
+```sh
+cd spikes/slint-gate
+cargo build --release --locked
+./target/release/slint-gate --source                       # by hand
+./target/release/slint-gate --source --bench --out bench.md
+./target/release/slint-gate --source --keys
+powershell -File screen-reader.ps1 -ProcessId <process id> # of a running slint-gate --source
+```
+
+### Real keys and what a screen reader gets
+
+`--source --keys`, the same key presses as [for the page](#real-keys---keys), into the source editor:
+
+```
+layout 04150415
+expected: zażółć gęślą jaźń zażółć gęślą jaźń
+arrived:  zażółć gęślą jaźń zażółć gęślą jaźń
+the document is as expected: AltGr and dead key letters arrived
+```
+
+`screen-reader.ps1` reads the window over UI Automation, the interface Narrator uses. It finds an edit
+field named "Typst source" that has the focus, gets the text of the caret's line and the letter at the
+caret right, and after it moves the caret to places 3, 4 and 5 of the paragraph it gets the letters of
+those places. During `--keys` it saw each new letter and each new caret place. For a moment after a
+letter the caret it reads is one place behind the text. This shows that the data is there. **It does
+not show that Narrator says it**, which is criterion 4 and is left for a person.
+
+### For a person to try (criteria 3 and 4)
+
+Start the prototype with `cargo run --release --locked -- --source` in `spikes/slint-gate/`, and click
+into the source on the left. Nothing is saved.
+
+| Row | Do | Pass when | Result |
+|---|---|---|---|
+| Emoji panel | Click at the end of a paragraph, Win + full stop, pick an emoji | It arrives in the source and on the page, and the panel opens at the caret | open |
+| Japanese composition | Add the Japanese input method in the Windows language settings, switch to Hiragana, type `nihongo`, press Space, then Enter | The composition shows at the caret with a line under it, the chosen word arrives in the text | open |
+| Candidate window, short | During that composition, in a paragraph of one row | The candidate window opens at the caret | open |
+| Candidate window, wrapped | The same with the caret in the third row of a long paragraph, then after scrolling by some rows | The candidate window opens at the caret, not at the first row | open |
+| AltGr and dead key by hand | Type `zażółć gęślą jaźń`, and `~` then `z` | The letters arrive (`--keys` already sent them) | open |
+| Narrator, line | Start Narrator (Win + Ctrl + Enter), press Down and Up between paragraphs | It reads the line the caret comes to | open |
+| Narrator, letter | Press Right and Left within a line | It says the letter passed | open |
+| Narrator, typing | Type a few letters | It says them, if typing echo is on in its settings | open |
+
+Known limits of the prototype, not to be counted as failures:
+
+- The proxy holds one paragraph, so Narrator's "line" is the whole paragraph, not one visual row, and
+  Ctrl + Home and Ctrl + End stay in that paragraph.
+- Select all, copy and cut work in the caret's paragraph. A cut over several paragraphs removes all of
+  the selection and copies only the part in the paragraph of the caret.
+- There is no undo, no scrollbar, no find and no spelling mark.
+- A note shorter than the window can be scrolled by one line.
+- Emoji fonts made of bitmaps are drawn wrong. Segoe UI Emoji, the one of Windows, is drawn right.
+- The page is not fitted to its half of the window and runs out of it on the right.
+
+### For the later tasks, from the source editor
+
+- **A proxy that lies wholly left of the window loses the focus at the next key.** In the benchmark
+  letters went missing that way. The proxy is now as wide as the caret's distance from the left edge
+  plus one pixel, so it always reaches the window. The rule about the upper and lower edge from task 2
+  holds as well.
+- Slint sends input method events only to a focused `TextInput`, so the source editor and the page
+  each need a proxy (D14).
+- `TextInput` reports the new place of its cursor before it reports the edit. The editor has to take
+  the text first, or it moves the caret in the old text.
+- `cosmic-text` does not shape a line that is new and was never shaped, unless its buffer is marked as
+  changed. Its Home and End go to the ends of the paragraph, not of the visual row, so ours are our
+  own. It puts the baseline of an empty line in the middle of the row.
+- Marks move with the text typed before them until the engine answers the newest text. Without that a
+  wavy line sits under the wrong words for the length of a compile.
+- The walk of the highlights is cut to the lines in view, so it no longer grows with the note, as the
+  rationale asked. Parsing still does.
+- The empty frame is the measure to put beside any limit "to the screen".
+
+### Not measured, source editor
+
+- Narrator itself, the emoji panel, any input method and the place of the candidate window.
+- Pasting, and typing over a selection of many paragraphs, were tested only as rules, not timed.
+- Another refresh rate, another display scaling and another machine.
+- A note longer than the fixture (criterion 24).
+- Scrolling. It was tried with the wheel and Page Down and looked right, but not timed.
