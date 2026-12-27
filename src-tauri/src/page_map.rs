@@ -290,6 +290,9 @@ const LOOK_BACK: usize = 64;
 /// millions. The 30 page fixture has 64,000 letters: this is sixteen times
 /// as much, and about 20 MB of letters.
 const MAX_WALKED: usize = 1 << 20;
+/// The most bytes of text nodes one walk looks through for where drawn text
+/// is written. Text drawn in source order is found where the last one ended.
+const MAX_SEARCHED: usize = 1 << 22;
 /// The most curve segments a stroke may have to be a click target.
 const MAX_SEGMENTS: usize = 10_000;
 /// How much more a point above or below a line counts than one beside it,
@@ -1245,10 +1248,48 @@ fn code_ranges(markup: &LinkedNode, found: &mut Vec<Range<usize>>) {
 /// in sixteen bits, which a very long line fills up.
 fn told<'a>(text: &'a TextItem, glyph: &Glyph) -> Option<&'a str> {
     let range = glyph.range();
-    if range.end >= usize::from(u16::MAX) || glyph.span.1 == u16::MAX {
+    if range.end >= usize::from(u16::MAX) {
         return None;
     }
     text.text.get(range)
+}
+
+/// A character with its case taken away. One character can become several.
+fn folded(c: char) -> impl Iterator<Item = char> {
+    c.to_uppercase().flat_map(char::to_lowercase)
+}
+
+/// Every folded character of `text`, with the start and end of the character
+/// it came from.
+fn folds(text: &str) -> impl Iterator<Item = (char, usize, usize)> {
+    text.char_indices()
+        .flat_map(|(at, c)| folded(c).map(move |f| (f, at, at + c.len_utf8())))
+}
+
+/// The bytes of `source` that `drawn` is written with at its start, case
+/// aside, else none. `looked` grows by the bytes compared.
+fn written(source: &str, drawn: &str, looked: &mut usize) -> Option<usize> {
+    if source.starts_with(drawn) {
+        *looked += drawn.len();
+        return Some(drawn.len());
+    }
+    let mut source = folds(source);
+    let mut length = 0;
+    for (wanted, ..) in folds(drawn) {
+        let (_, _, end) = source.next().filter(|(found, ..)| *found == wanted)?;
+        length = end;
+        *looked += 1;
+    }
+    Some(length)
+}
+
+/// Where the last drawing of a node of text got to, and where its current
+/// piece starts in it: a show rule cuts a node into pieces whose offsets all
+/// count from zero.
+#[derive(Clone, Copy)]
+struct Drawn {
+    covered: usize,
+    base: usize,
 }
 
 /// Whether these glyphs are one hyphen on its own, as Typst draws the one it
@@ -1279,6 +1320,10 @@ struct Collector<'a> {
     /// The spans of the shapes met on this page. A drawing makes very many
     /// from one call, and the first stands for it.
     shaped: HashSet<Span>,
+    /// How far each node of text has been drawn.
+    drawn: HashMap<u64, Drawn>,
+    /// What is left of [`MAX_SEARCHED`].
+    searched: usize,
     sheet: Sheet,
     /// Empty bodies of list items of the note, with where they start.
     bodies: Vec<(usize, Point, Transform, usize)>,
@@ -1315,25 +1360,132 @@ impl Collector<'_> {
         }
     }
 
-    /// The bytes a glyph of a text node stands for. Text that was recased or
-    /// replaced can count past its node or into a character, so both ends are
-    /// held inside the node and moved to character boundaries. The hyphen
-    /// Typst adds at a line break is not in the source: it stands for the
-    /// place of the break.
-    fn part(&self, node: Node, within: usize, glyph: &str) -> (u32, u32) {
-        let length = glyph.len();
-        let mut start = (node.start as usize + within).min(node.end as usize);
-        while !self.text.is_char_boundary(start) {
-            start -= 1;
+    /// The bytes of a text node that each glyph of a segment stands for. A
+    /// segment is neighbouring glyphs whose ranges in their text item and
+    /// offsets in their span go on together. The source decides where it is:
+    /// the offset in the span is a hint, which counts from the start of a
+    /// piece and runs out in a very long node. None when the node does not
+    /// hold the text.
+    fn parts(&mut self, node: Node, text: &TextItem, glyphs: &[Glyph]) -> Option<Vec<(u32, u32)>> {
+        let ranges = glyphs.iter().map(Glyph::range);
+        let from = ranges.clone().map(|range| range.start).min()?;
+        let to = ranges.map(|range| range.end).max()?;
+        let segment = text.text.get(from..to)?;
+        // The hyphen Typst adds at a break, or repeats after one, is not in
+        // the source, so the rest is looked for, and a hyphen that is there
+        // is taken with it.
+        let hyphen = |c: char| c == '-' || c == '\u{ad}';
+        let core = segment.strip_suffix(hyphen).unwrap_or(segment);
+        let core = core.strip_prefix(hyphen).unwrap_or(core);
+        let lead = if core.is_empty() {
+            0
+        } else {
+            segment.find(core).unwrap_or(0)
+        };
+        let source = self.text;
+        let (start, end) = (node.start as usize, (node.end as usize).min(source.len()));
+        let mut drawn = self.drawn.get(&node.span).copied().unwrap_or(Drawn {
+            covered: start,
+            base: 0,
+        });
+        // A hyphen alone stands for the place where the text got to, unless
+        // one is written there.
+        if core.is_empty() {
+            let rest = source.get(drawn.covered..end)?;
+            let at = drawn.covered + rest.len() - rest.trim_start().len();
+            let typed = written(&source[at..end], segment, &mut 0);
+            let range = typed.map_or((drawn.covered, drawn.covered), |length| (at, at + length));
+            drawn.covered = range.1;
+            self.drawn.insert(node.span, drawn);
+            return Some(vec![(range.0 as u32, range.1 as u32); glyphs.len()]);
         }
-        let mut end = (start + length).min(node.end as usize);
-        while !self.text.is_char_boundary(end) {
-            end += 1;
+        let hint = usize::from(glyphs[0].span.1);
+        let expected = start + drawn.base + hint + lead;
+        let mut looked = 0;
+        let found = source
+            .get(expected..end)
+            .filter(|_| expected >= drawn.covered)
+            .and_then(|rest| written(rest, core, &mut looked))
+            .map(|length| (expected, length))
+            .or_else(|| self.search(drawn.covered, end, core))
+            // The node is drawn once more, as in an outline.
+            .or_else(|| self.search(start, end, core));
+        let (at, length) = found?;
+        let after = at + length;
+        let mut low = at;
+        let mut high = after;
+        if lead > 0 && source[start..at].ends_with(&segment[..lead]) {
+            low -= lead;
         }
-        if matches!(glyph, "-" | "\u{ad}") && !self.text[start..].starts_with(glyph) {
-            end = start;
+        let tail = &segment[lead + core.len()..];
+        if source[after..end].starts_with(tail) {
+            high += tail.len();
         }
-        (start as u32, end as u32)
+        self.drawn.insert(
+            node.span,
+            Drawn {
+                covered: high,
+                base: at.saturating_sub(start + hint + lead),
+            },
+        );
+        // Where each drawn byte of the core is written.
+        let same = source[at..after] == *core;
+        let table: Vec<(usize, usize, usize)> = if same {
+            Vec::new()
+        } else {
+            let written = folds(&source[at..after]);
+            folds(core)
+                .zip(written)
+                .map(|((_, drawn, _), (_, start, end))| (drawn, at + start, at + end))
+                .collect()
+        };
+        let part = |range: Range<usize>| {
+            let first = range.start - from;
+            let last = range.end - from;
+            // A hyphen beside the core stands at its end of it.
+            if last <= lead {
+                return (low, at);
+            }
+            if first >= lead + core.len() {
+                return (after, high);
+            }
+            let (first, last) = (first.saturating_sub(lead), (last - lead).min(core.len()));
+            if same {
+                return (at + first, at + last);
+            }
+            let start = table.partition_point(|&(drawn, ..)| drawn < first);
+            let end = table.partition_point(|&(drawn, ..)| drawn < last);
+            let start = table.get(start).map_or(after, |entry| entry.1);
+            let end = end.checked_sub(1).and_then(|at| table.get(at));
+            (start, end.map_or(start, |entry| entry.2.max(start)))
+        };
+        Some(
+            glyphs
+                .iter()
+                .map(|glyph| {
+                    let (start, end) = part(glyph.range());
+                    (start as u32, end as u32)
+                })
+                .collect(),
+        )
+    }
+
+    /// The first place in these bytes of the note where `drawn` is written,
+    /// with its length there.
+    fn search(&mut self, from: usize, to: usize, drawn: &str) -> Option<(usize, usize)> {
+        let rest = self.text.get(from..to)?;
+        for (at, _) in rest.char_indices() {
+            if self.searched == 0 {
+                return None;
+            }
+            let mut looked = 1;
+            let found = written(&rest[at..], drawn, &mut looked);
+            self.searched = self.searched.saturating_sub(looked);
+            if let Some(length) = found {
+                return Some((from + at, length));
+            }
+        }
+        None
     }
 
     fn text_item(&mut self, at: Point, text: &TextItem, to_page: Transform, back: Transform) {
@@ -1359,11 +1511,14 @@ impl Collector<'_> {
         let drawn = self.sheet.letters.len();
         let mut x = at.x.to_pt();
         let mut current: Option<(Span, Option<Node>)> = None;
-        for glyph in text.glyphs.iter().take(self.left) {
+        let glyphs = &text.glyphs[..text.glyphs.len().min(self.left)];
+        // Where the glyphs of the current segment are written, and its first.
+        let (mut segment, mut parts) = (0..0, None);
+        for (index, glyph) in glyphs.iter().enumerate() {
             let width = glyph.x_advance.at(text.size).to_pt();
             let (span, within) = glyph.span;
             // A glyph whose place cannot be told takes no part.
-            let Some(glyph_text) = told(text, glyph) else {
+            if told(text, glyph).is_none() {
                 x += width;
                 continue;
             };
@@ -1401,7 +1556,27 @@ impl Collector<'_> {
                 }
             };
             let (start, end) = match node {
-                Some(node) if node.text => self.part(node, usize::from(within), glyph_text),
+                Some(node) if node.text => {
+                    if !segment.contains(&index) {
+                        let first = (glyph.range().start, usize::from(within));
+                        let goes_on = |next: &&Glyph| {
+                            let start = next.range().start;
+                            let hint = usize::from(next.span.1);
+                            next.span.0 == span
+                                && told(text, next).is_some()
+                                && start + first.1 == hint + first.0
+                        };
+                        let length = 1 + glyphs[index + 1..].iter().take_while(goes_on).count();
+                        segment = index..index + length;
+                        parts = self.parts(node, text, &glyphs[segment.clone()]);
+                    }
+                    // Text the node does not hold has no place of its own.
+                    parts
+                        .as_ref()
+                        .map_or((node.start, node.end), |parts: &Vec<_>| {
+                            parts[index - segment.start]
+                        })
+                }
                 // The hyphen of a break, drawn alone, can take the span of
                 // the space where its line ends.
                 Some(node) if node.gap && alone_hyphen(text) => {
@@ -1582,14 +1757,13 @@ struct Probe<'a> {
     click: Point,
     note: FileId,
     syntax: &'a Syntax,
-    text: &'a str,
+    /// What the walk of all pages found on this one, which tells where each
+    /// letter is written.
+    sheet: &'a Sheet,
     /// A letter under the click, and a shape or image under it.
     letter: Option<Met>,
     other: Option<Met>,
     link: Option<&'a Destination>,
-    /// The offset of the hyphen of a break under the click, until the text
-    /// after it tells whether it starts a line.
-    hyphen: Option<usize>,
     /// Whether something under the click could not be told, so that no
     /// other place may stand for it.
     cut: bool,
@@ -1608,40 +1782,35 @@ struct Met {
 }
 
 impl<'a> Probe<'a> {
-    fn met(&self, span: Span, within: usize, glyph: &str, along: f64) -> Option<Met> {
+    /// A shape or an image of this span.
+    fn drawing(&self, span: Span) -> Option<Met> {
         let file = span.id()?;
         let range = if file == self.note {
             // A number or a marker stands for no place of its own.
             let node = self.syntax.node(span).filter(|node| !node.marker)?;
-            if node.text {
-                let collector = Collector {
-                    note: self.note,
-                    text: self.text,
-                    syntax: self.syntax,
-                    last: None,
-                    lists: Vec::new(),
-                    furniture: None,
-                    entry: None,
-                    shaped: HashSet::new(),
-                    sheet: Sheet::default(),
-                    bodies: Vec::new(),
-                    headings: Vec::new(),
-                    cut: false,
-                    left: 0,
-                };
-                let (start, end) = collector.part(node, within, glyph);
-                start as usize..end as usize
-            } else if node.gap && matches!(glyph, "-" | "\u{ad}") {
-                // The hyphen of a break that took the span of a space.
-                let at = (node.start as usize + within).min(node.end as usize);
-                at..at
-            } else {
-                node.start as usize..node.end as usize
-            }
+            node.start as usize..node.end as usize
         } else {
             0..0
         };
-        Some(Met { file, range, along })
+        Some(Met {
+            file,
+            range,
+            along: 0.0,
+        })
+    }
+
+    /// The letter the walk of all pages made of a glyph drawn here, with its
+    /// middle at this x of its text.
+    fn letter(&self, to_page: Transform, baseline: f64, x: f64) -> Option<&'a Letter> {
+        self.sheet.letters.iter().rev().find(|letter| {
+            let run = self.sheet.run(letter);
+            let from = f64::from(letter.x);
+            !run.empty
+                && run.baseline == baseline as f32
+                && run.to_page == to_page
+                && from - 0.01 <= x
+                && x <= from + f64::from(letter.width) + 0.01
+        })
     }
 
     fn frame(&mut self, frame: &'a Frame, to_page: Transform) {
@@ -1673,15 +1842,15 @@ impl<'a> Probe<'a> {
                     }
                     self.frame(&group.frame, inner);
                 }
-                FrameItem::Text(text) => self.text_item(local - *at, text),
+                FrameItem::Text(text) => self.text_item(local - *at, *at, to_page, text),
                 FrameItem::Shape(shape, span) => {
                     if !span.is_detached() && under_shape(shape, local - *at, &mut self.left) {
-                        self.other = self.met(*span, 0, "", 0.0).or(self.other.take());
+                        self.other = self.drawing(*span).or(self.other.take());
                     }
                 }
                 FrameItem::Image(_, size, span) => {
                     if !span.is_detached() && inside(local, *at, *size) {
-                        self.other = self.met(*span, 0, "", 0.0).or(self.other.take());
+                        self.other = self.drawing(*span).or(self.other.take());
                     }
                 }
                 FrameItem::Link(destination, size) => {
@@ -1694,19 +1863,9 @@ impl<'a> Probe<'a> {
         }
     }
 
-    /// `point` is counted from the start of the baseline of the text.
-    fn text_item(&mut self, point: Point, text: &TextItem) {
-        if let Some(at) = self.hyphen
-            && let Some(glyph) = text.glyphs.first()
-            && let Some(drawn) = told(text, glyph)
-            && let Some(next) = self.met(glyph.span.0, usize::from(glyph.span.1), drawn, 0.0)
-            && next.file == self.note
-        {
-            self.hyphen = None;
-            if next.range.start < at {
-                self.letter = None;
-            }
-        }
+    /// `point` is counted from the start of the baseline of the text, which
+    /// is at `at` of its frame.
+    fn text_item(&mut self, point: Point, at: Point, to_page: Transform, text: &TextItem) {
         let metrics = text.font.metrics();
         let (x, y) = (point.x.to_pt(), point.y.to_pt());
         if y < -metrics.ascender.at(text.size).to_pt()
@@ -1718,21 +1877,25 @@ impl<'a> Probe<'a> {
         for glyph in text.glyphs.iter().take(self.left) {
             let width = glyph.x_advance.at(text.size).to_pt();
             let under = x >= left && x <= left + width;
-            let drawn = under.then(|| told(text, glyph)).flatten();
-            self.cut |= under && drawn.is_none();
-            if let Some(drawn) = drawn {
-                let (span, within) = glyph.span;
+            let file = glyph.span.0.id().filter(|_| under);
+            if let Some(file) = file {
                 let along = if width > 0.0 { (x - left) / width } else { 0.0 };
-                let met = self.met(span, usize::from(within), drawn, along);
-                // A hyphen typed alone has bytes of its own.
-                if let Some(met) = &met
-                    && alone_hyphen(text)
-                    && met.range.is_empty()
-                    && met.file == self.note
+                if file != self.note {
+                    let range = 0..0;
+                    self.letter = Some(Met { file, range, along });
+                } else if let Some(letter) =
+                    self.letter(to_page, at.y.to_pt(), at.x.to_pt() + left + width / 2.0)
                 {
-                    self.hyphen = Some(met.range.start);
+                    // A number or a marker stands for no place of its own.
+                    if self.sheet.run(letter).origin == Origin::Note {
+                        let range = letter.range();
+                        self.letter = Some(Met { file, range, along });
+                    }
+                } else {
+                    // What the walk could not tell, so that no other place
+                    // may stand for it.
+                    self.cut = true;
                 }
-                self.letter = met.or(self.letter.take());
             }
             left += width;
         }
@@ -1873,6 +2036,8 @@ impl Shown {
                 furniture: None,
                 entry: None,
                 shaped: HashSet::new(),
+                drawn: HashMap::new(),
+                searched: MAX_SEARCHED,
                 sheet: Sheet::default(),
                 bodies: Vec::new(),
                 headings: Vec::new(),
@@ -2613,11 +2778,10 @@ impl Shown {
             click: point(x, y),
             note: self.note,
             syntax: self.syntax(),
-            text: self.text(),
+            sheet: self.sheets().get(index)?,
             letter: None,
             other: None,
             link: None,
-            hyphen: None,
             cut: false,
             left: self.budget,
         };
@@ -6539,7 +6703,7 @@ Last words.
             for word in ["Tu", "ala", "dom"] {
                 assert_eq!(
                     click_on(&seen, word, nth),
-                    find(source, word),
+                    source.rfind(word).unwrap() as u32,
                     "{word} {nth}"
                 );
             }
