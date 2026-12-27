@@ -216,6 +216,11 @@ const DESCENDER: f64 = 0.246;
 const CAP_HEIGHT: f64 = 0.658;
 /// How many of the last page lines a letter can join.
 const LOOK_BACK: usize = 64;
+/// The most glyphs and other frame items one walk of a document visits.
+/// Frames that Typst shares unfold here, so a small note can ask for many
+/// millions. The 30 page fixture has 64,000 letters: this is sixteen times
+/// as much, and about 20 MB of letters.
+const MAX_WALKED: usize = 1 << 20;
 /// The text size of an empty note.
 const SIZE: f64 = 11.0;
 /// The longest stroke width and side, in points, a click is tested against.
@@ -966,6 +971,7 @@ pub struct Shown {
     /// caret needs them all, since one source place can be drawn on several
     /// pages.
     sheets: OnceLock<Vec<Sheet>>,
+    budget: usize,
 }
 
 /// The empty list items and headings of the note, in source order.
@@ -1027,6 +1033,7 @@ impl Shown {
             sources,
             syntax: OnceLock::new(),
             sheets: OnceLock::new(),
+            budget: MAX_WALKED,
         }
     }
 
@@ -3054,6 +3061,23 @@ Przed *mocnym* słowem.\n\
         assert_eq!(down.offset, 18);
         assert_eq!(down.place.expect("a place").page, 1);
         assert_eq!(step(&seen, 18, MoveStep::Up, Some(down.x)).offset, 1);
+    }
+
+    // covers: hostile input, shared frames that unfold into millions of letters
+    #[test]
+    fn lookups_past_the_walk_budget_find_what_was_collected() {
+        let seen = Seen::new("abcdefghijklmnopqrstuvwxyz\n");
+        let shown = seen.shown();
+        let mut small = Shown::new(1, shown.document.clone(), shown.note, shown.sources.clone());
+        small.budget = 12;
+        let (first, last) = (seen.glyph_at(0), seen.glyph_at(25));
+        let all = [SourceRange { start: 0, end: 26 }];
+        let rect = small.rects(&all, 0, 0)[0][0];
+        near(rect.x, first.x);
+        assert!(rect.x + rect.width < last.x, "{rect:?}");
+        assert!(small.caret(26, None).place.is_some());
+        let hit = small.hit(0, last.x + 1.0, last.baseline - 3.0);
+        assert!(offset_of(hit).is_some_and(|offset| offset < 25));
     }
 
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
