@@ -3177,6 +3177,44 @@ Przed *mocnym* słowem.\n\
         assert_eq!(end.offset, find(source, " kot") + 4);
     }
 
+    // covers: spec 0027 criterion 20, a big title over a small line
+    #[test]
+    fn a_small_line_under_a_big_one_is_its_own_line() {
+        let source = "#text(30pt)[Tytul] \\\nAutor\n";
+        let seen = Seen::new(source);
+        let author = find(source, "Autor");
+        let home = step(&seen, author + 2, MoveStep::LineStart, None);
+        assert_eq!(home.offset, author);
+    }
+
+    // covers: spec 0027 criterion 20, one line across a wide gap
+    #[test]
+    fn a_line_pushed_apart_is_one_line() {
+        let source = "Lewo #h(1fr) prawo\n";
+        let seen = Seen::new(source);
+        let end = step(&seen, 1, MoveStep::LineEnd, None);
+        assert_eq!(end.offset, find(source, "prawo") + 5);
+    }
+
+    // covers: spec 0027 criterion 20, columns with a narrow gutter
+    #[test]
+    fn columns_with_a_narrow_gutter_keep_their_own_lines() {
+        let words = "aaaa bbbb ".repeat(120);
+        let source = format!(
+            "#set page(paper: \"a5\", columns: 2)\n#set columns(gutter: 6pt)\n\
+             #set text(14pt)\n#set par(justify: true)\n{words}\n"
+        );
+        let seen = Seen::new(&source);
+        let end = step(&seen, find(&source, "aaaa") + 1, MoveStep::LineEnd, None);
+        assert!(end.x < 210.0, "{end:?}");
+
+        // One line in each column, which only the column break tells.
+        let source = "#set page(columns: 2)\nlewa\n#colbreak()\nprawa\n";
+        let seen = Seen::new(source);
+        let end = step(&seen, find(source, "lewa") + 1, MoveStep::LineEnd, None);
+        assert_eq!(end.offset, find(source, "lewa") + 4);
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
