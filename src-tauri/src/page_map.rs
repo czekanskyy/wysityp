@@ -955,6 +955,7 @@ impl Syntax {
         merge(&mut syntax.code);
         merge(&mut syntax.moved);
         merge(&mut syntax.furniture);
+        merge(&mut syntax.footnotes);
         syntax
     }
 
@@ -2038,27 +2039,46 @@ impl Shown {
             .map(|spot| self.side_of_letter(spot));
         // A picture or a shape that a call draws can be nearer in the source
         // than any letter.
-        let (letters_end, letters_start) = (reached, begins);
+        // Only the nearest one on each side is asked for its call, which is a
+        // walk of the source: a note can draw very many.
+        type Drawing<'a> = Option<(usize, usize, &'a Picture)>;
+        let (mut last, mut first): (Drawing, Drawing) = (None, None);
         for (page, sheet) in self.sheets().iter().enumerate() {
             for picture in &sheet.pictures {
-                let Some(own) = picture.source.clone() else {
+                let Some(own) = picture.source.as_ref() else {
                     continue;
                 };
-                let apart = own.end <= offset || own.start >= offset;
-                if picture.furniture || !apart || !self.syntax().placed(own.start) {
+                if picture.furniture || !self.syntax().placed(own.start) {
                     continue;
                 }
-                let written = self.code_around(&own).unwrap_or_else(|| own.clone());
-                if written.end <= offset && own.start >= letters_end && written.end > reached {
-                    reached = written.end;
-                    prev = Some(self.side_of_picture(page, picture, written.end, size));
-                } else if written.start >= offset
-                    && own.start < letters_start
-                    && written.start < begins
+                if own.end <= offset && own.start >= reached {
+                    if last.is_none_or(|(at, ..)| own.start >= at) {
+                        last = Some((own.start, page, picture));
+                    }
+                } else if own.start >= offset
+                    && own.start < begins
+                    && first.is_none_or(|(at, ..)| own.start < at)
                 {
-                    begins = written.start;
-                    next = Some(self.side_of_picture(page, picture, written.start, size));
+                    first = Some((own.start, page, picture));
                 }
+            }
+        }
+        let written = |picture: &Picture| {
+            let own = picture.source.clone().unwrap_or_default();
+            self.code_around(&own).unwrap_or(own)
+        };
+        if let Some((_, page, picture)) = last {
+            let call = written(picture);
+            if call.end <= offset && call.end > reached {
+                reached = call.end;
+                prev = Some(self.side_of_picture(page, picture, call.end, size));
+            }
+        }
+        if let Some((_, page, picture)) = first {
+            let call = written(picture);
+            if call.start >= offset && call.start < begins {
+                begins = call.start;
+                next = Some(self.side_of_picture(page, picture, call.start, size));
             }
         }
         // After a page or column break the text goes on elsewhere. A weak
