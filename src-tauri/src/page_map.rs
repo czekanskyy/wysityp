@@ -246,6 +246,27 @@ fn trailing_blocks<'a>(call: &LinkedNode<'a>) -> Vec<LinkedNode<'a>> {
     blocks
 }
 
+/// The markup of the innermost trailing block of a call that holds the offset.
+fn block_around(source: &Source, offset: usize) -> Option<Range<usize>> {
+    let mut node = LinkedNode::new(source.root());
+    let mut found = None;
+    loop {
+        if node.kind() == SyntaxKind::FuncCall
+            && let Some(markup) = trailing_markup(&node, offset)
+        {
+            found = Some(markup.range());
+        }
+        let held = node.children().find(|child| {
+            let range = child.range();
+            range.start <= offset && offset < range.end
+        });
+        match held {
+            Some(child) => node = child,
+            None => return found,
+        }
+    }
+}
+
 /// The markup of the trailing `[...]` argument that holds the offset.
 fn trailing_markup<'a>(call: &LinkedNode<'a>, offset: usize) -> Option<LinkedNode<'a>> {
     trailing_blocks(call).into_iter().find(|block| {
@@ -2348,7 +2369,7 @@ impl Shown {
                     Some(below) => above + (below - above) * step / f64::from(count as u32 + 1),
                     None => above + LINE * size * step,
                 };
-                let left = self.column_left(prev.page, prev.around, above);
+                let left = self.blank_left(offset, prev.page, prev.around, above);
                 self.caret_at(prev.page, left, baseline, size)
             }
             (None, Some(next)) => {
@@ -2357,11 +2378,34 @@ impl Shown {
                 let top = self.top_left(next.page, 0).y + ASCENDER * size;
                 let baseline =
                     (below - LINE * size * f64::from((count - nth) as u32)).max(top.min(below));
-                let left = self.column_left(next.page, next.around, below);
+                let left = self.blank_left(offset, next.page, next.around, below);
                 self.caret_at(next.page, left, baseline, size)
             }
             (None, None) => self.top_left(0, nth),
         }
+    }
+
+    /// Where a blank line starts: with the lines of the block that holds it,
+    /// such as an indented one, and else with its column.
+    fn blank_left(&self, offset: usize, page: usize, of: Bounds, baseline: f64) -> f64 {
+        let block = self
+            .note_source()
+            .and_then(|source| block_around(source, offset));
+        let within = block.and_then(|block| {
+            self.lines(page)
+                .iter()
+                .filter(|line| {
+                    !line.furniture
+                        && line.bounds.left <= of.right
+                        && of.left <= line.bounds.right
+                        && self
+                            .noted(page, line)
+                            .any(|(_, _, letter)| block.contains(&(letter.start as usize)))
+                })
+                .map(|line| line.bounds.left)
+                .reduce(f64::min)
+        });
+        within.unwrap_or_else(|| self.column_left(page, of, baseline))
     }
 
     /// The left edge of the column that holds `of`, a box with this baseline.
