@@ -5365,4 +5365,12 @@ Tekst po łamaniu strony.
         assert!(small.rects(&ranges[..3], 0, 0).is_some());
         assert!(small.rects(&ranges, 0, 0).is_none());
     }
+
+    // covers: spec 0027 criterion 8, a drawing of very many shapes
+    #[test]
+    fn a_call_that_draws_many_shapes_is_kept_once_on_a_page() {
+        let source = "#for i in range(50) { rect(height: 1pt) }\n";
+        let seen = Seen::new(source);
+        assert_eq!(seen.shown().sheets()[0].pictures.len(), 1);
+    }
 }
