@@ -2026,10 +2026,10 @@ mod tests {
             ticket: Some(ticket),
             ..TypesetRequest::default()
         };
-        state
+        let answer = state
             .engine
-            .typeset(&checked, "a.typ", &request, &PdfDefaults::default())
-            .unwrap();
+            .typeset(&checked, "a.typ", &request, &PdfDefaults::default());
+        assert!(matches!(answer, Err(AppError::StaleRevision)));
         assert_stale(&state, 1);
     }
 
@@ -2052,10 +2052,29 @@ mod tests {
             ticket: Some(ticket),
             ..TypesetRequest::default()
         };
-        state
+        let answer = state
             .engine
-            .typeset(&checked, &note_path, &request, &PdfDefaults::default())
-            .unwrap();
+            .typeset(&checked, &note_path, &request, &PdfDefaults::default());
+        assert!(matches!(answer, Err(AppError::StaleRevision)));
+        assert_stale(&state, 1);
+    }
+
+    // covers: spec 0027, a folder closed while another lock is broken
+    #[test]
+    fn a_poisoned_baseline_lock_does_not_keep_the_closed_page() {
+        let root = tempfile::tempdir().unwrap();
+        let drafts = tempfile::tempdir().unwrap();
+        crate::files::write_note(root.path(), "a.typ", "= A\n").unwrap();
+        let (state, _) = open_state(root.path(), drafts.path());
+        typeset_in(&state, "a.typ", 1, None);
+        std::thread::scope(|scope| {
+            let broken = scope.spawn(|| {
+                let _held = state.note_baselines.lock().unwrap();
+                panic!("poison");
+            });
+            assert!(broken.join().is_err());
+        });
+        assert!(close_workspace_in(&state).is_err());
         assert_stale(&state, 1);
     }
 
