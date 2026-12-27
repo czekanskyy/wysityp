@@ -20,7 +20,7 @@ use typst_library::model::{Destination, EnumElem, FootnoteEntry, ListElem};
 use typst_library::pdf::{ArtifactElem, ArtifactKind, PdfMarkerTag, PdfMarkerTagKind};
 use typst_library::text::{FontInstance, Glyph, TextItem};
 use typst_library::visualize::{Curve, CurveItem, FillRule, FixedStroke, Geometry, Shape};
-use typst_syntax::{FileId, LinkedNode, Source, Span, SyntaxKind, VirtualRoot};
+use typst_syntax::{FileId, LinkedNode, Source, Span, SyntaxKind, VirtualRoot, ast};
 
 use crate::page_pixels;
 
@@ -976,6 +976,9 @@ struct Syntax {
     footnotes: Vec<Range<usize>>,
     /// Whether the note can have more than one column.
     columned: bool,
+    /// The left and top margins that the note's page rule writes as plain
+    /// lengths, in points.
+    margin: (Option<f64>, Option<f64>),
     /// Where each `pagebreak` and `colbreak` call starts, in order.
     breaks: Vec<usize>,
     /// Those of `breaks` that start a column and no page.
@@ -1032,6 +1035,9 @@ impl Syntax {
             SyntaxKind::Equation => self.equations.push(node.range()),
             SyntaxKind::LetBinding | SyntaxKind::SetRule | SyntaxKind::ShowRule => {
                 self.moved.push(node.range());
+                if let Some(rule) = node.cast::<ast::SetRule>() {
+                    self.page_rule(rule);
+                }
             }
             SyntaxKind::FuncCall => {
                 let callee = node.children().next();
@@ -1043,9 +1049,14 @@ impl Syntax {
                         self.breaks.push(node.offset());
                     }
                     Some("footnote") => self.footnotes.push(node.range()),
-                    Some("columns") => self.columned = true,
                     _ => {}
                 }
+                // `columns.with(2)` calls `columns` too.
+                let mut first = callee;
+                while let Some(inner) = first.as_ref().and_then(|at| at.children().next()) {
+                    first = Some(inner);
+                }
+                self.columned |= first.is_some_and(|first| first.leaf_text() == "columns");
             }
             SyntaxKind::Named => {
                 let name = node.children().next();
@@ -1103,6 +1114,38 @@ impl Syntax {
     }
 
     /// Whether what starts at this byte is drawn where it is written.
+    /// The margins of `#set page(margin: ..)`, when written plainly: one
+    /// length, or a dictionary of them. The last rule wins.
+    fn page_rule(&mut self, rule: ast::SetRule) {
+        if !matches!(rule.target(), ast::Expr::Ident(name) if name.as_str() == "page") {
+            return;
+        }
+        for arg in rule.args().items() {
+            let ast::Arg::Named(margin) = arg else {
+                continue;
+            };
+            if margin.name().as_str() != "margin" {
+                continue;
+            }
+            self.margin = match margin.expr() {
+                ast::Expr::Dict(sides) => {
+                    let side = |names: [&str; 3]| {
+                        names.iter().find_map(|wanted| {
+                            sides.items().find_map(|item| match item {
+                                ast::DictItem::Named(side) if side.name().as_str() == *wanted => {
+                                    points(side.expr())
+                                }
+                                _ => None,
+                            })
+                        })
+                    };
+                    (side(["left", "x", "rest"]), side(["top", "y", "rest"]))
+                }
+                all => (points(all), points(all)),
+            };
+        }
+    }
+
     fn placed(&self, offset: usize) -> bool {
         !holds(&self.moved, offset)
     }
@@ -1163,6 +1206,22 @@ impl Syntax {
 }
 
 /// Make the ranges sorted and apart, so that one search finds an offset.
+/// A length written as a number with an absolute unit, in points.
+fn points(expr: ast::Expr) -> Option<f64> {
+    let ast::Expr::Numeric(number) = expr else {
+        return None;
+    };
+    let (value, unit) = number.get();
+    let one = match unit {
+        ast::Unit::Pt => 1.0,
+        ast::Unit::Mm => 72.0 / 25.4,
+        ast::Unit::Cm => 72.0 / 2.54,
+        ast::Unit::In => 72.0,
+        _ => return None,
+    };
+    Some(value * one)
+}
+
 fn merge(ranges: &mut Vec<Range<usize>>) {
     ranges.sort_by_key(|range| range.start);
     ranges.dedup_by(|next, last| {
@@ -2798,7 +2857,7 @@ impl Shown {
         let Some(sheet) = self.document.pages().get(page) else {
             return of.left;
         };
-        if let Some(margin) = self.sheets()[page].margin {
+        if let Some(margin) = self.sheets()[page].margin.or(self.syntax().margin.0) {
             return margin;
         }
         let size = sheet.frame.size();
@@ -2815,10 +2874,12 @@ impl Shown {
 
     /// The first lines of the text area of a note with nothing drawn.
     fn top_left(&self, page: usize, line: usize) -> CaretPlace {
+        let (left, top) = self.syntax().margin;
         let margin = self
             .sheets()
             .get(page)
             .and_then(|sheet| sheet.margin)
+            .or(left)
             .unwrap_or_else(|| {
                 let size = self
                     .document
@@ -2827,7 +2888,7 @@ impl Shown {
                     .map(|sheet| sheet.frame.size());
                 size.map_or(0.0, |size| size.x.min(size.y).to_pt() * 2.5 / 21.0)
             });
-        let baseline = margin + ASCENDER * SIZE + LINE * SIZE * line as f64;
+        let baseline = top.unwrap_or(margin) + ASCENDER * SIZE + LINE * SIZE * line as f64;
         self.caret_at(page, margin, baseline, SIZE)
     }
 
