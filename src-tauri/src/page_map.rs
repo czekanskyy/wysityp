@@ -443,6 +443,8 @@ struct Line {
     furniture: bool,
     /// The furthest end of its letters of the note.
     reached: Option<usize>,
+    /// The same, of those written where they are drawn.
+    written: Option<usize>,
 }
 
 /// Something that takes part in building lines.
@@ -455,6 +457,8 @@ struct Thing {
     letter: Option<usize>,
     /// Its bytes of the note, when it is a letter of the note.
     note: Option<Range<usize>>,
+    /// Written where it is drawn, so that its bytes tell where it comes.
+    placed: bool,
     /// A space of the note.
     space: bool,
 }
@@ -488,8 +492,8 @@ impl Lines {
         // The line last written to goes on over any gap to its right, unless
         // a column break lies between.
         let broken = line
-            .reached
-            .zip(thing.note.as_ref())
+            .written
+            .zip(thing.note.as_ref().filter(|_| thing.placed))
             .is_some_and(|(reached, note)| syntax.broken_between(reached, note.start));
         if fits(line) && thing.bounds.right >= line.bounds.left - size && !broken {
             return Some(at);
@@ -534,6 +538,7 @@ impl Lines {
                     first: usize::MAX,
                     furniture: thing.furniture,
                     reached: None,
+                    written: None,
                 });
                 self.lines.len() - 1
             }
@@ -550,6 +555,9 @@ impl Lines {
         if let Some(note) = thing.note {
             line.note_left = line.note_left.min(thing.bounds.left);
             line.reached = line.reached.max(Some(note.end));
+            if thing.placed {
+                line.written = line.written.max(Some(note.end));
+            }
         }
     }
 }
@@ -733,6 +741,7 @@ impl Sheet {
                     furniture: picture.furniture,
                     letter: None,
                     note: None,
+                    placed: false,
                     space: false,
                 };
                 lines.add(thing, syntax);
@@ -748,6 +757,7 @@ impl Sheet {
                 furniture: run.furniture,
                 letter: Some(index),
                 note: (run.origin == Origin::Note).then(|| letter.range()),
+                placed: run.placed,
                 space: space(index),
             };
             lines.add(thing, syntax);
