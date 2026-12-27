@@ -2991,13 +2991,21 @@ impl Shown {
                         } else {
                             Some(self.text().len())
                         };
-                        match edge {
-                            Some(edge) => PageMove {
-                                offset: edge as u32,
-                                x: stay.x,
-                                place: self.derived(edge as u32, near).0.place,
-                            },
-                            None => stay,
+                        let Some(edge) = edge else {
+                            return stay;
+                        };
+                        let place = self.derived(edge as u32, near).0.place;
+                        // The end of the note can be drawn above the caret,
+                        // as above a footnote: down never goes up to it.
+                        let higher =
+                            |place: CaretPlace| (place.page, place.y) < (from.page, from.y - 2.0);
+                        if !up && place.is_some_and(higher) {
+                            return stay;
+                        }
+                        PageMove {
+                            offset: edge as u32,
+                            x: stay.x,
+                            place,
                         }
                     }
                 }
@@ -5443,11 +5451,23 @@ Last words.
                 visited.push(to);
                 (offset, place, x) = (moved.offset, to, Some(moved.x));
             }
+            // A footnote is drawn under the end of the note: down can end in
+            // it, and up from that end does not meet it.
             let goal = if up { 0 } else { source.len() };
-            if !ended || (!up && offset as usize != goal) {
+            if !ended || (!up && offset as usize != goal && !in_footnote(offset as usize)) {
                 found.push(format!("3 {step:?} ends at {}", excerpt(offset as usize)));
             }
             for &(page, baseline, size) in &lines {
+                let foot = up
+                    && shown.lines(page).iter().any(|line| {
+                        line.baseline == baseline
+                            && shown
+                                .noted(page, line)
+                                .all(|(_, _, letter)| in_footnote(letter.start as usize))
+                    });
+                if foot {
+                    continue;
+                }
                 let met = visited.iter().any(|caret| {
                     let line = caret.y + caret.height * ASCENDER / (ASCENDER + DESCENDER);
                     caret.page as usize == page && (line - baseline).abs() < 0.6 * size
