@@ -278,6 +278,8 @@ const UPRIGHT: f64 = 4.0;
 const MAX_RANGES: usize = 4096;
 const MAX_RECTS: usize = 1 << 16;
 const MAX_RECT_WORK: usize = 1 << 26;
+/// The width of a space of the body text, as a part of its size.
+const SPACE: f64 = 0.25;
 /// The text size of an empty note.
 const SIZE: f64 = 11.0;
 /// The longest stroke width and side, in points, a click is tested against.
@@ -2202,7 +2204,16 @@ impl Shown {
             (Some(prev), None) => {
                 let place = match prev.spot {
                     Some(spot) => self.after_written(spot, gap),
-                    None => prev.right,
+                    // Spaces after a picture are not drawn either.
+                    None => {
+                        let mut caret = prev.right;
+                        if gap.chars().all(|c| c == ' ' || c == '\t') {
+                            let sheet = self.document.pages().get(prev.page);
+                            let right = sheet.map_or(f64::MAX, |sheet| sheet.frame.width().to_pt());
+                            caret.x = (caret.x + gap.len() as f64 * SPACE * size).min(right);
+                        }
+                        caret
+                    }
                 };
                 Some((place, prev.spot))
             }
