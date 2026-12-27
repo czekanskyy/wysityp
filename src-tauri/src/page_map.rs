@@ -5617,6 +5617,14 @@ Last words.
             .collect();
         let in_footnote =
             |offset: usize| footnotes.iter().any(|f| f.start < offset && offset < f.end);
+        // A quote's attribution is written before the words and drawn under
+        // them.
+        let attributed = |offset: usize| {
+            source.match_indices("attribution: [").any(|(at, _)| {
+                let close = at + source[at..].find(']').unwrap();
+                at < offset && offset <= close
+            })
+        };
         let excerpt = |offset: usize| {
             let rest: String = source[offset..].chars().take(12).collect();
             format!("{offset} `{}`", rest.replace('\n', "~"))
@@ -5653,7 +5661,7 @@ Last words.
             {
                 found.push(format!("1 outside at {}: {}", excerpt(offset), at(&place)));
             }
-            if in_footnote(offset) {
+            if in_footnote(offset) || attributed(offset) {
                 continue;
             }
             if let Some(last) = last
@@ -6097,7 +6105,20 @@ Last words.
                                 .noted(page, line)
                                 .all(|(_, _, letter)| in_footnote(letter.start as usize))
                     });
-                if foot {
+                // Of lines side by side, as the cells of a table, down and
+                // up keep to one.
+                let beside = shown.lines(page).iter().any(|line| {
+                    !line.furniture
+                        && (line.baseline - baseline).abs() < 0.6 * size
+                        && visited.iter().any(|caret| {
+                            let at = caret.y + caret.height * ASCENDER / (ASCENDER + DESCENDER);
+                            caret.page as usize == page
+                                && (line.baseline - at).abs() < 0.6 * size
+                                && line.bounds.left - 1.0 <= caret.x
+                                && caret.x <= line.bounds.right + 1.0
+                        })
+                });
+                if foot || beside {
                     continue;
                 }
                 let met = visited.iter().any(|caret| {
