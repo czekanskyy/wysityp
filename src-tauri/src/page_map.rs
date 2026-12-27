@@ -5573,4 +5573,21 @@ Last words.
         let seen = Seen::new(source);
         assert_eq!(seen.shown().sheets()[0].pictures.len(), 1);
     }
+
+    // covers: spec 0027 criterion 22, right over a soft wrap
+    #[test]
+    fn right_over_a_soft_wrap_goes_to_the_lower_line() {
+        let source = "#set page(width: 120pt, margin: 10pt)\naaaaaaaaaa bbbbbbbbbb\n";
+        let seen = Seen::new(source);
+        let shown = seen.shown();
+        let b = seen.glyph_at(49);
+        let from = place(&seen, 48);
+        let near = PagePlace {
+            page: from.page,
+            x: from.x,
+            y: from.y,
+        };
+        let to = shown.caret(49, Some(&near)).place.expect("a place");
+        at_x(to, b.x, &b);
+    }
 }
