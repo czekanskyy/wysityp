@@ -3215,6 +3215,45 @@ Przed *mocnym* słowem.\n\
         assert_eq!(end.offset, find(source, "lewa") + 4);
     }
 
+    // covers: spec 0027 criterion 18, the hyphen Typst adds at a break
+    #[test]
+    fn an_added_hyphen_stands_for_the_place_of_the_break() {
+        let word = "niezapominajkowy ".repeat(8);
+        let source = format!(
+            "#set page(width: 130pt, margin: 10pt)\n\
+             #set text(lang: \"pl\", hyphenate: true)\n#set par(justify: true)\n{word}\n"
+        );
+        let seen = Seen::new(&source);
+        let start = find(&source, "niez");
+        let glyphs = seen.glyphs();
+        let at = glyphs
+            .iter()
+            .position(|glyph| glyph.text == "-" || glyph.text == "\u{ad}")
+            .expect("a hyphenated line");
+        let (hyphen, next) = (&glyphs[at], &glyphs[at + 1]);
+        let break_at = next.offset.expect("a note letter") as u32;
+        assert!(next.baseline > hyphen.baseline);
+
+        let end = step(&seen, start + 1, MoveStep::LineEnd, None);
+        assert_eq!(end.offset, break_at);
+        near(end.x, hyphen.x + hyphen.width);
+        let home = step(&seen, break_at + 2, MoveStep::LineStart, None);
+        assert_eq!(home.offset, break_at);
+        near(home.x, next.x);
+        let first = PagePlace {
+            page: 0,
+            x: hyphen.x,
+            y: hyphen.baseline - 3.0,
+        };
+        let shown = seen.shown();
+        let place = shown.caret(break_at, Some(&first)).place.expect("a place");
+        near(place.x, hyphen.x + hyphen.width);
+
+        let lit = rects(&seen, &[(break_at, break_at + 3)], 0, 0);
+        assert_eq!(lit[0].len(), 1, "{lit:?}");
+        near(lit[0][0].y, next.baseline - 9.834);
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
