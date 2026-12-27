@@ -5740,4 +5740,13 @@ Last words.
         let seen = Seen::new("#set text(size: 14pt)\n= Tytul\nZwykly dluzszy tekst.\n");
         near(seen.shown().body_size(), 14.0);
     }
+
+    // covers: hostile input, very many `columns:` arguments
+    #[test]
+    fn only_the_page_as_a_target_makes_columns() {
+        let columned = |source: &str| Syntax::new(&Source::detached(source)).columned;
+        assert!(columned("#set page(columns: 2)\n"));
+        assert!(columned("#page(columns: 2)[a]\n"));
+        assert!(!columned("#let page = (columns: 2)\n"));
+    }
 }
