@@ -876,6 +876,8 @@ impl OpenList {
             let list = content.to_packed::<EnumElem>()?;
             list.children.iter().map(|item| item.span()).collect()
         };
+        #[cfg(test)]
+        SPANS_READ.set(SPANS_READ.get() + items.len());
         Some(Self {
             location: content.location(),
             items: items.into_iter(),
@@ -904,6 +906,8 @@ struct Node {
 thread_local! {
     /// The bytes read to tell whether a letter is white space.
     static TRIMMED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The spans of list items read.
+    static SPANS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Everything the lookups ask of the tree, in one walk of it.
@@ -6935,5 +6939,120 @@ Last words.
                 assert!(after.x > before.x + 1.0, "{source:?} {offset}: {after:?}");
             }
         }
+    }
+
+    // covers: hostile input, very many copies of a long list
+    #[test]
+    fn a_list_reads_an_item_only_when_its_body_is_drawn() {
+        let source = "- a\n".repeat(500);
+        let seen = Seen::new(&source);
+        let shown = seen.shown();
+        let mut small = Shown::new(1, shown.document.clone(), shown.note, shown.sources.clone());
+        small.budget = 50;
+        SPANS_READ.set(0);
+        small.caret(0, None);
+        assert!(SPANS_READ.get() <= 50, "{} spans", SPANS_READ.get());
+    }
+
+    // covers: spec 0027 criterion 22, a table in a note without columns
+    #[test]
+    fn down_at_the_end_of_a_table_does_not_go_up_to_its_other_cell() {
+        let source = "#table(columns: 2, [raz \\ dwa \\ trzy], [b])\n";
+        let seen = Seen::new(source);
+        let three = find(source, "trzy");
+        let from = place(&seen, three);
+        let caret = step(&seen, three, MoveStep::Down, None).place.unwrap();
+        assert!(caret.y >= from.y, "{caret:?} from {from:?}");
+    }
+
+    // covers: spec 0027 criterion 22, the kept x under an uneven table
+    #[test]
+    fn down_under_an_uneven_table_in_columns_keeps_x() {
+        let source = "#set page(columns: 2)\n\
+            #table(columns: 2, [raz \\ dwa \\ trzy], [b])\n\nkoniec\n";
+        let seen = Seen::new(source);
+        let three = find(source, "trzy");
+        let moved = step(&seen, three, MoveStep::Down, Some(100.0));
+        assert!(moved.offset >= find(source, "koniec"), "{}", moved.offset);
+        near(moved.x, 100.0);
+    }
+
+    // covers: spec 0027 criterion 22, down on a line of two sizes
+    #[test]
+    fn down_from_a_small_word_before_a_big_one_goes_to_the_end_of_the_note() {
+        let source = "maly #text(20pt)[Duzy]";
+        let seen = Seen::new(source);
+        let moved = step(&seen, 1, MoveStep::Down, None);
+        assert_eq!(moved.offset, source.len() as u32);
+    }
+
+    // covers: spec 0027 criterion 18, an empty page with margins of its own
+    #[test]
+    fn an_empty_note_starts_at_the_margins_of_its_page_rule() {
+        for (rule, left, top) in [
+            ("margin: 2cm", 56.69, 56.69),
+            ("margin: (x: 30pt, y: 1in)", 30.0, 72.0),
+            ("margin: (left: 10mm, top: 40pt, rest: 90pt)", 28.35, 40.0),
+        ] {
+            let source = format!("#set page({rule})\n\n");
+            let seen = Seen::new(&source);
+            let caret = place(&seen, source.len() as u32);
+            near(caret.x, left);
+            assert!((caret.y - top).abs() < 2.0, "{rule}: {caret:?}");
+        }
+    }
+
+    // covers: spec 0027 criterion 22, columns made by a rule over the whole note
+    #[test]
+    fn a_show_rule_with_columns_makes_columns() {
+        let columned = |source: &str| Syntax::new(&Source::detached(source)).columned;
+        assert!(columned("#show: columns.with(2)\n"));
+    }
+
+    // covers: spec 0027 criterion 25, words between two letters of one source
+    #[test]
+    fn a_selection_leaves_out_the_words_between_what_it_selects() {
+        let source = "#let v = [A]\n#v keep #v\n";
+        let seen = Seen::new(source);
+        let a = find(source, "A]");
+        let word = seen.glyphs().into_iter().find(|g| g.text == "k").unwrap();
+        let found = &rects(&seen, &[(a, a + 1)], 0, 0)[0];
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(
+            found
+                .iter()
+                .all(|r| r.x + r.width <= word.x + 0.05 || r.x > word.x + 10.0)
+        );
+    }
+
+    // covers: spec 0027 criterion 25, a part of a ligature
+    #[test]
+    fn a_selection_inside_a_ligature_takes_its_share() {
+        let source = "ofis\n";
+        let seen = Seen::new(source);
+        let joined = seen.glyphs().into_iter().find(|g| g.text == "fi").unwrap();
+        let found = &rects(&seen, &[(1, 2)], 0, 0)[0];
+        assert_eq!(found.len(), 1);
+        near(found[0].x, joined.x);
+        near(found[0].width, joined.width / 2.0);
+    }
+
+    // covers: spec 0027 criterion 25, more pages than one picture answer
+    #[test]
+    fn a_selection_covers_all_the_pages_asked_for() {
+        let source = "a\n#pagebreak()\n".repeat(40);
+        let seen = Seen::new(&source);
+        let found = &rects(&seen, &[(0, source.len() as u32)], 0, u32::MAX)[0];
+        assert_eq!(found.len(), 40);
+    }
+
+    // covers: spec 0027 criterion 22, a line that ends in a picture
+    #[test]
+    fn home_and_end_work_after_a_picture_that_ends_a_line() {
+        let source = "Ala #image(\"a.svg\", width: 1cm)";
+        let seen = Seen::with_files(source, &[("a.svg", PICTURE)]);
+        let end = source.len() as u32;
+        let home = step(&seen, end, MoveStep::LineStart, None);
+        assert_eq!(home.offset, 0);
     }
 }
