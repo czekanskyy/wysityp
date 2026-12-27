@@ -4545,4 +4545,17 @@ Tekst po łamaniu strony.
             Some(find(source, "b\n") + 1)
         );
     }
+
+    // covers: spec 0027 criterion 16, inside a bare web address
+    #[test]
+    fn a_click_inside_a_bare_url_answers_inside_it() {
+        let source = "Zobacz https://typst.app teraz\n";
+        let seen = Seen::new(source);
+        // The `t` of typst.
+        let t = seen.glyph_at(7);
+        let glyphs = seen.glyphs();
+        let dot = glyphs.iter().find(|glyph| glyph.text == ".").unwrap();
+        let hit = seen.click_at(0, dot.x + dot.width * 0.25, t.baseline - 3.0);
+        assert_eq!(offset_of(hit), Some(find(source, ".app")));
+    }
 }
