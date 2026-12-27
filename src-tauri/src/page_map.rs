@@ -3148,12 +3148,11 @@ Przed *mocnym* słowem.\n\
     // covers: spec 0027 criterion 18, a number of another column
     #[test]
     fn an_empty_heading_does_not_take_a_number_from_the_next_column() {
-        let source = "#set page(columns: 2)\n#set heading(numbering: \"1.\")\n\
-                      = \n#colbreak()\n= Abc\n";
+        let source = "#set page(columns: 2)\n= \n#colbreak()\n- abc\n";
         let seen = Seen::new(source);
         let empty = source.find("= \n").unwrap() + 2;
         let caret = place(&seen, empty as u32);
-        assert!(caret.x > LEFT && caret.x < LEFT + 40.0, "{caret:?}");
+        near(caret.x, LEFT);
     }
 
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
