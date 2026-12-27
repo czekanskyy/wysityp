@@ -1943,9 +1943,22 @@ impl Shown {
         // The caret before an added hyphen is not one of them: the hyphen
         // stands for the break, and the caret goes after it.
         ending.retain(|&(page, index)| {
-            let after = self.sheets()[page].letters.get(index + 1);
-            !after.is_some_and(|after| after.added() && after.range().start == offset)
+            let sheet = &self.sheets()[page];
+            let after = sheet.letters.get(index + 1);
+            !after.is_some_and(|after| {
+                after.added()
+                    && after.range().start == offset
+                    && sheet.run(after).origin == Origin::Note
+            })
         });
+        // The space swallowed where a line wraps is no second place either.
+        if !starting.is_empty() {
+            let text = self.text();
+            ending.retain(|&spot| {
+                let range = self.item(spot).1.range();
+                !text.get(range).is_some_and(|part| part.trim().is_empty())
+            });
+        }
         starting
             .into_iter()
             .map(start)
