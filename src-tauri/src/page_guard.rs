@@ -44,15 +44,23 @@ pub struct Buffers {
     pub glyphs: u64,
 }
 
+/// Why a page is not handed to `typst-render` at a density.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// It needs more than the limits allow.
+    TooLarge,
+    /// A tile of it has no pixel to draw into, on which the renderer fails.
+    Nothing,
+}
+
 /// Whether drawing this page at this density stays within the limits.
 #[cfg(test)]
 pub fn fits(page: &Page, density: f64, limits: Limits) -> bool {
-    buffers(page, density, limits).is_some()
+    buffers(page, density, limits).is_ok()
 }
 
-/// What drawing this page at this density caches, or none when it needs more
-/// than the limits allow.
-pub fn buffers(page: &Page, density: f64, limits: Limits) -> Option<Buffers> {
+/// What drawing this page at this density caches.
+pub fn buffers(page: &Page, density: f64, limits: Limits) -> Result<Buffers, Refused> {
     let ppp = density as f32;
     let size = page.frame.size();
     let canvas = u64::from(pixels(size.x.to_pt() as f32, ppp))
@@ -61,6 +69,7 @@ pub fn buffers(page: &Page, density: f64, limits: Limits) -> Option<Buffers> {
         ppp,
         limits,
         cached: 0,
+        nothing: false,
         buffers: Buffers {
             cached: HashMap::new(),
             glyphs: 0,
@@ -78,7 +87,11 @@ pub fn buffers(page: &Page, density: f64, limits: Limits) -> Option<Buffers> {
         .fill_or_white()
         .is_none_or(|fill| walk.paint(&fill, false, size, None, place))
         && walk.frame(&page.frame, place);
-    fits.then_some(walk.buffers)
+    match fits {
+        true => Ok(walk.buffers),
+        false if walk.nothing => Err(Refused::Nothing),
+        false => Err(Refused::TooLarge),
+    }
 }
 
 /// A side in pixels, as `typst-render` rounds it.
@@ -132,6 +145,8 @@ struct Walk {
     ppp: f32,
     limits: Limits,
     cached: u64,
+    /// Whether a tile with no pixel stopped the walk.
+    nothing: bool,
     buffers: Buffers,
 }
 
@@ -286,7 +301,11 @@ impl Walk {
             .held
             .saturating_add(around.masks())
             .saturating_add(count * 4);
-        if count == 0 || held > self.limits.one || around.tiles == MAX_TILINGS {
+        if count == 0 {
+            self.nothing = true;
+            return false;
+        }
+        if held > self.limits.one || around.tiles == MAX_TILINGS {
             return false;
         }
         let place = Place {

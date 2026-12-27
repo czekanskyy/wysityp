@@ -17,7 +17,7 @@ use typst_library::layout::Abs;
 use typst_render::{RenderOptions, render};
 use typst_utils::Scalar;
 
-use crate::page_guard::{Buffers, LIMITS, buffers};
+use crate::page_guard::{Buffers, LIMITS, Refused, buffers};
 
 /// The most pixels one page picture may have. A denser request is drawn at a
 /// lower density.
@@ -179,11 +179,10 @@ fn pixel_count(page: &Page, density: f64) -> u64 {
     side(size.x) * side(size.y)
 }
 
-/// What drawing the page caches, or none when it asks for too large a buffer.
-fn inspect(page: &Page, density: f64) -> Option<Buffers> {
+/// What drawing the page caches, or why it is not drawn.
+fn inspect(page: &Page, density: f64) -> Result<Buffers, Refused> {
     catch_unwind(AssertUnwindSafe(|| buffers(page, density, LIMITS)))
-        .ok()
-        .flatten()
+        .unwrap_or(Err(Refused::TooLarge))
 }
 
 /// The picture of a page as opaque RGBA. A page with no fill is put on white,
@@ -401,8 +400,12 @@ impl Pictures {
                 continue;
             }
             before.push(density);
-            let Some(buffers) = inspect(page, density) else {
-                continue;
+            let buffers = match inspect(page, density) {
+                Ok(buffers) => buffers,
+                Err(refused) => {
+                    rendered |= refused == Refused::Nothing;
+                    continue;
+                }
             };
             #[cfg(test)]
             self.tried.push((density, self.freed));
