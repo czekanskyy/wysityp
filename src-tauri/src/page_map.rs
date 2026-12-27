@@ -5696,4 +5696,14 @@ Last words.
         let end = step(&seen, offset + 1, MoveStep::LineEnd, None);
         near(end.x, hyphen.x + hyphen.width);
     }
+
+    // covers: spec 0027 criterion 16, a hyphen typed on its own
+    #[test]
+    fn a_click_on_a_lone_hyphen_answers_in_it() {
+        let source = "#set page(footer: [Stopka])\n#table(columns: 2, [a], [-])\n";
+        let seen = Seen::new(source);
+        let hyphen = find(source, "-]");
+        let glyph = seen.glyph_at(hyphen as usize);
+        assert_eq!(offset_of(seen.click(&glyph)), Some(hyphen));
+    }
 }
