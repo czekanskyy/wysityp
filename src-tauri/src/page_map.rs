@@ -2995,19 +2995,18 @@ impl Shown {
         // With no line of its own, the caret goes by the line nearest in
         // height, one under or over it before one of another column.
         let runs = runs(lines, self.syntax());
-        let run = current
-            .or_else(|| {
-                let far = |line: &Line| {
-                    // Where the caret stands, not the place kept from lines before.
-                    let aside = line.bounds.left > stands + 1.0 || line.bounds.right < stands - 1.0;
-                    (aside, (line.baseline - baseline).abs())
-                };
-                (0..lines.len()).min_by(|&a, &b| {
-                    let (a, b) = (far(&lines[a]), far(&lines[b]));
-                    a.partial_cmp(&b).unwrap_or(Ordering::Equal)
-                })
+        let stood = current.or_else(|| {
+            let far = |line: &Line| {
+                // Where the caret stands, not the place kept from lines before.
+                let aside = line.bounds.left > stands + 1.0 || line.bounds.right < stands - 1.0;
+                (aside, (line.baseline - baseline).abs())
+            };
+            (0..lines.len()).min_by(|&a, &b| {
+                let (a, b) = (far(&lines[a]), far(&lines[b]));
+                a.partial_cmp(&b).unwrap_or(Ordering::Equal)
             })
-            .map(|at| runs[at]);
+        });
+        let run = stood.map(|at| runs[at]);
         let current = current.map(|at| &lines[at]);
         let aside = |line: &Line| (line.bounds.left - x).max(x - line.bounds.right).max(0.0);
         let beyond = lines.iter().enumerate().filter(|(_, line)| {
@@ -3022,12 +3021,11 @@ impl Shown {
         });
         // A line of the same run is under or over it wherever it stands, as
         // a centred one is.
-        let under = beyond
-            .filter(|&(at, line)| {
-                aside(line) == 0.0
-                    || current.is_some_and(|current| across(current, line))
-                    || run == Some(runs[at])
-            });
+        let under = beyond.filter(|&(at, line)| {
+            aside(line) == 0.0
+                || current.is_some_and(|current| across(current, line))
+                || run == Some(runs[at])
+        });
         let distance = |line: &Line| (line.baseline - baseline).abs();
         let nearest = under.min_by(|(_, a), (_, b)| {
             // Lines at one height count as equally near.
@@ -3060,7 +3058,7 @@ impl Shown {
             }?;
             Some((page, end))
         };
-        let other_column = current.and_then(|current| {
+        let other_column = stood.map(|at| &lines[at]).and_then(|current| {
             column(page, &|line| {
                 !across(current, line)
                     && if up {
