@@ -3155,6 +3155,28 @@ Przed *mocnym* słowem.\n\
         near(caret.x, LEFT);
     }
 
+    /// The offset of the first `needle`, counted in bytes.
+    fn find(source: &str, needle: &str) -> u32 {
+        source.find(needle).expect("the needle") as u32
+    }
+
+    // covers: spec 0027 criterion 20, a number and an image are on their line
+    #[test]
+    fn numbers_and_images_are_on_their_line_and_are_no_ends() {
+        let source = "#set heading(numbering: \"1.\")\n= Abc\n";
+        let seen = Seen::new(source);
+        let a = find(source, "Abc");
+        let home = step(&seen, a + 2, MoveStep::LineStart, None);
+        assert_eq!(home.offset, a);
+        near(home.x, seen.glyph_at(a as usize).x);
+
+        let source = "Ala #box(image(bytes(\"<svg xmlns='http://www.w3.org/2000/svg' \
+                      width='200' height='10'/>\"), format: \"svg\")) kot\n";
+        let seen = Seen::new(source);
+        let end = step(&seen, 1, MoveStep::LineEnd, None);
+        assert_eq!(end.offset, find(source, " kot") + 4);
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
