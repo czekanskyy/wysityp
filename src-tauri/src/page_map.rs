@@ -3331,6 +3331,15 @@ Przed *mocnym* słowem.\n\
         assert!((b..=b + 3).contains(&back.offset), "{back:?}");
     }
 
+    // covers: spec 0027 criterion 20, Home after many spaces
+    #[test]
+    fn line_start_works_after_any_number_of_trailing_spaces() {
+        let source = format!("ab{}\n", " ".repeat(60));
+        let seen = Seen::new(&source);
+        let home = step(&seen, 62, MoveStep::LineStart, None);
+        assert_eq!(home.offset, 0);
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
