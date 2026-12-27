@@ -313,6 +313,8 @@ struct Run {
     furniture: bool,
     /// The place of an empty item or heading, which draws nothing.
     empty: bool,
+    /// White space of the source.
+    gap: bool,
     /// Its letters count their own bytes, not those of their whole node.
     text: bool,
 }
@@ -614,35 +616,39 @@ impl Sheet {
     /// the line that starts at this height: the number that starts at a
     /// heading, or the marker that ends just before an item. `marks` are the
     /// generated letters of the page as baseline, left and right, by
-    /// baseline.
+    /// baseline and then from the left. Each one looked at is taken from
+    /// `left`.
     fn marker(
         marks: &[(f64, f64, f64)],
         (x, top): (f64, f64),
         numbered: bool,
-        _left: &mut usize,
+        left: &mut usize,
     ) -> Option<(f64, f64)> {
         let wanted = top + CAP_HEIGHT * SIZE;
         let from = marks.partition_point(|mark| mark.0 < wanted - SIZE * 0.6);
-        let mut beside: Vec<(f64, f64, f64)> = marks[from..]
-            .iter()
-            .take_while(|mark| mark.0 <= wanted + SIZE * 0.6)
-            .copied()
-            .collect();
-        if !numbered {
-            return beside
-                .into_iter()
-                .filter(|&(_, _, right)| right <= x + 1.0 && right >= x - 3.0 * SIZE)
-                .map(|(baseline, _, right)| (right, baseline))
-                .max_by(|a, b| a.0.total_cmp(&b.0));
-        }
+        let mut found: Option<(f64, f64)> = None;
         // A number goes on for as long as its letters touch.
-        beside.sort_by(|a, b| a.1.total_cmp(&b.1));
-        let mut found = None;
-        let mut reach = x + 2.0 * SIZE;
-        for (baseline, left, right) in beside {
-            if left >= x - 1.0 && left <= reach {
-                reach = right + 0.5 * SIZE;
-                found = Some((right, baseline));
+        let (mut line, mut reach) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for &(baseline, start, end) in &marks[from..] {
+            if baseline > wanted + SIZE * 0.6 || *left == 0 {
+                break;
+            }
+            *left -= 1;
+            if !numbered {
+                if end <= x + 1.0
+                    && end >= x - 3.0 * SIZE
+                    && found.is_none_or(|found| end >= found.0)
+                {
+                    found = Some((end, baseline));
+                }
+                continue;
+            }
+            if baseline != line {
+                (line, reach) = (baseline, x + 2.0 * SIZE);
+            }
+            if start >= x - 1.0 && start <= reach {
+                reach = end + 0.5 * SIZE;
+                found = Some((end, baseline));
             }
         }
         found
@@ -660,7 +666,7 @@ impl Sheet {
                 })
             })
             .collect();
-        marks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        marks.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         marks
     }
 
@@ -691,6 +697,7 @@ impl Sheet {
         range: Range<usize>,
         size: f64,
         numbered: bool,
+        left: &mut usize,
     ) {
         let Some(back) = to_page.invert().filter(|back| finite(*back)) else {
             return;
@@ -699,7 +706,7 @@ impl Sheet {
         let top = place.y.to_pt();
         let mut x = place.x.to_pt();
         let mut baseline = top + CAP_HEIGHT * size;
-        if let Some((right, line)) = Self::marker(marks, (x, top), numbered, &mut 0) {
+        if let Some((right, line)) = Self::marker(marks, (x, top), numbered, left) {
             baseline = line;
             // A heading's place is left of its number.
             if numbered && right > x {
@@ -720,6 +727,7 @@ impl Sheet {
             furniture: false,
             empty: true,
             text: false,
+            gap: false,
         };
         self.empties.push((after, self.letters.len()));
         self.letters.push(Letter {
@@ -735,12 +743,17 @@ impl Sheet {
     /// Group what is drawn into page lines, in drawing order. Lines with no
     /// letter of the note are dropped.
     fn make_lines(&self, text: &str, syntax: &Syntax) -> Vec<Line> {
+        // White space is a node of its own, looked up once, or a space
+        // between words inside a node of text.
         let space = |at: usize| {
             let letter = &self.letters[at];
-            self.run(letter).origin == Origin::Note
-                && text
-                    .get(letter.range())
-                    .is_some_and(|part| !part.is_empty() && part.trim().is_empty())
+            let run = self.run(letter);
+            run.origin == Origin::Note
+                && (run.gap
+                    || run.text
+                        && text
+                            .get(letter.range())
+                            .is_some_and(|part| !part.is_empty() && part.trim().is_empty()))
         };
         let mut lines = Lines::default();
         let mut pictures = self.pictures.iter().peekable();
@@ -905,10 +918,10 @@ struct Syntax {
     columned: bool,
     /// Where each `pagebreak` and `colbreak` call starts, in order.
     breaks: Vec<usize>,
-    /// Where each list item and heading with nothing in it starts, in
-    /// order, a heading with its level.
-    empty_items: Vec<usize>,
-    empty_headings: Vec<(usize, usize)>,
+    /// Where each list item and heading with nothing in it starts and its
+    /// line ends, in order, a heading with its level.
+    empty_items: Vec<(usize, usize)>,
+    empty_headings: Vec<(usize, usize, usize)>,
 }
 
 impl Syntax {
@@ -919,8 +932,29 @@ impl Syntax {
         // Numbers grow in source order, which an edit keeps, so this is one
         // pass over sorted nodes.
         syntax.nodes.sort_by_key(|node| node.span);
+        // The end of each empty entry's line, looked for once for each line.
+        let text = source.text();
+        let mut last = 0;
+        let mut ends = |start: usize| {
+            if last <= start {
+                last = source_line(text, start).1;
+            }
+            last
+        };
+        for item in &mut syntax.empty_items {
+            item.1 = ends(item.0);
+        }
+        last = 0;
+        for heading in &mut syntax.empty_headings {
+            if last <= heading.0 {
+                last = source_line(text, heading.0).1;
+            }
+            heading.1 = last;
+        }
         code_ranges(&root, &mut syntax.code);
-        syntax.code.sort_by_key(|range| range.start);
+        merge(&mut syntax.code);
+        merge(&mut syntax.moved);
+        merge(&mut syntax.furniture);
         syntax
     }
 
@@ -973,14 +1007,14 @@ impl Syntax {
         };
         match node.kind() {
             SyntaxKind::ListItem | SyntaxKind::EnumItem if bare() => {
-                self.empty_items.push(node.offset());
+                self.empty_items.push((node.offset(), 0));
             }
             SyntaxKind::Heading if bare() => {
                 let level = node
                     .children()
                     .find(|child| child.kind() == SyntaxKind::HeadingMarker)
                     .map_or(1, |marker| marker.len());
-                self.empty_headings.push((node.offset(), level));
+                self.empty_headings.push((node.offset(), 0, level));
             }
             _ => {}
         }
@@ -988,7 +1022,7 @@ impl Syntax {
 
     /// Whether what starts at this byte is drawn where it is written.
     fn placed(&self, offset: usize) -> bool {
-        !self.moved.iter().any(|range| range.contains(&offset))
+        !holds(&self.moved, offset)
     }
 
     /// Whether a footnote call that holds what starts here leaves this
@@ -1002,7 +1036,7 @@ impl Syntax {
     }
 
     fn in_furniture(&self, offset: usize) -> bool {
-        self.furniture.iter().any(|range| range.contains(&offset))
+        holds(&self.furniture, offset)
     }
 
     /// Whether a page or column break is called from `from` to before `to`.
@@ -1026,9 +1060,26 @@ impl Syntax {
 
     /// Whether the byte at this offset is code.
     fn in_code(&self, offset: usize) -> bool {
-        let after = self.code.partition_point(|range| range.start <= offset);
-        after > 0 && offset < self.code[after - 1].end
+        holds(&self.code, offset)
     }
+}
+
+/// Make the ranges sorted and apart, so that one search finds an offset.
+fn merge(ranges: &mut Vec<Range<usize>>) {
+    ranges.sort_by_key(|range| range.start);
+    ranges.dedup_by(|next, last| {
+        let joins = next.start <= last.end;
+        if joins {
+            last.end = last.end.max(next.end);
+        }
+        joins
+    });
+}
+
+/// Whether one of these ranges, sorted and apart, holds the offset.
+fn holds(ranges: &[Range<usize>], offset: usize) -> bool {
+    let after = ranges.partition_point(|range| range.start <= offset);
+    after > 0 && offset < ranges[after - 1].end
 }
 
 /// The run of each line. A run is lines drawn one after another down the
@@ -1205,6 +1256,7 @@ impl Collector<'_> {
             furniture: false,
             empty: false,
             text: false,
+            gap: false,
         };
         let first = self.sheet.runs.len() as u32;
         self.sheet.fonts.push((first, text.font.clone()));
@@ -1242,6 +1294,7 @@ impl Collector<'_> {
                             run.origin = Origin::Generated;
                         }
                         run.text = found.text;
+                        run.gap = found.gap;
                         run.direct = !self.syntax.in_code(start);
                         run.placed = self.syntax.placed(start);
                         run.furniture |= self.syntax.in_furniture(start);
@@ -1727,9 +1780,10 @@ impl Shown {
                 };
                 for (start, at, to_page, after) in bodies {
                     // Only an item written empty has a place of its own.
-                    if items.binary_search(&start).is_ok() {
-                        let end = source_line(text, start).1;
-                        sheet.empty(&marks, (at, to_page, after), start..end, SIZE, false);
+                    if let Ok(found) = items.binary_search_by_key(&start, |item| item.0) {
+                        let end = items[found].1;
+                        let left = &mut collector.left;
+                        sheet.empty(&marks, (at, to_page, after), start..end, SIZE, false, left);
                     }
                 }
                 for (start, at, to_page, after) in found {
@@ -1738,13 +1792,14 @@ impl Shown {
                         continue;
                     };
                     let size = SIZE
-                        * match headings[found].1 {
+                        * match headings[found].2 {
                             1 => 1.4,
                             2 => 1.2,
                             _ => 1.0,
                         };
-                    let end = source_line(text, start).1;
-                    sheet.empty(&marks, (at, to_page, after), start..end, size, true);
+                    let end = headings[found].1;
+                    let left = &mut collector.left;
+                    sheet.empty(&marks, (at, to_page, after), start..end, size, true, left);
                 }
                 sheets.push(sheet);
             }
@@ -2826,6 +2881,15 @@ impl Shown {
         let mut left = MAX_RECTS;
         let length = self.text().len();
         let pages = page_pixels::view(first, last, self.document.pages().len());
+        // Each range looks at every letter of the pages in view.
+        let letters: usize = pages
+            .clone()
+            .filter_map(|page| self.sheets().get(page))
+            .map(|sheet| sheet.letters.len())
+            .sum();
+        if ranges.len().saturating_mul(letters) > self.work {
+            return None;
+        }
         ranges
             .iter()
             .map(|range| {
@@ -2911,7 +2975,7 @@ fn inside(point: Point, at: Point, size: Size) -> bool {
 /// Whether the point is on the fill or the stroke of the shape. The stroke is
 /// tested without its dash pattern, which the note chooses and whose
 /// expansion has no bound.
-fn under_shape(shape: &Shape, point: Point, _left: &mut usize) -> bool {
+fn under_shape(shape: &Shape, point: Point, left: &mut usize) -> bool {
     let curve = || match &shape.geometry {
         Geometry::Line(to) => Cow::Owned(Curve(vec![
             CurveItem::Move(Point::zero()),
@@ -2920,7 +2984,18 @@ fn under_shape(shape: &Shape, point: Point, _left: &mut usize) -> bool {
         Geometry::Rect(size) => Cow::Owned(Curve::rect(*size)),
         Geometry::Curve(curve) => Cow::Borrowed(curve),
     };
+    // Testing a curve costs as much as it has segments.
+    let mut charge = |segments: usize| {
+        let enough = segments <= *left;
+        *left = left.saturating_sub(segments);
+        enough
+    };
     if shape.fill.is_some() {
+        if let Geometry::Curve(curve) = &shape.geometry
+            && !charge(curve.0.len())
+        {
+            return false;
+        }
         let filled = match &shape.geometry {
             Geometry::Line(_) => false,
             Geometry::Rect(size) => inside(point, Point::zero(), *size),
@@ -2934,7 +3009,7 @@ fn under_shape(shape: &Shape, point: Point, _left: &mut usize) -> bool {
         return false;
     };
     let curve = curve();
-    if curve.0.len() > MAX_SEGMENTS {
+    if curve.0.len() > MAX_SEGMENTS || !charge(curve.0.len()) {
         return false;
     }
     let bounds = curve.bbox(None);
