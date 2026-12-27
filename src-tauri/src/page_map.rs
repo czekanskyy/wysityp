@@ -977,6 +977,8 @@ struct Syntax {
     /// The left and top margins that the note's page rule writes as plain
     /// lengths, in points.
     margin: (Option<f64>, Option<f64>),
+    /// The `table` and `grid` calls, whose cells are no columns of text.
+    tables: Vec<Range<usize>>,
     /// Where each `pagebreak` and `colbreak` call starts, in order.
     breaks: Vec<usize>,
     /// Those of `breaks` that start a column and no page.
@@ -1047,6 +1049,7 @@ impl Syntax {
                         self.breaks.push(node.offset());
                     }
                     Some("footnote") => self.footnotes.push(node.range()),
+                    Some("table" | "grid") => self.tables.push(node.range()),
                     _ => {}
                 }
                 // `columns.with(2)` calls `columns` too.
@@ -2657,7 +2660,21 @@ impl Shown {
         }
         let Some(nth) = nth else {
             return match (prev, next) {
-                (Some(prev), _) => prev.right,
+                // Spaces after what closes a line, as a block's `]`, are not
+                // drawn either.
+                (Some(prev), _) => {
+                    let (start, _) = source_line(text, offset);
+                    let before = &text[start..offset];
+                    let closed = before.trim_end_matches([' ', '\t']);
+                    let mut caret = prev.right;
+                    if !closed.is_empty() {
+                        let spaces = (before.len() - closed.len()) as f64;
+                        let sheet = self.document.pages().get(prev.page);
+                        let width = sheet.map_or(f64::MAX, |sheet| sheet.frame.width().to_pt());
+                        caret.x = (caret.x + spaces * SPACE * size).min(width);
+                    }
+                    caret
+                }
                 (None, Some(next)) => next.left,
                 (None, None) => self.top_left(0, 0),
             };
@@ -3522,12 +3539,24 @@ impl Shown {
             Some((page, end))
         };
         // Only a note with columns has another one. What stands apart in the
-        // same run is still no column, as a centred equation.
+        // same run is still no column, as a centred equation, and nor is a
+        // cell of a table that reaches into this one.
+        let cell = |current: &Line, line: &Line| {
+            let inside =
+                |table: &Range<usize>, l: &Line| l.written.is_some_and(|at| table.contains(&at));
+            self.syntax().tables.iter().any(|table| {
+                inside(table, line)
+                    && lines
+                        .iter()
+                        .any(|other| across(current, other) && inside(table, other))
+            })
+        };
         let split = stood.filter(|_| self.syntax().columned);
         let other_column = split.map(|at| &lines[at]).and_then(|current| {
             column(page, &|at, line| {
                 !across(current, line)
                     && run != Some(runs[at])
+                    && !cell(current, line)
                     && if up {
                         line.first < current.first
                     } else {
