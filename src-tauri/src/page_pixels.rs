@@ -13,6 +13,7 @@ use specta::Type;
 use specta::datatype::DataType;
 use tauri::ipc::{InvokeResponseBody, IpcResponse};
 use typst_layout::{Page, PagedDocument};
+use typst_library::layout::Abs;
 use typst_render::{RenderOptions, render};
 use typst_utils::Scalar;
 
@@ -167,9 +168,15 @@ fn measure(page: &Page, wanted: f64) -> Option<(f64, u64)> {
         return None;
     }
     let density = drawn_density(wanted, width, height);
+    Some((density, pixel_count(page, density)))
+}
+
+/// The pixels of the picture of a page at this density.
+fn pixel_count(page: &Page, density: f64) -> u64 {
+    let size = page.frame.size();
     // Each side is rounded as `render` rounds it, in `f32`.
-    let side = |length: f64| (density as f32 * length as f32).round().max(1.0) as u64;
-    Some((density, side(width) * side(height)))
+    let side = |length: Abs| (density as f32 * length.to_pt() as f32).round().max(1.0) as u64;
+    side(size.x) * side(size.y)
 }
 
 /// What drawing the page caches, or none when it asks for too large a buffer.
@@ -237,9 +244,8 @@ fn difference(old: &[u8], new: &[u8], width: u32) -> (u32, u32, u32, u32) {
     )
 }
 
-/// A picture with what drawing it cached, or why there is none, with what the
-/// failed tries cached.
-type Attempt = Result<(u32, u32, Vec<u8>, Buffers), (UndrawnReason, Vec<Buffers>)>;
+/// A picture with what drawing it cached, or why there is none.
+type Attempt = Result<(u32, u32, Vec<u8>, Buffers), UndrawnReason>;
 
 /// The last pixels sent for one page.
 struct Kept {
@@ -367,30 +373,37 @@ impl Pictures {
 
     /// The picture of a page at `density`, or at one close to it, each tried
     /// within the pixel bounds and past the guard, always in the same order.
-    fn attempt(&mut self, page: &Page, density: f64) -> Attempt {
+    /// What a failed try cached is counted before the next one, so that the
+    /// tries never hold several times the limit, and the pixels of each are
+    /// added to `answer`.
+    fn attempt(&mut self, page: &Page, density: f64, answer: &mut u64) -> Attempt {
         let size = page.frame.size();
         let bound = drawn_density(f64::MAX, size.x.to_pt(), size.y.to_pt());
-        let mut failed = Vec::new();
+        let mut rendered = false;
         for part in TRIES {
-            let Some(buffers) = inspect(page, (density * part).min(bound)) else {
+            let density = (density * part).min(bound);
+            let Some(buffers) = inspect(page, density) else {
                 continue;
             };
             #[cfg(test)]
-            self.tried.push(((density * part).min(bound), self.freed));
-            let drawn = picture(page, (density * part).min(bound));
+            self.tried.push((density, self.freed));
+            *answer += pixel_count(page, density);
+            let drawn = picture(page, density);
             #[cfg(test)]
-            let drawn = drawn.filter(|_| !(self.refused)((density * part).min(bound)));
+            let drawn = drawn.filter(|_| !(self.refused)(density));
             match drawn {
                 Some((width, height, rgba)) => return Ok((width, height, rgba, buffers)),
-                None => failed.push(buffers),
+                None => {
+                    rendered = true;
+                    self.count(buffers, true);
+                }
             }
         }
-        let reason = if failed.is_empty() {
-            UndrawnReason::TooLarge
-        } else {
+        Err(if rendered {
             UndrawnReason::Renderer
-        };
-        Err((reason, failed))
+        } else {
+            UndrawnReason::TooLarge
+        })
     }
 
     /// What brings the page's pictures of `pages` up to date: nothing for a
@@ -427,18 +440,13 @@ impl Pictures {
             if drawn + count > self.answer_budget {
                 break;
             }
-            let (width, height, rgba, buffers) = match self.attempt(page, used) {
+            let (width, height, rgba, buffers) = match self.attempt(page, used, &mut drawn) {
                 Ok(picture) => picture,
-                Err((reason, failed)) => {
-                    // A failed try has cached what it drew before it failed.
-                    for buffers in failed {
-                        self.count(buffers, true);
-                    }
+                Err(reason) => {
                     out.undrawn.push(undrawn(index, reason));
                     continue;
                 }
             };
-            drawn += count;
 
             let base = self.kept.get(&index).filter(|kept| {
                 on_screen == Some((kept.hash.as_str(), kept.density))
