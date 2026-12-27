@@ -2615,7 +2615,17 @@ impl Shown {
         let below = lines.iter().all(|line| y > line.bounds.bottom);
         if below {
             let pages = self.document.pages().len();
-            if (page + 1..pages).all(|page| self.clickable(page).is_empty()) {
+            // A page with lines to click stays the answer while anything of
+            // the body is drawn later, an equation or a figure too.
+            let bare = |page: usize| {
+                if lines.is_empty() {
+                    return self.clickable(page).is_empty();
+                }
+                let pictures = &self.sheets()[page].pictures;
+                self.lines(page).iter().all(|line| line.furniture)
+                    && pictures.iter().all(|picture| picture.furniture)
+            };
+            if (page + 1..pages).all(bare) {
                 if cut(page + 1) {
                     return None;
                 }
