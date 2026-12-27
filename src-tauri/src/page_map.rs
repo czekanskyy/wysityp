@@ -6172,4 +6172,12 @@ Last words.
         let hit = seen.click_at(0, 100.0, 700.0).expect("a hit");
         assert_eq!(hit.offset, Some(3));
     }
+
+    // covers: spec 0027 criterion 18, a blank line under a centred equation
+    #[test]
+    fn a_blank_line_after_an_equation_starts_at_the_margin_not_at_it() {
+        let source = "#text(size: 12pt)[Wzor:\n\n$ E = m c^2 $\n\nDalej]\n";
+        let seen = Seen::new(source);
+        near(place(&seen, find(source, "\nDalej")).x, LEFT);
+    }
 }
