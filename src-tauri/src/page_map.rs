@@ -3340,6 +3340,20 @@ Przed *mocnym* słowem.\n\
         assert_eq!(home.offset, 0);
     }
 
+    // covers: spec 0027 criterion 19, a click in the second column
+    #[test]
+    fn a_click_on_nothing_takes_the_line_nearest_in_both_directions() {
+        let source = "#set page(columns: 2)\naaaa\n\nbbbb\n\ncccc\n#colbreak()\ndddd\n";
+        let seen = Seen::new(source);
+        let (c, d) = (
+            seen.glyph_at(find(source, "cccc") as usize),
+            seen.glyph_at(find(source, "dddd") as usize),
+        );
+        // In the second column, level with the third line of the first one.
+        let hit = seen.click_at(0, d.x + 40.0, c.baseline - 3.0);
+        assert_eq!(offset_of(hit), Some(find(source, "dddd") + 4));
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
