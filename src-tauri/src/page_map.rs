@@ -2106,7 +2106,10 @@ impl Shown {
                 let Some(own) = picture.source.as_ref() else {
                     continue;
                 };
-                if picture.furniture || !self.syntax().placed(own.start) {
+                if picture.furniture
+                    || !self.syntax().placed(own.start)
+                    || self.syntax().footnoted(own.start, offset)
+                {
                     continue;
                 }
                 if own.end <= offset && own.start >= reached {
