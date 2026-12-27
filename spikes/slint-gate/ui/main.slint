@@ -1,6 +1,7 @@
 import { Page, PageView, SheetData, StripData } from "page.slint";
+import { Code, RowData, SelectionBox, SourceView } from "source.slint";
 
-export { Page, SheetData, StripData }
+export { Code, Page, RowData, SelectionBox, SheetData, StripData }
 
 export component Gate inherits Window {
     title: "WYSITyp Slint page prototype";
@@ -8,6 +9,10 @@ export component Gate inherits Window {
     preferred-height: 820px;
     background: white;
 
+    // The source editor on the left half and the page on the right one.
+    in property <bool> split;
+    out property <length> source-width: source.width;
+    out property <length> source-height: source.height;
     // Compile errors, links and included files.
     in property <string> message;
     out property <length> view-width: page.view-width;
@@ -20,12 +25,27 @@ export component Gate inherits Window {
     public function focus-proxy() {
         page.focus-proxy();
     }
+    public function set-source-proxy(line: string, anchor: int, focus: int) {
+        source.set-proxy(line, anchor, focus);
+    }
+    public function focus-source-proxy() {
+        source.focus-proxy();
+    }
 
-    page := PageView {
+    source := SourceView {
         x: 0px;
         y: 0px;
-        width: root.width;
+        width: root.split ? Math.floor(root.width / 2px) * 1px : 0px;
         height: root.height - 24px;
+        visible: root.split;
+    }
+
+    page := PageView {
+        x: source.width;
+        y: 0px;
+        width: root.width - source.width;
+        height: root.height - 24px;
+        display-only: root.split;
     }
 
     Text {

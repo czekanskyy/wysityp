@@ -37,6 +37,9 @@ export global Page {
 
 export component PageView inherits Rectangle {
     background: #8a8a8a;
+    // Beside the source editor the page only shows: its proxy must not take
+    // the focus and edit a second copy of the text.
+    in property <bool> display-only;
     out property <length> view-width: scroll.visible-width;
     out property <length> view-height: scroll.visible-height;
     in-out property <length> content-y <=> scroll.content-y;
@@ -78,6 +81,7 @@ export component PageView inherits Rectangle {
             TouchArea {
                 accessible-role: none;
                 mouse-cursor: text;
+                enabled: !root.display-only;
                 clicked => {
                     proxy.focus();
                     Page.clicked(index, self.mouse-x, self.mouse-y);
@@ -120,6 +124,7 @@ export component PageView inherits Rectangle {
         // quarter of a line is for the cursor of its font, which is a little
         // taller than the caret.
         proxy := TextInput {
+            enabled: !root.display-only;
             property <length> cursor-left;
             x: Page.caret-x - self.cursor-left;
             y: clamp(Page.caret-y, -scroll.content-y, -scroll.content-y + scroll.visible-height - 1.25 * self.height);
