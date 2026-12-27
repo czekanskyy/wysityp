@@ -6161,4 +6161,13 @@ Last words.
         let caret = moved.place.expect("a place");
         assert!(caret.x >= d.x - 0.05, "{caret:?}");
     }
+
+    // covers: spec 0027 criterion 19, a click above a page of an included file
+    #[test]
+    fn a_click_under_the_text_stays_when_an_included_file_is_drawn_later() {
+        let source = "aaa\n#pagebreak()\n#include \"part.typ\"\n";
+        let seen = Seen::with_files(source, &[("part.typ", "Z innego pliku.")]);
+        let hit = seen.click_at(0, 100.0, 700.0).expect("a hit");
+        assert_eq!(hit.offset, Some(3));
+    }
 }
