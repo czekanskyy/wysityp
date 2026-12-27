@@ -23,7 +23,7 @@ use typst_utils::LazyHash;
 use crate::error::{AppError, AppResult};
 use crate::packages::PackageSource;
 use crate::page_map::{
-    MoveStep, PageCaret, PageHit, PageMove, PagePlace, PageRect, Shown, SourceRange, code_at,
+    Mark, MoveStep, PageCaret, PageHit, PageMove, PagePlace, PageRect, Shown, SourceRange, code_at,
 };
 use crate::page_pixels::{self, Drawn, HeldPicture, PagePatch, PagePictures, Pictures, Undrawn};
 use crate::settings::PdfDefaults;
@@ -585,9 +585,21 @@ impl Engine {
             revision: request.revision,
             ..TypesetResult::default()
         };
-        result
-            .diagnostics
-            .extend(warned.warnings.iter().map(|d| map_diagnostic(&world, d)));
+        // Offsets of the note's diagnostics count its mark, as the page does.
+        let mark = Mark::of(&request.source);
+        let note = world.main_id.vpath().get_without_slash().to_string();
+        let marked = |mut found: RenderDiagnostic| {
+            if found.file == note && found.end > 0 {
+                (found.start, found.end) = (mark.outward(found.start), mark.outward(found.end));
+            }
+            found
+        };
+        result.diagnostics.extend(
+            warned
+                .warnings
+                .iter()
+                .map(|d| marked(map_diagnostic(&world, d))),
+        );
         match warned.output {
             Ok(document) => {
                 let document = Arc::new(document);
@@ -610,12 +622,15 @@ impl Engine {
                 result.undrawn = drawn.undrawn;
                 result.timings.draw_ms = millis(drawing.elapsed());
 
-                let shown = Arc::new(Shown::new(
-                    request.revision,
-                    document,
-                    world.main_id,
-                    typst_sources(&mut world),
-                ));
+                let shown = Arc::new(
+                    Shown::new(
+                        request.revision,
+                        document,
+                        world.main_id,
+                        typst_sources(&mut world),
+                    )
+                    .marked(mark),
+                );
                 if let Some(offset) = request.caret {
                     let finding = Instant::now();
                     result.caret = Some(shown.caret(offset, request.near.as_ref()));
@@ -630,17 +645,15 @@ impl Engine {
             Err(errors) => {
                 result
                     .diagnostics
-                    .extend(errors.iter().map(|d| map_diagnostic(&world, d)));
+                    .extend(errors.iter().map(|d| marked(map_diagnostic(&world, d))));
                 // The code around the caret comes from the syntax alone.
                 result.caret = request.caret.map(|offset| {
-                    let source = Source::detached(request.source.as_str());
+                    let source = Source::detached(Mark::strip(&request.source));
+                    let offset = offset.saturating_sub(mark.outward(0));
                     let code = code_at(&source, offset as usize);
                     PageCaret {
                         place: None,
-                        code: code.map(|range| SourceRange {
-                            start: range.start as u32,
-                            end: range.end as u32,
-                        }),
+                        code: code.map(|range| mark.range(range)),
                     }
                 });
                 world.compiled_source = None;

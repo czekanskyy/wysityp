@@ -98,6 +98,52 @@ pub struct PageRect {
     pub height: f64,
 }
 
+/// The byte order mark of a note, which the page counts in its offsets and
+/// the compiled source does not have. Every offset that goes out to the page
+/// or comes in from it is moved here.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Mark(u32);
+
+impl Mark {
+    const BOM: char = '\u{feff}';
+
+    pub fn of(source: &str) -> Self {
+        Self(if source.starts_with(Self::BOM) {
+            Self::BOM.len_utf8() as u32
+        } else {
+            0
+        })
+    }
+
+    /// The source without the mark, as Typst reads it.
+    pub fn strip(source: &str) -> &str {
+        source.strip_prefix(Self::BOM).unwrap_or(source)
+    }
+
+    /// An offset of the page as one of the compiled source.
+    fn inward(self, offset: u32) -> u32 {
+        offset.saturating_sub(self.0)
+    }
+
+    pub fn outward(self, offset: u32) -> u32 {
+        offset.saturating_add(self.0)
+    }
+
+    pub fn range(self, range: Range<usize>) -> SourceRange {
+        SourceRange {
+            start: self.outward(range.start as u32),
+            end: self.outward(range.end as u32),
+        }
+    }
+
+    fn caret(self, mut caret: PageCaret) -> PageCaret {
+        caret.code = caret
+            .code
+            .map(|code| self.range(code.start as usize..code.end as usize));
+        caret
+    }
+}
+
 /// The outermost code expression that holds the offset, or none in direct
 /// text. An offset right before or right after an element is not inside it.
 pub fn code_at(source: &Source, offset: usize) -> Option<Range<usize>> {
@@ -1288,6 +1334,7 @@ pub struct Shown {
     /// pages.
     sheets: OnceLock<Vec<Sheet>>,
     budget: usize,
+    mark: Mark,
 }
 
 /// The empty list items and headings of the note, in source order.
@@ -1350,7 +1397,13 @@ impl Shown {
             syntax: OnceLock::new(),
             sheets: OnceLock::new(),
             budget: MAX_WALKED,
+            mark: Mark::default(),
         }
+    }
+
+    /// The same, for a note the page holds with this mark.
+    pub fn marked(self, mark: Mark) -> Self {
+        Self { mark, ..self }
     }
 
     pub fn note_source(&self) -> Option<&Source> {
@@ -1756,7 +1809,8 @@ impl Shown {
 
     /// Where the caret for a place in the note goes.
     pub fn caret(&self, offset: u32, near: Option<&PagePlace>) -> PageCaret {
-        self.derived(offset, near).0
+        let (caret, _) = self.derived(self.mark.inward(offset), near);
+        self.mark.caret(caret)
     }
 
     /// [`Shown::caret`], with the letter its place was derived from.
@@ -1815,6 +1869,15 @@ impl Shown {
 
     /// What a click at this point of this page leads to.
     pub fn hit(&self, page: u32, x: f64, y: f64) -> Option<PageHit> {
+        let mut hit = self.clicked(page, x, y)?;
+        hit.offset = hit.offset.map(|offset| self.mark.outward(offset));
+        hit.code = hit
+            .code
+            .map(|code| self.mark.range(code.start as usize..code.end as usize));
+        Some(hit)
+    }
+
+    fn clicked(&self, page: u32, x: f64, y: f64) -> Option<PageHit> {
         let index = page as usize;
         let sheet = self.document.pages().get(index)?;
         if !x.is_finite() || !y.is_finite() {
@@ -2017,6 +2080,18 @@ impl Shown {
         x: Option<f64>,
         near: Option<&PagePlace>,
     ) -> PageMove {
+        let mut moved = self.stepped(self.mark.inward(offset), step, x, near);
+        moved.offset = self.mark.outward(moved.offset);
+        moved
+    }
+
+    fn stepped(
+        &self,
+        offset: u32,
+        step: MoveStep,
+        x: Option<f64>,
+        near: Option<&PagePlace>,
+    ) -> PageMove {
         let (caret, spot) = self.derived(offset, near);
         let caret = caret.place;
         let keep = x.filter(|x| x.is_finite());
@@ -2110,7 +2185,7 @@ impl Shown {
                             Some(edge) => PageMove {
                                 offset: edge as u32,
                                 x: stay.x,
-                                place: self.caret(edge as u32, near).place,
+                                place: self.derived(edge as u32, near).0.place,
                             },
                             None => stay,
                         }
@@ -2219,7 +2294,8 @@ impl Shown {
         ranges
             .iter()
             .map(|range| {
-                let (start, end) = (range.start as usize, range.end as usize);
+                let inward = |offset| self.mark.inward(offset) as usize;
+                let (start, end) = (inward(range.start), inward(range.end));
                 let mut rects = Vec::new();
                 if start >= end || end > length {
                     return rects;
