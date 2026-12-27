@@ -3088,7 +3088,10 @@ impl Shown {
             }?;
             Some((page, end))
         };
-        let other_column = stood.map(|at| &lines[at]).and_then(|current| {
+        // Without columns, what stands apart on a page is no column: the rows
+        // of a fraction, say.
+        let split = stood.filter(|_| self.syntax().columned);
+        let other_column = split.map(|at| &lines[at]).and_then(|current| {
             column(page, &|line| {
                 !across(current, line)
                     && if up {
@@ -6243,9 +6246,7 @@ Last words.
         let seen = Seen::new(source);
         let b = find(source, "b =");
         let below = place(&seen, b);
-        let caret = step(&seen, b, MoveStep::Down, None)
-            .place
-            .expect("a place");
+        let caret = step(&seen, b, MoveStep::Down, None).place.expect("a place");
         assert!(caret.y > below.y, "{caret:?} from {below:?}");
     }
 }
