@@ -2143,6 +2143,10 @@ impl Shown {
         // one with nothing after it draws no page, and then does not count.
         let mut from = 0;
         let breaks = self.syntax().breaks_between(reached, offset);
+        // A break after the offset too leaves it on a page of its own.
+        if !breaks.is_empty() && self.syntax().broken_between(offset, begins) {
+            next = None;
+        }
         if let Some(last) = &prev
             && let Some(&at) = breaks.last()
         {
