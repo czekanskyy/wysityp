@@ -2761,9 +2761,11 @@ impl Shown {
                 if lines.is_empty() {
                     return self.clickable(page).is_empty();
                 }
-                let pictures = &self.sheets()[page].pictures;
-                self.lines(page).iter().all(|line| line.furniture)
-                    && pictures.iter().all(|picture| picture.furniture)
+                // Every letter counts, from whatever file: lines keep only
+                // those of the note.
+                let sheet = &self.sheets()[page];
+                sheet.letters.iter().all(|l| sheet.run(l).furniture)
+                    && sheet.pictures.iter().all(|picture| picture.furniture)
             };
             if (page + 1..pages).all(bare) {
                 if cut(page + 1) {
