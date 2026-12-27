@@ -3372,6 +3372,29 @@ Przed *mocnym* słowem.\n\
         assert!(baseline(caret) > e.baseline, "{caret:?}");
     }
 
+    // covers: spec 0027 criterion 18, after what a line ends in
+    #[test]
+    fn a_caret_after_a_reference_or_an_image_is_at_its_right_edge() {
+        let source = "#set heading(numbering: \"1.\")\n= T <a>\n\npatrz @a\n";
+        let seen = Seen::new(source);
+        let at = find(source, "@a");
+        let drawn = seen
+            .glyphs()
+            .into_iter()
+            .filter(|glyph| glyph.baseline > 100.0)
+            .map(|glyph| glyph.x + glyph.width)
+            .fold(0.0, f64::max);
+        near(place(&seen, at + 2).x, drawn);
+
+        let source = "Ala #box(image(bytes(\"<svg xmlns='http://www.w3.org/2000/svg' \
+                      width='200' height='10'/>\"), format: \"svg\"))\n";
+        let seen = Seen::new(source);
+        let a = seen.glyph_at(2);
+        // The space is 2.75 pt and the picture 200 px, which is 150 pt.
+        let caret = place(&seen, source.len() as u32 - 1);
+        near(caret.x, a.x + a.width + 2.75 + 150.0);
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
