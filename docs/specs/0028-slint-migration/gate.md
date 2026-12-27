@@ -419,24 +419,25 @@ percentile / maximum.
 ## The source editor (task 3)
 
 **Our own part of a typed letter, from the key press until the finished frame is handed to Windows,
-took at most 15 ms at the 95th percentile in each of the fourteen full runs, over all places together.
+took at most 15 ms at the 95th percentile in each of the fifteen full runs, over all places together.
 One place of the slowest run came to 16 ms, rounded. Until the letter is on the screen, single letters
-took 14 to 15 ms and a burst 17 to 27 ms. So on the first clock the 16 ms of D1 hold. On the second
-they hold for single letters, except at 11 of 168 places, and not for the burst. D1 does not say which
-clock it means.** That is for task 4 and the user to settle. No verdict is given here.
+took 14 to 15 ms in 59 of the 60 cells of the table below and 26 ms in one, and a burst 17 to 27 ms.
+So on the first clock the 16 ms of D1 hold. On the second they hold for single letters, except at 14
+of 180 places, and not for the burst. D1 does not say which clock it means.** That is for task 4 and
+the user to settle. No verdict is given here.
 
-| Runs 9 to 14, median / 95th percentile, all places | Single letters | Burst |
+| Runs 9 to 15, median / 95th percentile, all places | Single letters | Burst |
 |---|---|---|
 | Our own part, to the finished frame | 3.5 to 7.0 / 5.7 to 11 ms | 3.4 to 6.6 / 4.2 to 15 ms |
-| To the screen | 13 / 14 to 15 ms | 11 to 18 / 18 to 27 ms |
-| A frame of the prototype that shows nothing new, to the finished frame | | 1.5 to 2.6 / 1.9 to 4.2 ms |
+| To the screen | 13 / 14 to 15 ms, once 26 ms | 11 to 18 / 18 to 27 ms |
+| A frame of the prototype that shows nothing new, to the finished frame | | 1.5 to 2.7 / 1.9 to 4.2 ms |
 | The same, to the screen | | 9.6 to 13 / 16 to 18 ms |
 
 **The second clock contains the screen.** It shows a frame every 13.3 ms (75 Hz), and a finished frame
 waits for its turn: up to 16 ms at the 95th percentile, and 20 ms at worst. The last two rows were
 asked for at the moments of the burst, with the engine at rest. They hold Slint's draw of the window
-and the wait, and no editing. To the screen their 95th percentile is 15 to 18 ms over runs 6 to 14,
-and above 16 ms in 11 of 18 figures. So a frame alone uses up about the whole 16 ms on this screen. In
+and the wait, and no editing. To the screen their 95th percentile is 15 to 18 ms over runs 6 to 15,
+and above 16 ms in 13 of 20 figures. So a frame alone uses up about the whole 16 ms on this screen. In
 the calm run 10 it took 16 ms and the burst 18 to 19 ms, so editing added 2 to 3 ms. At 60 Hz a frame
 lasts 16.7 ms.
 
@@ -452,10 +453,11 @@ ended because a frame did not come within 30 s. The cause is not known, see
 [below](#a-frame-that-did-not-come).
 
 **Letters over the limit.** Apart from that letter, the slowest letter of our own part was over 16 ms
-in 16 of the 112 cells, with 17 to 33 ms, 14 of them of single letters. How many letters that were is
+in 18 of the 120 cells, with 17 to 33 ms, 16 of them of single letters. How many letters that were is
 not in the output. To the screen the slowest one took 39 ms (run 8), and the 95th percentile of single
-letters was 22 to 27 ms at 11 of 168 places, all in the note with an error, where some letters missed
-a frame. The check against the screen, below, saw letters a frame late more often than this clock.
+letters was 22 to 27 ms at 14 of 180 places, all in the note with an error, where some letters missed
+a frame. In run 15, at a load of 100%, two of these places were in one cell and took it to 26 ms. The
+check against the screen, below, saw letters a frame late more often than this clock.
 
 Single letters go out right after the previous picture is on screen, so they are locked to the
 refresh. The burst is closer to a real key.
@@ -478,7 +480,7 @@ compiles. **Error**: it does not compile, and the page keeps its last good pictu
 pixels per point, which is 1 and 1.5 pixels per logical pixel for the rows of the source.
 
 **Runs 1 to 8 started the clock of a letter late**, when the UI thread took the key up, so a wait for
-a busy thread was missing. A review found this. Runs 9 to 14 start it before. The wait turned out
+a busy thread was missing. A review found this. Runs 9 to 15 start it before. The wait turned out
 small, 0.1 to 0.2 ms in the median and at most 1.0 ms at the 95th percentile, 11 ms at worst.
 
 To the screen:
@@ -499,6 +501,7 @@ To the screen:
 | 12 | 13 / 14 | 16 / 22 | 13 / 14 | 16 / 22 | 13 / 14 | 17 / 24 | 13 / 14 | 14 / 20 | 13 / 18 | 12 / 18 |
 | 13 | 13 / 14 | 14 / 20 | 13 / 14 | 15 / 20 | 13 / 14 | 18 / 27 | 13 / 14 | 16 / 22 | 11 / 17 | 13 / 18 |
 | 14 | 13 / 14 | 13 / 19 | 13 / 14 | 14 / 19 | 13 / 14 | 12 / 18 | 13 / 14 | 12 / 18 | 10 / 16 | 11 / 17 |
+| 15 | 13 / 14 | 16 / 21 | 13 / 26 | 16 / 21 | 13 / 14 | 16 / 22 | 13 / 14 | 15 / 21 | 13 / 18 | 13 / 18 |
 
 Our own part, to the finished frame:
 
@@ -518,8 +521,9 @@ Our own part, to the finished frame:
 | 12 | 6.3 / 8.6 | 5.8 / 12 | 6.9 / 9.5 | 5.9 / 7.1 | 6.5 / 8.4 | 6.0 / 13 | 5.7 / 8.2 | 4.9 / 6.7 | 2.6 / 3.9 | 2.6 / 3.7 |
 | 13 | 5.4 / 7.2 | 4.6 / 6.4 | 6.4 / 8.4 | 5.4 / 7.0 | 7.0 / 8.8 | 6.6 / 15 | 6.7 / 9.3 | 6.1 / 7.6 | 1.8 / 3.4 | 2.6 / 3.6 |
 | 14 | 4.4 / 5.9 | 3.8 / 5.5 | 5.5 / 6.8 | 4.4 / 5.8 | 4.8 / 7.3 | 3.8 / 5.0 | 3.5 / 7.1 | 3.6 / 4.8 | 1.5 / 2.2 | 1.8 / 2.7 |
+| 15 | 5.8 / 7.6 | 5.6 / 10 | 5.9 / 11 | 5.7 / 6.7 | 6.1 / 7.8 | 5.8 / 12 | 5.7 / 9.5 | 5.7 / 6.7 | 2.6 / 3.2 | 2.7 / 3.3 |
 
-An empty frame is 60 frames in runs 6 to 8 and 180 in runs 9 to 14.
+An empty frame is 60 frames in runs 6 to 8 and 180 in runs 9 to 15.
 
 The slowest letter of each cell, in the order 1.33 warning, 1.33 error, 2 warning, 2 error:
 
@@ -539,6 +543,7 @@ The slowest letter of each cell, in the order 1.33 warning, 1.33 error, 2 warnin
 | 12 | 27, 27, 27, 27 | 30, 23, 30, 23 | 12, 19, 15, 15 | 16, 14, 17, 12 |
 | 13 | 15, 27, 26, 27 | 28, 22, 32, 23 | 8.6, 15, 18, 17 | 15, 12, 17, 13 |
 | 14 | 15, 27, 26, 1587 | 26, 22, 20, 23 | 8.5, 17, 15, 1577 | 13, 12, 5.8, 11 |
+| 15 | 25, 28, 26, 28 | 27, 23, 28, 25 | 10, 18, 19, 16 | 14, 14, 15, 15 |
 
 A compiler of another project ran during most runs. It and the processor load were sampled every two
 seconds, and looked at right before and after each run:
@@ -559,18 +564,20 @@ seconds, and looked at right before and after each run:
 | 12 | compiler, 100% | 103 of 103 | 100%, 100% | compiler |
 | 13 | compiler, 69% | 93 of 103 | 89%, 100% | compiler |
 | 14 | compiler, 93% | 104 of 104 | 39%, 83% | compiler |
+| 15 | compiler, 99% | 99 of 99 | 100%, 100% | compiler |
 
 These are all the full runs made on the finished editor before this text. Runs 1 to 5 used the code of
-`c752053`, runs 6 to 8 that of `4968934`, runs 9 to 13 that of `922057f` and run 14 that of `c0a209c`,
-where only a comment differs. The window was in front throughout in all but two. In run 14 it was not
-at 220 checks and lost the focus twice. Run 6 was behind another window at 2613 of its checks, more
-than half. It did not differ from the others, but its figures to the screen are the least certain. Its
-window reported no loss of focus, which is not explained. No run got a key from somebody else.
+`c752053`, runs 6 to 8 that of `4968934`, runs 9 to 13 that of `922057f` and runs 14 and 15 that of
+`c0a209c`, where only a comment differs. The window was in front throughout in all but two. In run 14
+it was not at 220 checks and lost the focus twice. Run 6 was behind another window at 2613 of its
+checks, more than half. It did not differ from the others, but its figures to the screen are the least
+certain. Its window reported no loss of focus, which is not explained. No run got a key from somebody
+else.
 
 The slow burst figures of our own part, 10 ms and more, all come with the page live and a busy
-processor (runs 2, 3, 5, 11, 12 and 13). Load alone does not explain them: run 4 was as busy and had
-7.5 and 5.7 ms. They sit in the stage "Upload and draw", so a likely reason is that the frame of the
-letter waits behind a frame of the page. That was not looked into.
+processor (runs 2, 3, 5, 11, 12, 13 and 15). Load alone does not explain them: run 4 was as busy and
+had 7.5 and 5.7 ms. They sit in the stage "Upload and draw", so a likely reason is that the frame of
+the letter waits behind a frame of the page. That was not looked into.
 
 ### Stages, run 13
 
@@ -608,13 +615,13 @@ that moves a wrap needs up to seven.
 
 - **Against the screen.** At each of the 12 places of a run, 45 more letters were timed from the key
   press to changed pixels read from the screen, with the caret hidden. The median was 14 or 15 ms at
-  all 168 places. The 95th percentile was at most 16 at 141 of them and 17 to 29 at 27, all but one
-  with the warning note, in runs 2 to 5, 8, 9 and 11 to 14. The `DwmFlush` clock gave 14 for the
+  all 180 places. The 95th percentile was at most 16 at 149 of them and 17 to 29 at 31, all but one
+  with the warning note, in runs 2 to 5, 8, 9 and 11 to 15. The `DwmFlush` clock gave 14 for the
   single letters of the same places with that note. One read takes 13 ms, so a letter that just misses
   one shows a frame later than it came. Whether these letters were late, or only read late, was not
   settled. As for the page, a figure "to the screen" may be a frame too good for some letters.
 - **Against a fresh build.** After each place the rows on screen were compared, pixel by pixel, with
-  rows built from nothing for the same text: 0 of 40 or 41 rows differed at all 168 places. The text
+  rows built from nothing for the same text: 0 of 40 or 41 rows differed at all 180 places. The text
   given to the page to compile was that of the editor.
 
 ### A frame that did not come
@@ -622,18 +629,24 @@ that moves a wrap needs up to seven.
 - **Run 14**: one single letter, at the last place with the error note at 2, was presented after 1577
   ms. 1575 of them are in the stage "Upload and draw", so the letter was in the model and its frame
   was late.
-- **The run after it**, on the same code, ended at another place, the middle one with the error note
-  at 1.33, with "no picture came to the screen: 1 pictures wait for a frame", which is a wait of 30 s.
-  It gave no figures and is not in the tables.
+- **The run after it**, which has no number, on the same code, ended at another place, the middle one
+  with the error note at 1.33, with "no picture came to the screen: 1 pictures wait for a frame",
+  which is a wait of 30 s. It gave no figures and is not in the tables.
 
 Both were with the error note. In run 14 our window lost the focus twice, and after the second run the
 window of another program was in front, so a person at the computer may have a part in it. It is the
 same sign as check 5 of the [page part](#checks-of-the-later-code).
 
+A full machine can hold back the whole desktop. Later that night, with the processor at 100%, 0.5 of
+16 GB of memory free and no window of the prototype open, one `DwmFlush` took 354 ms. Whether that is
+what happened here is open: the load was lower, 39% in the median of run 14 and 24% in the run after
+it, and nobody noted the free memory. Run 15, at 100%, had no such frame.
+
 Two short tries with a second window of the prototype placed over the first did not bring it back.
 They prove little: the second window did not have the focus, and each try ended early, when the check
 against the screen could no longer see the caret. To a student this would be an editor that stands
-still while they type, so the cause should be found before the editor is built on this.
+still while they type, so the cause should be found before the editor is built on this. The next runs
+should note the free memory too.
 
 ### Outside probe of the source editor
 
@@ -707,9 +720,13 @@ the document is as expected: AltGr and dead key letters arrived
 `screen-reader.ps1` reads the window over UI Automation, the interface Narrator uses. It finds an edit
 field named "Typst source" that has the focus, gets the text of the caret's line and the letter at the
 caret right, and after it moves the caret to places 3, 4 and 5 of the paragraph it gets the letters of
-those places. During `--keys` it saw each new letter and each new caret place. For a moment after a
-letter the caret it reads is one place behind the text. This shows that the data is there. **It does
-not show that Narrator says it**, which is criterion 4 and is left for a person.
+those places. During `--keys` it saw each new letter and each new caret place. Later, on a busy
+machine (100% load when it was looked at), it saw only 1 to 18 moves in four tries, and in three more
+it did not find the field within its 5 s. In one of the four it took more than 5 s to attach and the
+run ended 1.6 s later, so the load is the likely reason. The letters arrived in all of these but one,
+which stopped because our window was not in front. For a moment after a letter the caret it reads is
+one place behind the text. This shows that the data is there. **It does not show that Narrator says
+it**, which is criterion 4 and is left for a person.
 
 ### For a person to try (criteria 3 and 4)
 
