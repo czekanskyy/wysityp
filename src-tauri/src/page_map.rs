@@ -1572,7 +1572,17 @@ impl Shown {
         let (start, end) = source_line(text, offset);
         let (mut before, mut after) = (Vec::new(), Vec::new());
         let (mut reached, mut begins) = (0, usize::MAX);
+        // Neighbours are text of the body written where it is drawn, unless
+        // the page has no direct text at all.
+        let direct = self.letters().any(|(spot, _)| {
+            let run = self.item(spot).0;
+            run.direct && !run.furniture
+        });
         for (spot, letter) in self.letters() {
+            let run = self.item(spot).0;
+            if direct && (!run.placed || run.furniture) {
+                continue;
+            }
             let range = letter.range();
             if range.end <= offset && range.end >= reached {
                 if range.end > reached {
