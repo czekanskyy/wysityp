@@ -1,0 +1,296 @@
+36a521c test: cover the finished Rust side of the typeset page
+
+ src-tauri/src/commands.rs     | 212 +++++++++-
+ src-tauri/src/error.rs        |   4 +
+ src-tauri/src/lib.rs          |   2 +
+ src-tauri/src/packages.rs     | 181 +++++++-
+ src-tauri/src/page_map.rs     | 954 ++++++++++++++++++++++++++++++++++++------
+ src-tauri/src/page_pixels.rs  |  33 +-
+ src-tauri/src/typst_engine.rs | 298 +++++++++++--
+ 7 files changed, 1490 insertions(+), 194 deletions(-)
+d8713e1 feat: finish the Rust side of the typeset page
+
+ src-tauri/src/commands.rs              |   20 +-
+ src-tauri/src/packages.rs              |   41 +-
+ src-tauri/src/page_map.rs              | 1469 +++++++++++++++++++++++++++++++-
+ src-tauri/src/page_pixels.rs           |   54 +-
+ src-tauri/src/typst_engine.rs          |  126 ++-
+ src/bindings.ts                        |  150 +++-
+ src/lib/api.test.ts                    |   28 +-
+ src/lib/api.ts                         |   27 +-
+ src/lib/prototype/PagePrototype.svelte |   63 +-
+ 9 files changed, 1834 insertions(+), 144 deletions(-)
+824dd1f refactor: drop a marker side rule that nothing can reach
+
+ src-tauri/src/page_map.rs | 7 ++-----
+ 1 file changed, 2 insertions(+), 5 deletions(-)
+1679fbd test: cover empty item ends, raised text and upper case note names
+
+ spikes/slint-gate/src/caret.rs       | 11 +++++----
+ spikes/slint-gate/src/page/worker.rs | 16 ++++++++++---
+ src-tauri/src/page_map.rs            | 44 +++++++++++++++++++++---------------
+ 3 files changed, 46 insertions(+), 25 deletions(-)
+66c2934 test: cover a raised letter with a baseline of its own
+
+ src-tauri/src/page_map.rs | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+d5d2d46 refactor: drop a binding the removed line rule left unused
+
+ src-tauri/src/page_map.rs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+58a9684 test: cover a folder that closes during the path check
+
+ src-tauri/src/commands.rs | 40 +++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 37 insertions(+), 3 deletions(-)
+f858cf8 fix: take the typeset ticket before the path check
+
+ src-tauri/src/commands.rs | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+064b06f test: cover the cost of a caret lookup
+
+ src-tauri/src/page_map.rs     | 17 +++++++++++++++++
+ src-tauri/src/typst_engine.rs | 23 +++++++++++++++++++++++
+ src/bindings.ts               |  2 ++
+ 3 files changed, 42 insertions(+)
+8c0a26c refactor: collect shapes, clips and links only for a clicked page
+
+ src-tauri/src/page_map.rs     | 54 ++++++++++++++++++++++++++++---------------
+ src-tauri/src/typst_engine.rs | 11 ++++++---
+ 2 files changed, 43 insertions(+), 22 deletions(-)
+90eaad9 test: cover empty items matched to their own list
+
+ src-tauri/src/page_map.rs | 42 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 42 insertions(+)
+055323a fix: match empty list items within their own list
+
+ src-tauri/src/page_map.rs | 84 +++++++++++++++++++++++++++++++++++++----------
+ 1 file changed, 66 insertions(+), 18 deletions(-)
+fce993f test: cover a letter under a line drawn across it
+
+ src-tauri/src/page_map.rs | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+7dfdf45 fix: give a click to the letter under it before a shape or image
+
+ src-tauri/src/page_map.rs | 17 +++++++++++------
+ 1 file changed, 11 insertions(+), 6 deletions(-)
+49bf8c6 test: cover the bounded lookback of page lines
+
+ src-tauri/src/page_map.rs | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+0341f7c fix: look back at only the last lines when grouping letters
+
+ src-tauri/src/page_map.rs | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+82c669c test: cover a caret after more spaces than the page is wide
+
+ src-tauri/src/page_map.rs | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+dea6404 fix: hold a caret after trailing spaces inside the page
+
+ src-tauri/src/page_map.rs | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+b71bc37 test: click a letter whose line end would not answer for it
+
+ src-tauri/src/page_map.rs | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+1c696bb refactor: keep letters small and probe a click without collecting
+
+ src-tauri/src/page_map.rs | 1330 +++++++++++++++++++++++++--------------------
+ 1 file changed, 755 insertions(+), 575 deletions(-)
+2c714cf refactor: look up the width of a space only when a caret needs it
+
+ src-tauri/src/page_map.rs | 39 +++++++++++++++++++++++++--------------
+ 1 file changed, 25 insertions(+), 14 deletions(-)
+d7ad800 test: cover a walk that stops at its budget
+
+ src-tauri/src/page_map.rs | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+695de70 fix: stop walking a page at a fixed budget
+
+ src-tauri/src/page_map.rs | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+1402ade test: cover a stroke with too many segments
+
+ src-tauri/src/page_map.rs | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+073086a fix: refuse the click test of a stroke with too many segments
+
+ src-tauri/src/page_map.rs | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+fe3d222 test: cover a heading number of another column
+
+ src-tauri/src/page_map.rs | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+adf9ccf fix: take only a nearby number for an empty heading
+
+ src-tauri/src/page_map.rs | 40 ++++++++++++++++++++++++++++++++--------
+ 1 file changed, 32 insertions(+), 8 deletions(-)
+bab984c test: give the column case a marker that can be taken
+
+ src-tauri/src/page_map.rs | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
+19d09b1 test: cover numbers and images on their line
+
+ src-tauri/src/page_map.rs | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+bd27bba test: cover which letters share a line
+
+ src-tauri/src/page_map.rs | 38 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+21c5711 test: cover the hyphen Typst adds
+
+ src-tauri/src/page_map.rs | 39 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+e85780b test: cover headers and footers as no targets
+
+ src-tauri/src/page_map.rs | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+7a8ebd4 test: cover line ends in text written on the line
+
+ src-tauri/src/page_map.rs | 29 +++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+89a30dc test: cover the end of a line of generated words
+
+ src-tauri/src/page_map.rs | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+d4a7c55 test: cover moves that stay in their column
+
+ src-tauri/src/page_map.rs | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+3813083 test: cover Home after many trailing spaces
+
+ src-tauri/src/page_map.rs | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+580ff71 test: cover the nearest line in both directions
+
+ src-tauri/src/page_map.rs | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+dd64d0d test: cover neighbours from the body
+
+ src-tauri/src/page_map.rs | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+56edc21 test: cover a caret after a reference or image
+
+ src-tauri/src/page_map.rs | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+a273fe2 test: cover a caret after a page break
+
+ src-tauri/src/page_map.rs | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+428b1de fix: build page lines from everything drawn, in drawing order
+
+ src-tauri/src/page_map.rs | 406 ++++++++++++++++++++++++++++++++++++----------
+ 1 file changed, 318 insertions(+), 88 deletions(-)
+27c5406 fix: stand the hyphen of a line break for the place of the break
+
+ src-tauri/src/page_map.rs | 37 ++++++++++++++++++++++++++++---------
+ 1 file changed, 28 insertions(+), 9 deletions(-)
+4de8f1c fix: end lines in the text written on them and join one expression's glyphs
+
+ src-tauri/src/page_map.rs | 156 +++++++++++++++++++++++++++++++++-------------
+ 1 file changed, 112 insertions(+), 44 deletions(-)
+8a9c532 fix: leave headers and footers out of moves and nearest ends
+
+ src-tauri/src/page_map.rs | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+8dcde9e fix: move from the caret's own line and keep to its column
+
+ src-tauri/src/page_map.rs | 176 +++++++++++++++++++++++++++++++---------------
+ 1 file changed, 120 insertions(+), 56 deletions(-)
+f0487fe fix: take the line nearest to a click in both directions
+
+ src-tauri/src/page_map.rs | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+f107df9 fix: count a line above or below a click as farther than one beside it
+
+ src-tauri/src/page_map.rs | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+5281b1a fix: place a caret among the lines of the body
+
+ src-tauri/src/page_map.rs | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+649cc52 fix: put a caret after a reference or image at its right edge
+
+ src-tauri/src/page_map.rs | 21 ++++++++++++++++++++-
+ 1 file changed, 20 insertions(+), 1 deletion(-)
+6cd76b9 fix: put a caret after a page or column break where the text goes on
+
+ src-tauri/src/page_map.rs | 47 +++++++++++++++++++++++++++++++++++++----------
+ 1 file changed, 37 insertions(+), 10 deletions(-)
+8c06406 test: leave the page number out of what a reference drew
+
+ src-tauri/src/page_map.rs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+44f2bad test: cover offsets of a note with a byte order mark
+
+ src-tauri/src/typst_engine.rs | 46 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 46 insertions(+)
+c5a85c7 fix: count a byte order mark in every offset the page sees
+
+ src-tauri/src/page_map.rs     | 82 +++++++++++++++++++++++++++++++++++++++++--
+ src-tauri/src/typst_engine.rs | 45 +++++++++++++++---------
+ 2 files changed, 108 insertions(+), 19 deletions(-)
+73b5971 test: cover what failed picture tries count for
+
+ src-tauri/src/page_pixels.rs  | 77 +++++++++++++++++++++++++++++--------------
+ src-tauri/src/typst_engine.rs | 31 +++++++++++++++++
+ 2 files changed, 83 insertions(+), 25 deletions(-)
+cf58434 fix: count each picture try and its pixels as it is made
+
+ src-tauri/src/page_pixels.rs | 56 +++++++++++++++++++++++++-------------------
+ 1 file changed, 32 insertions(+), 24 deletions(-)
+de1f71d test: cover which densities a picture is tried at
+
+ src-tauri/src/typst_engine.rs | 40 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+b67e04f test: cover the reason for a tile under one pixel
+
+ src-tauri/src/typst_engine.rs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+bbf3dc9 fix: try each density once and start where a page was last drawn
+
+ src-tauri/src/page_pixels.rs | 54 ++++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 47 insertions(+), 7 deletions(-)
+4c116a5 fix: say the renderer fails on a tile with no pixel
+
+ src-tauri/src/page_guard.rs  | 31 +++++++++++++++++++++++++------
+ src-tauri/src/page_pixels.rs | 17 ++++++++++-------
+ 2 files changed, 35 insertions(+), 13 deletions(-)
+38bf0b0 test: cover the shown page of a folder written two ways or closed meanwhile
+
+ src-tauri/src/typst_engine.rs | 23 ++++++++++++++++++++++-
+ 1 file changed, 22 insertions(+), 1 deletion(-)
+5baa7ef test: cover a folder close past a broken lock and a late typeset
+
+ src-tauri/src/commands.rs | 31 +++++++++++++++++++++++++------
+ 1 file changed, 25 insertions(+), 6 deletions(-)
+8e12aa3 fix: drop a closed folder's page however its path is written and refuse a late typeset
+
+ src-tauri/src/typst_engine.rs | 38 ++++++++++++++++++++++++++++++++------
+ 1 file changed, 32 insertions(+), 6 deletions(-)
+eab77c0 fix: close the old folder's page even when a lock is broken
+
+ src-tauri/src/commands.rs | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+5ef0f58 test: cover the bound on ranges and rectangles of a selection
+
+ src-tauri/src/error.rs        |  2 ++
+ src-tauri/src/typst_engine.rs | 19 +++++++++++++++++++
+ 2 files changed, 21 insertions(+)
+337dfe4 fix: refuse a selection lookup of too many ranges or rectangles
+
+ src-tauri/src/page_map.rs     | 28 +++++++++++++++++++++++-----
+ src-tauri/src/typst_engine.rs |  5 ++++-
+ 2 files changed, 27 insertions(+), 6 deletions(-)
+cf91581 fix: run page lookups off the window's thread
+
+ src-tauri/src/commands.rs | 35 +++++++++++++++++++----------------
+ 1 file changed, 19 insertions(+), 16 deletions(-)
+c0230b9 test: make the header, picture and merged glyph cases able to fail
+
+ src-tauri/src/page_map.rs | 18 +++++++++---------
+ 1 file changed, 9 insertions(+), 9 deletions(-)
+87a3d5c refactor: walk the note's syntax once for every lookup
+
+ src-tauri/src/page_map.rs | 72 +++++++++++++++++++++++------------------------
+ 1 file changed, 36 insertions(+), 36 deletions(-)

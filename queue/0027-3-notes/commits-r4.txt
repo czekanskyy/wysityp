@@ -1,0 +1,136 @@
+db664e8 test: walk the carets and click under pages over several notes
+
+ src-tauri/src/page_map.rs | 191 ++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 184 insertions(+), 7 deletions(-)
+4be950b test: cover right over a soft wrap
+
+ src-tauri/src/page_map.rs | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+0c90f28 test: cover right over a soft wrap
+
+ src-tauri/src/page_map.rs | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+f2e08b4 test: cover a click under a page before pages of code
+
+ src-tauri/src/page_map.rs | 7 +++++++
+ 1 file changed, 7 insertions(+)
+b0ec9e4 test: cover moves past a tall equation
+
+ src-tauri/src/page_map.rs | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+f75d5c6 test: cover moves through columns of one height
+
+ src-tauri/src/page_map.rs | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+d692682 test: cover a blank line between two page breaks
+
+ src-tauri/src/page_map.rs | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+4f7cdc2 test: cover a drawing in a footnote
+
+ src-tauri/src/page_map.rs | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+078889e test: cover spaces after a picture
+
+ src-tauri/src/page_map.rs | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+0a9bf5c test: cover a hyphen at the end of a page
+
+ src-tauri/src/page_map.rs | 30 ++++++++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+1dc9fb4 test: cover a click on a lone hyphen
+
+ src-tauri/src/page_map.rs | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+730b51c test: cover a blank line in an indented block
+
+ src-tauri/src/page_map.rs | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+403d7f0 test: cover counting the characters of one range
+
+ src-tauri/src/page_map.rs | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+a2a51be test: cover the size of the body text
+
+ src-tauri/src/page_map.rs | 7 +++++++
+ 1 file changed, 7 insertions(+)
+d43eb99 test: cover which columns arguments make columns
+
+ src-tauri/src/page_map.rs | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+f8141e6 test: cover drawings in the work of a selection
+
+ src-tauri/src/page_map.rs | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+b989df5 test: find a page that ends inside a word
+
+ src-tauri/src/page_map.rs | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+253516e fix: give a wrapped space no second place beside the next letter
+
+ src-tauri/src/page_map.rs | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+a712304 fix: stay on a page while later pages draw the body
+
+ src-tauri/src/page_map.rs | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+fa28c68 fix: keep the lines of one equation in one run
+
+ src-tauri/src/page_map.rs | 27 ++++++++++++++++++++++-----
+ 1 file changed, 22 insertions(+), 5 deletions(-)
+24d98cf fix: end a run where a column break lies
+
+ src-tauri/src/page_map.rs | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+de0508e fix: place a line between two breaks on the page between
+
+ src-tauri/src/page_map.rs | 4 ++++
+ 1 file changed, 4 insertions(+)
+06e555e fix: keep a footnote's drawings out of the body's places
+
+ src-tauri/src/page_map.rs | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+f2c9847 fix: move the caret over spaces after a picture
+
+ src-tauri/src/page_map.rs | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+eb2a4fd fix: compare a footnote's hyphens apart from the body's
+
+ src-tauri/src/page_map.rs | 18 +++++++++++++-----
+ 1 file changed, 13 insertions(+), 5 deletions(-)
+4d4b381 fix: take only a hyphen with no bytes for the one of a break
+
+ src-tauri/src/page_map.rs | 6 ++++++
+ 1 file changed, 6 insertions(+)
+257b007 fix: start a blank line with the lines of its block
+
+ src-tauri/src/page_map.rs | 48 +++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 46 insertions(+), 2 deletions(-)
+13cf1f6 fix: count the characters of one range once
+
+ src-tauri/src/page_map.rs | 17 +++++++++++++----
+ 1 file changed, 13 insertions(+), 4 deletions(-)
+f78280d fix: tell the body text size once for a document
+
+ src-tauri/src/page_map.rs | 33 ++++++++++++++++++---------------
+ 1 file changed, 18 insertions(+), 15 deletions(-)
+233cd67 fix: ask only a page rule or call for its columns
+
+ src-tauri/src/page_map.rs | 24 +++++++++++++++++-------
+ 1 file changed, 17 insertions(+), 7 deletions(-)
+10b7960 refactor: number the lines once to find the last end
+
+ src-tauri/src/page_map.rs | 19 ++++++++++---------
+ 1 file changed, 10 insertions(+), 9 deletions(-)
+f566fd2 fix: count drawings in the work of a selection
+
+ src-tauri/src/page_map.rs | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+e339ec0 fix: keep a move and a blank line in the column the caret is in
+
+ src-tauri/src/page_map.rs | 44 ++++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 36 insertions(+), 8 deletions(-)
+9160efc docs(spec): describe the page commands as task 3 of spec 0027 built them
+
+ docs/specs/0027-typeset-page-editing.md | 18 ++++++++++--------
+ 1 file changed, 10 insertions(+), 8 deletions(-)

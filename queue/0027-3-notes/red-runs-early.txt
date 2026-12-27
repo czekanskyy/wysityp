@@ -1,0 +1,258 @@
+   Compiling wysityp v0.1.0 (<task worktree>\src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 35.30s
+     Running unittests src\lib.rs (src-tauri\target\debug\deps\wysityp_lib-8957299f7e7a6853.exe)
+
+running 109 tests
+test page_map::tests::a_caret_asked_with_the_typeset_comes_back_with_it ... ok
+test page_map::tests::a_caret_after_many_trailing_spaces_stays_on_the_page ... ok
+test page_map::tests::a_blank_line_between_two_page_breaks_is_on_the_page_between ... FAILED
+test page_map::tests::a_blank_line_in_an_indented_block_starts_with_its_lines ... FAILED
+test page_map::tests::a_caret_after_two_page_breaks_is_on_the_third_page ... ok
+test page_map::tests::a_call_that_draws_many_shapes_is_kept_once_on_a_page ... ok
+test page_map::tests::a_caret_around_a_wrapped_space_is_on_both_lines ... ok
+test page_map::tests::a_caret_before_a_rule_on_its_own_line_is_at_its_left_edge ... ok
+test page_map::tests::a_caret_beside_a_footnote_call_stays_in_the_body ... ok
+test page_map::tests::a_caret_after_a_reference_or_an_image_is_at_its_right_edge ... ok
+test page_map::tests::a_caret_after_a_line_break_is_at_the_start_of_the_next_line ... ok
+test page_map::tests::a_caret_inside_a_word_and_on_a_space_is_at_the_glyph_edge ... ok
+test page_map::tests::a_caret_inside_a_ligature_takes_its_share_of_the_width ... ok
+test page_map::tests::a_caret_beside_a_marker_is_at_the_edge_of_the_letter_it_touches ... ok
+test page_map::tests::a_caret_beside_a_picture_of_its_own_line_is_at_the_picture ... ok
+test page_map::tests::a_click_below_the_text_of_an_earlier_page_takes_the_end_of_its_line ... ok
+test page_map::tests::a_click_inside_a_ligature_answers_between_its_letters ... ok
+test page_map::tests::a_click_after_an_emoji_answers_with_the_byte_offset ... ok
+test page_map::tests::a_click_on_a_line_with_a_tiny_dash_answers_quickly ... ok
+test page_map::tests::a_click_inside_a_bare_url_answers_inside_it ... ok
+test page_map::tests::a_click_after_polish_letters_answers_with_the_byte_offset ... ok
+test page_map::tests::a_caret_in_code_gives_the_code_and_no_place_of_its_own ... ok
+test page_map::tests::a_click_below_the_text_takes_the_lowest_line ... ok
+test page_map::tests::a_caret_after_a_page_break_is_where_the_text_will_go_on ... ok
+test page_map::tests::a_click_on_a_list_marker_takes_the_start_of_its_line ... ok
+test page_map::tests::a_click_on_an_empty_part_takes_the_nearest_end_of_the_nearest_line ... ok
+test page_map::tests::a_click_on_an_empty_part_prefers_a_line_of_direct_text ... ok
+test page_map::tests::a_click_on_link_text_answers_with_the_address_and_the_offset ... ok
+test page_map::tests::a_click_on_a_lone_hyphen_answers_in_it ... FAILED
+test page_map::tests::a_caret_before_a_marker_that_opens_a_line_is_at_the_content ... ok
+test page_map::tests::a_click_on_nothing_takes_the_line_nearest_in_both_directions ... ok
+test page_map::tests::a_click_on_an_underline_inside_a_letter_box_takes_the_letter ... ok
+test page_map::tests::a_click_on_included_text_names_the_file ... ok
+test page_map::tests::a_click_on_text_from_a_file_with_an_upper_case_ending_names_it ... ok
+test page_map::tests::a_click_on_a_page_with_no_lines_answers_the_end_of_the_note ... ok
+test page_map::tests::a_click_on_an_image_or_a_filled_shape_answers_with_its_code ... ok
+test page_map::tests::a_click_under_a_page_stays_on_it_when_later_pages_draw_only_code ... FAILED
+test page_map::tests::a_drawing_in_a_footnote_is_no_neighbour_outside_it ... FAILED
+test page_map::tests::a_header_and_a_footer_are_no_target_of_a_move_or_a_click_beside ... ok
+test page_map::tests::a_heading_number_is_on_its_line_and_is_no_end ... ok
+test page_map::tests::a_click_on_the_right_half_of_a_heading_number_is_at_the_heading_start ... ok
+test page_map::tests::a_click_on_text_of_a_package_names_the_package ... ok
+test page_map::tests::a_heading_that_is_also_in_the_outline_takes_the_nearest_or_the_last ... ok
+test page_map::tests::a_blank_line_starts_at_the_left_of_its_column ... ok
+test page_map::tests::a_hyphen_repeated_at_a_line_start_is_no_stop ... ok
+test page_map::tests::a_letter_under_the_click_wins_over_a_line_drawn_across_it ... ok
+test page_map::tests::a_click_on_text_from_code_answers_with_the_outermost_expression ... ok
+test page_map::tests::a_line_end_after_generated_words_is_at_their_right_edge ... ok
+test page_map::tests::a_line_pushed_apart_is_one_line ... ok
+test page_map::tests::a_note_with_an_upper_case_ending_answers_lookups ... ok
+test page_map::tests::a_name_that_draws_a_word_is_not_split_into_stops ... ok
+test page_map::tests::a_one_letter_edit_sends_only_the_changed_pixels_of_its_page ... ok
+test page_map::tests::a_selected_image_has_its_rectangle ... ok
+test page_map::tests::a_selection_has_one_rectangle_for_each_page_line ... ok
+test page_map::tests::a_selection_that_asks_too_much_work_is_refused ... ok
+test page_map::tests::a_small_line_under_a_big_one_is_its_own_line ... ok
+test page_map::tests::a_note_with_no_text_has_its_caret_at_the_top_left_of_the_text_area ... ok
+test page_map::tests::a_reversed_empty_or_far_range_selects_nothing ... ok
+test page_map::tests::an_added_hyphen_stands_for_the_place_of_the_break ... ok
+test page_map::tests::an_empty_heading_does_not_take_a_number_from_the_next_column ... ok
+test page_map::tests::a_typed_trailing_space_moves_the_caret_by_its_width ... ok
+test page_map::tests::an_offset_beside_code_is_outside_it_and_a_lone_mark_is_code ... ok
+test page_map::tests::a_line_too_long_for_its_glyphs_to_count_answers_without_a_panic ... ok
+test page_map::tests::code_is_the_outermost_expression_and_direct_text_is_none ... ok
+test page_map::tests::an_empty_item_that_is_not_drawn_takes_no_place_from_a_drawn_one ... ok
+test page_map::tests::an_empty_item_after_a_page_break_inside_its_list_has_its_place ... ok
+test page_map::tests::a_page_with_no_note_text_answers_the_end_of_the_note ... ok
+test page_map::tests::an_empty_heading_has_a_place_between_its_neighbours ... ok
+test page_map::tests::asking_for_carets_keeps_the_shown_document ... ok
+test page_map::tests::a_link_to_a_page_that_does_not_exist_has_no_target ... ok
+test page_map::tests::a_stroke_of_too_many_segments_is_not_a_click_target ... ok
+test page_map::tests::an_empty_line_is_placed_among_the_lines_of_the_body ... ok
+test page_map::tests::down_meets_the_short_line_after_an_equation_with_a_fraction ... FAILED
+test page_map::tests::drawings_count_in_the_work_of_a_selection ... FAILED
+test page_map::tests::looking_for_a_number_is_charged_to_the_budget ... ok
+test page_map::tests::empty_items_of_a_nested_and_an_outer_list_keep_their_own_places ... ok
+test page_map::tests::line_start_and_end_stay_on_an_empty_line ... ok
+test page_map::tests::only_the_page_as_a_target_makes_columns ... FAILED
+test page_map::tests::line_start_works_after_any_number_of_trailing_spaces ... ok
+test page_map::tests::columns_with_a_narrow_gutter_keep_their_own_lines ... ok
+test page_map::tests::pages_out_of_view_are_announced_without_a_picture ... ok
+test page_map::tests::empty_lines_at_the_end_go_down_one_line_each_and_stay_on_the_page ... ok
+test page_map::tests::line_ends_are_in_the_text_written_on_the_line ... ok
+test page_map::tests::down_and_up_meet_a_centred_line ... ok
+test page_map::tests::right_over_a_soft_wrap_goes_to_the_lower_line ... FAILED
+test page_map::tests::testing_a_curve_for_a_click_is_charged_to_the_budget ... ok
+test page_map::tests::an_empty_list_item_has_a_place_on_its_own_line ... ok
+test page_map::tests::lookups_past_the_walk_budget_find_what_was_collected ... ok
+test page_map::tests::line_start_and_line_end_go_to_the_ends_of_the_drawn_line ... ok
+test page_map::tests::the_ranges_a_run_is_looked_up_in_are_sorted_and_apart ... ok
+test page_map::tests::typeset_jump_table ... ignored, prints the jump table of the latency report
+test page_map::tests::moves_stop_on_empty_items_and_leave_empty_lines ... ok
+test page_map::tests::spaces_after_a_picture_move_the_caret ... FAILED
+test page_map::tests::the_body_size_is_the_commonest_size_of_direct_text ... FAILED
+test page_map::tests::several_empty_lines_are_spread_evenly_between_their_neighbours ... ok
+test page_map::tests::selection_rectangles_keep_to_the_asked_pages ... ok
+test page_map::tests::the_caret_is_on_the_page_that_holds_the_text ... ok
+test page_map::tests::a_whole_lecture_note_keeps_the_rules_of_places_and_moves ... FAILED
+test page_map::tests::up_and_down_cross_pages ... ok
+test page_map::tests::up_and_down_go_through_a_column_that_starts_at_the_same_height ... FAILED
+test page_map::tests::up_and_down_keep_the_horizontal_place_through_a_short_line ... ok
+test page_map::tests::the_characters_of_a_range_are_counted_once ... FAILED
+test page_map::tests::up_on_the_first_line_goes_to_its_start_and_down_on_the_last_to_the_end ... ok
+test page_map::tests::up_and_down_stay_in_their_column ... ok
+test page_map::tests::words_from_a_definition_do_not_split_at_an_earlier_break ... ok
+test page_map::tests::up_goes_on_through_a_break_with_no_space ... ok
+test page_map::tests::replaced_or_recased_text_answers_every_lookup_without_a_panic ... ok
+test page_map::tests::superscripts_fractions_and_justified_gaps_stay_one_line ... ok
+test page_map::tests::a_hyphen_at_the_end_of_a_page_is_not_taken_for_a_repeated_one has been running for over 60 seconds
+test page_map::tests::a_hyphen_at_the_end_of_a_page_is_not_taken_for_a_repeated_one ... FAILED
+
+failures:
+
+---- page_map::tests::a_blank_line_between_two_page_breaks_is_on_the_page_between stdout ----
+
+thread 'page_map::tests::a_blank_line_between_two_page_breaks_is_on_the_page_between' (25432) panicked at src\page_map.rs:5636:9:
+assertion `left == right` failed
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- page_map::tests::a_blank_line_in_an_indented_block_starts_with_its_lines stdout ----
+
+thread 'page_map::tests::a_blank_line_in_an_indented_block_starts_with_its_lines' (38516) panicked at src\page_map.rs:5715:9:
+70.86614173228347 is not 99.21259842519684
+
+---- page_map::tests::a_click_on_a_lone_hyphen_answers_in_it stdout ----
+
+thread 'page_map::tests::a_click_on_a_lone_hyphen_answers_in_it' (41304) panicked at src\page_map.rs:5707:9:
+assertion `left == right` failed
+  left: Some(57)
+ right: Some(53)
+
+---- page_map::tests::a_click_under_a_page_stays_on_it_when_later_pages_draw_only_code stdout ----
+
+thread 'page_map::tests::a_click_under_a_page_stays_on_it_when_later_pages_draw_only_code' (13532) panicked at src\page_map.rs:5598:9:
+assertion `left == right` failed
+  left: Some(23)
+ right: Some(3)
+
+---- page_map::tests::a_drawing_in_a_footnote_is_no_neighbour_outside_it stdout ----
+
+thread 'page_map::tests::a_drawing_in_a_footnote_is_no_neighbour_outside_it' (38396) panicked at src\page_map.rs:5651:9:
+CaretPlace { page: 0, x: 70.86614173228347, y: 775.5886220472441, height: 12.540000000000001 }
+
+---- page_map::tests::down_meets_the_short_line_after_an_equation_with_a_fraction stdout ----
+
+thread 'page_map::tests::down_meets_the_short_line_after_an_equation_with_a_fraction' (19156) panicked at src\page_map.rs:5615:13:
+$ a/b = c $
+
+---- page_map::tests::drawings_count_in_the_work_of_a_selection stdout ----
+
+thread 'page_map::tests::drawings_count_in_the_work_of_a_selection' (38224) panicked at src\page_map.rs:5762:9:
+assertion failed: small.rects(&ranges, 0, 0).is_none()
+
+---- page_map::tests::only_the_page_as_a_target_makes_columns stdout ----
+
+thread 'page_map::tests::only_the_page_as_a_target_makes_columns' (3004) panicked at src\page_map.rs:5750:9:
+assertion failed: !columned("#let page = (columns: 2)\n")
+
+---- page_map::tests::right_over_a_soft_wrap_goes_to_the_lower_line stdout ----
+
+thread 'page_map::tests::right_over_a_soft_wrap_goes_to_the_lower_line' (41944) panicked at src\page_map.rs:5591:9:
+60.27000045776367 is not 10
+
+---- page_map::tests::spaces_after_a_picture_move_the_caret stdout ----
+
+thread 'page_map::tests::spaces_after_a_picture_move_the_caret' (40904) panicked at src\page_map.rs:5664:9:
+270.86613410288896 is not 279.11613410288896
+
+---- page_map::tests::the_body_size_is_the_commonest_size_of_direct_text stdout ----
+
+thread 'page_map::tests::the_body_size_is_the_commonest_size_of_direct_text' (19276) panicked at src\page_map.rs:5741:9:
+11 is not 14
+
+---- page_map::tests::a_whole_lecture_note_keeps_the_rules_of_places_and_moves stdout ----
+
+thread 'page_map::tests::a_whole_lecture_note_keeps_the_rules_of_places_and_moves' (22512) panicked at src\page_map.rs:5234:9:
+35
+lecture: 6 right is not at the letter of 221 `na pewno zła`: p0 230,73
+lecture: 6 right is not at the letter of 269 `strony, bo j`: p0 230,87
+lecture: 6 right is not at the letter of 360 `biało-czerwo`: p0 230,116
+equations: 6 right is not at the letter of 105 `wypełnić cał`: p0 239,27
+equations: 6 right is not at the letter of 326 `wypełni cały`: p0 231,277
+equations: 7 under page 0 at 10 answers 445 ``
+equations: 7 under page 0 at 150 answers 445 ``
+equations: 7 under page 0 at 290 answers 445 ``
+equations: 3 Down misses p0 line at 77
+equations: 3 Down misses p0 line at 122
+equations: 3 Down misses p0 line at 77
+equations: 3 Down misses p0 line at 105
+equations: 3 Down misses p0 line at 167
+equations: 3 Up misses p0 line at 70
+equations: 3 Up misses p0 line at 85
+equations: 3 Up misses p0 line at 122
+equations: 3 Up misses p0 line at 146
+equations: 3 Up misses p0 line at 70
+equations: 3 Up misses p0 line at 85
+equations: 3 Up misses p0 line at 105
+equations: 3 Up misses p0 line at 122
+equations: 3 Up misses p0 line at 146
+columns: 3 Down repeats p0 71,89 from 80 `dddd~`
+columns: 3 Down ends at 80 `dddd~`
+columns: 3 Down repeats p0 93,89 from 85 ``
+columns: 3 Down ends at 85 ``
+columns: 3 Up repeats p0 153,68 from 61 `~~cccc~#colb`
+columns: 3 Up ends at 61 `~~cccc~#colb`
+columns: 3 Up misses p0 line at 119
+english: 6 right is not at the letter of 176 `in it, and i`: p0 230,27
+english: 6 right is not at the letter of 226 `page and the`: p0 230,42
+english: 6 right is not at the letter of 270 `has a second`: p0 230,56
+english: 6 right is not at the letter of 317 `and a third `: p0 232,71
+english: 6 right is not at the letter of 361 `cross over t`: p0 230,85
+english: 6 right is not at the letter of 448 `more words t`: p0 230,114
+
+---- page_map::tests::up_and_down_go_through_a_column_that_starts_at_the_same_height stdout ----
+
+thread 'page_map::tests::up_and_down_go_through_a_column_that_starts_at_the_same_height' (38200) panicked at src\page_map.rs:5626:9:
+PageMove { offset: 39, x: 70.86614173228347, place: Some(CaretPlace { page: 0, x: 306.70866141732284, y: 88.70814269358718, height: 12.539999723434448 }) }
+
+---- page_map::tests::the_characters_of_a_range_are_counted_once stdout ----
+
+thread 'page_map::tests::the_characters_of_a_range_are_counted_once' (836) panicked at src\page_map.rs:5734:9:
+assertion `left == right` failed
+  left: 4
+ right: 1
+
+---- page_map::tests::a_hyphen_at_the_end_of_a_page_is_not_taken_for_a_repeated_one stdout ----
+
+thread 'page_map::tests::a_hyphen_at_the_end_of_a_page_is_not_taken_for_a_repeated_one' (23220) panicked at src\page_map.rs:5690:14:
+a height at which a page ends inside a word
+
+
+failures:
+    page_map::tests::a_blank_line_between_two_page_breaks_is_on_the_page_between
+    page_map::tests::a_blank_line_in_an_indented_block_starts_with_its_lines
+    page_map::tests::a_click_on_a_lone_hyphen_answers_in_it
+    page_map::tests::a_click_under_a_page_stays_on_it_when_later_pages_draw_only_code
+    page_map::tests::a_drawing_in_a_footnote_is_no_neighbour_outside_it
+    page_map::tests::a_hyphen_at_the_end_of_a_page_is_not_taken_for_a_repeated_one
+    page_map::tests::a_whole_lecture_note_keeps_the_rules_of_places_and_moves
+    page_map::tests::down_meets_the_short_line_after_an_equation_with_a_fraction
+    page_map::tests::drawings_count_in_the_work_of_a_selection
+    page_map::tests::only_the_page_as_a_target_makes_columns
+    page_map::tests::right_over_a_soft_wrap_goes_to_the_lower_line
+    page_map::tests::spaces_after_a_picture_move_the_caret
+    page_map::tests::the_body_size_is_the_commonest_size_of_direct_text
+    page_map::tests::the_characters_of_a_range_are_counted_once
+    page_map::tests::up_and_down_go_through_a_column_that_starts_at_the_same_height
+
+test result: FAILED. 93 passed; 15 failed; 1 ignored; 0 measured; 432 filtered out; finished in 195.50s
+
+error: test failed, to rerun pass `--lib`

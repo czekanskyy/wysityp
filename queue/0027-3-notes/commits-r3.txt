@@ -1,0 +1,148 @@
+2bb96d6 test: sweep a whole note for the rules of places and moves
+
+ src-tauri/src/page_map.rs | 237 ++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 237 insertions(+)
+a52b68a test: cover a hyphen repeated or typed at a line break
+
+ src-tauri/src/page_map.rs | 73 +++++++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 65 insertions(+), 8 deletions(-)
+dcc39c8 test: cover a caret beside a footnote call
+
+ src-tauri/src/page_map.rs | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+cf1293d test: cover a caret beside what a call draws on its own line
+
+ src-tauri/src/page_map.rs | 33 +++++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+1f138b3 test: cover the left edge of a blank line
+
+ src-tauri/src/page_map.rs | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+cf7dd42 test: cover moves over a centred line
+
+ src-tauri/src/page_map.rs | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+31f7f7e test: cover a click on a page or below its lines
+
+ src-tauri/src/page_map.rs | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+6a5e626 test: cover a click inside a bare web address
+
+ src-tauri/src/page_map.rs | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+831b0e5 test: cover a line longer than its glyphs can count
+
+ src-tauri/src/page_map.rs | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+7722e24 test: cover small breaks, numbers and page breaks
+
+ src-tauri/src/page_map.rs | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+e1aa77f test: give the repeated hyphen case a line that goes on
+
+ src-tauri/src/page_map.rs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+b0698bd fix: keep a break with no space apart from the next line
+
+ src-tauri/src/page_map.rs | 118 +++++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 107 insertions(+), 11 deletions(-)
+9c92aa2 fix: keep a footnote's text and number out of the body's places
+
+ src-tauri/src/page_map.rs | 46 ++++++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 40 insertions(+), 6 deletions(-)
+781609d fix: count the letters of a bare web address one by one
+
+ src-tauri/src/page_map.rs | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+76cf763 fix: give no place to a glyph that cannot count its bytes
+
+ src-tauri/src/page_map.rs | 34 +++++++++++++++++++++++++++-------
+ 1 file changed, 27 insertions(+), 7 deletions(-)
+1378d54 fix: split a line at a break only between words written in place
+
+ src-tauri/src/page_map.rs | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+f910acb fix: answer a click on a number or a marker with the end of its line
+
+ src-tauri/src/page_map.rs | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+5e5f412 fix: count every page break before a caret
+
+ src-tauri/src/page_map.rs | 20 ++++++++++++--------
+ 1 file changed, 12 insertions(+), 8 deletions(-)
+aea38cd test: make the definition case reach the break check
+
+ src-tauri/src/page_map.rs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+ce5e071 fix: place carets beside pictures and on blank lines
+
+ src-tauri/src/page_map.rs | 344 ++++++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 284 insertions(+), 60 deletions(-)
+e248723 fix: step up and down through the lines of one run
+
+ src-tauri/src/page_map.rs | 41 +++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 37 insertions(+), 4 deletions(-)
+b72d396 test: expect the end of the note for no line and nothing past the walk budget
+
+ src-tauri/src/page_map.rs | 16 ++++++++++------
+ 1 file changed, 10 insertions(+), 6 deletions(-)
+92c6864 fix: answer a click on a page with no line, and below its last run
+
+ src-tauri/src/page_map.rs | 161 +++++++++++++++++++++++++++++++++-------------
+ 1 file changed, 115 insertions(+), 46 deletions(-)
+c1d9fe3 test: click where something is drawn, a hair inside the letter
+
+ src-tauri/src/page_map.rs | 17 ++++++++++-------
+ 1 file changed, 10 insertions(+), 7 deletions(-)
+0eb23f9 test: cover a ligature click and Home on an empty line
+
+ src-tauri/src/page_map.rs | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+cb6d784 test: leave out of the click rule the offsets that touch code
+
+ src-tauri/src/page_map.rs | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+0eda420 fix: keep the rules of places and moves over a whole note
+
+ src-tauri/src/page_map.rs | 71 +++++++++++++++++++++++++++++++++++------------
+ 1 file changed, 54 insertions(+), 17 deletions(-)
+77d86e6 test: cover the work a hostile note can ask of the lookups
+
+ src-tauri/src/page_map.rs | 81 +++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 78 insertions(+), 3 deletions(-)
+07191e0 fix: bound what a hostile note can ask of the lookups
+
+ src-tauri/src/page_map.rs | 167 +++++++++++++++++++++++++++++++++-------------
+ 1 file changed, 121 insertions(+), 46 deletions(-)
+b61dd90 test: cover a page asked whole again and a folder closed during a lookup
+
+ src-tauri/src/typst_engine.rs | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+94a6df0 fix: draw one picture for one page hash and density
+
+ src-tauri/src/page_pixels.rs | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+60d2bb9 fix: answer no lookup from a document that was closed meanwhile
+
+ src-tauri/src/typst_engine.rs | 26 +++++++++++++++-----------
+ 1 file changed, 15 insertions(+), 11 deletions(-)
+3405cf4 test: check that the swept note repeats a hyphen and that up ends
+
+ src-tauri/src/page_map.rs | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+53e6ec0 fix: ask only the nearest drawing on each side for its call
+
+ src-tauri/src/page_map.rs | 46 +++++++++++++++++++++++++++++++++-------------
+ 1 file changed, 33 insertions(+), 13 deletions(-)
+4a72457 test: make the rule and walk budget cases able to fail
+
+ src-tauri/src/page_map.rs | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+65dc69c test: cover a call that draws very many shapes
+
+ src-tauri/src/page_map.rs | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+0c592b8 fix: keep one shape for each call on a page
+
+ src-tauri/src/page_map.rs | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)

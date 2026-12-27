@@ -1,0 +1,320 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.21s
+     Running unittests src\lib.rs (src-tauri\target\debug\deps\wysityp_lib-8957299f7e7a6853.exe)
+
+running 1 test
+test page_map::tests::every_pair_of_fragments_keeps_the_rules_of_places_and_moves has been running for over 60 seconds
+2088 notes, 301 broken rules
+
+thread 'page_map::tests::every_pair_of_fragments_keeps_the_rules_of_places_and_moves' (28184) panicked at src\page_map.rs:6323:9:
+backslash+quote 1: 2 back at 137 `Słowa cytatu`: p0 41,102 after p0 222,119
+backslash+quote 2: 2 back at 149 `Słowa cytatu`: p0 41,102 after p0 97,119
+blanks+colbreak 2 bare: 9 one place for two blank lines at 66 `~~~Środek~~#`: p0 30,27
+blanks+colbreak 2 bare: 9 one place for two blank lines at 67 `~~Środek~~#c`: p0 30,27
+blanks+colbreak 2 bare: 9 one place for two blank lines at 68 `~Środek~~#co`: p0 30,27
+blanks+pagebreak 1 bare: 9 one place for two blank lines at 54 `~~~Środek~~#`: p0 30,27
+blanks+pagebreak 1 bare: 9 one place for two blank lines at 55 `~~Środek~~#p`: p0 30,27
+blanks+pagebreak 1 bare: 9 one place for two blank lines at 56 `~Środek~~#pa`: p0 30,27
+blanks+pagebreak 2 bare: 9 one place for two blank lines at 66 `~~~Środek~~#`: p0 30,27
+blanks+pagebreak 2 bare: 9 one place for two blank lines at 67 `~~Środek~~#p`: p0 30,27
+blanks+pagebreak 2 bare: 9 one place for two blank lines at 68 `~Środek~~#pa`: p0 30,27
+blanks+quote 1: 2 back at 121 `Słowa cytatu`: p0 41,81 after p0 222,99
+blanks+quote 2: 2 back at 133 `Słowa cytatu`: p0 41,81 after p0 97,99
+block+quote 1: 2 back at 168 `Słowa cytatu`: p0 41,122 after p0 222,139
+block+quote 2: 2 back at 180 `Słowa cytatu`: p0 41,122 after p0 97,139
+bold+quote 1: 2 back at 134 `Słowa cytatu`: p0 41,102 after p0 222,119
+bold+quote 2: 2 back at 146 `Słowa cytatu`: p0 41,102 after p0 97,119
+caption+quote 1: 2 back at 205 `Słowa cytatu`: p0 41,126 after p0 222,143
+caption+quote 2: 2 back at 217 `Słowa cytatu`: p0 41,126 after p0 97,143
+cases+quote 1: 2 back at 157 `Słowa cytatu`: p0 41,121 after p0 222,138
+cases+quote 2: 2 back at 169 `Słowa cytatu`: p0 41,121 after p0 97,138
+centred+quote 1: 2 back at 146 `Słowa cytatu`: p0 41,102 after p0 222,119
+centred+quote 2: 2 back at 158 `Słowa cytatu`: p0 41,102 after p0 97,119
+code+quote 1: 2 back at 132 `Słowa cytatu`: p0 41,102 after p0 222,119
+code+quote 2: 2 back at 144 `Słowa cytatu`: p0 41,102 after p0 97,119
+colbreak+quote 2 bare: 2 back at 132 `Słowa cytatu`: p0 166,61 after p0 222,78
+colbreak+quote 2: 2 back at 143 `Słowa cytatu`: p0 166,61 after p0 222,78
+compound+quote 1: 2 back at 178 `Słowa cytatu`: p0 41,116 after p0 222,133
+compound+quote 2: 2 back at 190 `Słowa cytatu`: p0 41,131 after p0 97,148
+enum+quote 1: 2 back at 139 `Słowa cytatu`: p0 41,116 after p0 222,133
+enum+quote 2: 2 back at 151 `Słowa cytatu`: p0 41,116 after p0 97,133
+equation+quote 1: 2 back at 133 `Słowa cytatu`: p0 41,104 after p0 222,121
+equation+quote 2: 2 back at 145 `Słowa cytatu`: p0 41,104 after p0 97,121
+figure+colbreak 2 bare: 2 back at 65 `~#figure(rec`: p0 30,30 after p0 59,46
+figure+pagebreak 1 bare: 2 back at 53 `~#figure(rec`: p0 30,30 after p0 122,46
+figure+pagebreak 2 bare: 2 back at 65 `~#figure(rec`: p0 30,30 after p0 59,46
+figure+quote 1: 2 back at 177 `Słowa cytatu`: p0 41,137 after p0 222,155
+figure+quote 2: 2 back at 189 `Słowa cytatu`: p0 41,137 after p0 97,155
+footnote+quote 1: 2 back at 158 `Słowa cytatu`: p0 41,102 after p0 222,119
+footnote+quote 2: 2 back at 170 `Słowa cytatu`: p0 41,102 after p0 97,119
+fraction+quote 1: 2 back at 131 `Słowa cytatu`: p0 41,115 after p0 222,132
+fraction+quote 2: 2 back at 143 `Słowa cytatu`: p0 41,115 after p0 97,132
+heading+outline 1: 10 blank at 79 `~Środek~~#ou` p0 30,127 is over 133..145
+heading+outline 1: 2 back at 80 `Środek~~#out`: p0 30,67 after p0 30,127
+heading+outline 1: 5 click at 78 `~~Środek~~#o` p0 88,112 answers 68 `Nagłówek~~Śr` at p0 43,112
+heading+outline 2: 10 blank at 91 `~Środek~~#ou` p0 30,127 is over 133..145
+heading+outline 2: 2 back at 92 `Środek~~#out`: p0 30,67 after p0 30,127
+heading+outline 2: 5 click at 90 `~~Środek~~#o` p0 88,112 answers 80 `Nagłówek~~Śr` at p0 43,112
+heading+quote 1: 2 back at 133 `Słowa cytatu`: p0 41,101 after p0 222,118
+heading+quote 2: 2 back at 145 `Słowa cytatu`: p0 41,101 after p0 97,118
+image+pagebreak 1 bare: 2 back at 53 `~#image("a.s`: p0 30,30 after p0 30,60
+image+quote 1: 2 back at 147 `Słowa cytatu`: p0 41,137 after p0 222,154
+image+quote 2: 2 back at 159 `Słowa cytatu`: p0 41,137 after p0 97,154
+include+colbreak 2 bare: 2 back at 65 `~#include "p`: p0 30,34 after p0 30,48
+include+pagebreak 1 bare: 2 back at 53 `~#include "p`: p0 30,34 after p0 30,48
+include+pagebreak 2 bare: 2 back at 65 `~#include "p`: p0 30,34 after p0 30,48
+include+quote 1: 2 back at 139 `Słowa cytatu`: p0 41,102 after p0 222,119
+include+quote 2: 2 back at 151 `Słowa cytatu`: p0 41,102 after p0 97,119
+inline+quote 1: 2 back at 132 `Słowa cytatu`: p0 41,102 after p0 222,119
+inline+quote 2: 2 back at 144 `Słowa cytatu`: p0 41,102 after p0 97,119
+line+quote 1: 2 back at 139 `Słowa cytatu`: p0 41,95 after p0 222,112
+line+quote 2: 2 back at 151 `Słowa cytatu`: p0 41,95 after p0 97,112
+list+quote 1: 2 back at 145 `Słowa cytatu`: p0 41,131 after p0 222,148
+list+quote 2: 2 back at 157 `Słowa cytatu`: p0 41,131 after p0 97,148
+margin+figure: 2 back at 76 `~#figure(rec`: p0 57,57 after p0 122,72
+margin+image: 2 back at 76 `~#image("a.s`: p0 57,57 after p0 57,87
+margin+line: 2 back at 77 `#line(length`: p0 57,44 after p0 57,57
+margin+quote between: 2 back at 132 `Słowa cytatu`: p0 68,88 after p0 195,105
+margin+quote: 2 back at 121 `Słowa cytatu`: p0 68,54 after p0 195,71
+margin+quote: 2 back at 76 `~#quote(bloc`: p0 57,57 after p0 195,71
+margin+quote: 3 Down misses p0 line at 64
+margin+quote: 3 Down misses p0 line at 64
+margin+uneven between: 3 Down misses p0 line at 104
+margin+uneven between: 3 Down misses p0 line at 118
+math+quote 1: 2 back at 149 `Słowa cytatu`: p0 41,102 after p0 222,119
+math+quote 2: 2 back at 161 `Słowa cytatu`: p0 41,102 after p0 97,119
+outline+quote 1: 2 back at 130 `Słowa cytatu`: p0 41,106 after p0 222,123
+outline+quote 2: 2 back at 142 `Słowa cytatu`: p0 41,106 after p0 97,123
+pagebreak+quote 1 bare: 2 back at 121 `Słowa cytatu`: p1 41,61 after p1 222,78
+pagebreak+quote 1: 2 back at 132 `Słowa cytatu`: p1 41,61 after p1 222,78
+pagebreak+quote 2 bare: 2 back at 133 `Słowa cytatu`: p1 41,61 after p1 97,78
+pagebreak+quote 2: 2 back at 144 `Słowa cytatu`: p1 41,61 after p1 97,78
+paragraph+quote 1: 2 back at 266 `Słowa cytatu`: p0 41,131 after p0 222,148
+paragraph+quote 2: 2 back at 278 `Słowa cytatu`: p0 41,174 after p0 97,191
+quote+backslash 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+backslash 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+blanks 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+blanks 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+block 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+block 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+bold 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+bold 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+caption 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+caption 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+cases 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+cases 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+centred 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+centred 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+code 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+code 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+colbreak 2 bare: 2 back at 110 `Słowa cytatu`: p0 41,27 after p0 97,45
+quote+colbreak 2 bare: 2 back at 65 `~#quote(bloc`: p0 41,30 after p0 97,45
+quote+colbreak 2 bare: 3 Down misses p0 line at 37
+quote+colbreak 2 bare: 3 Down misses p0 line at 37
+quote+colbreak 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+compound 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+compound 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+enum 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+enum 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+equation 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+equation 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+figure 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+figure 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+footnote 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+footnote 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+fraction 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+fraction 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+heading 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+heading 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+image 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+image 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+include 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+include 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+inline 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+inline 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+line 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+line 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+list 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+list 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+math 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+math 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+outline 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+outline 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+pagebreak 1 bare: 2 back at 53 `~#quote(bloc`: p0 30,30 after p0 222,45
+quote+pagebreak 1 bare: 2 back at 98 `Słowa cytatu`: p0 41,27 after p0 222,45
+quote+pagebreak 1 bare: 3 Down misses p0 line at 37
+quote+pagebreak 1 bare: 3 Down misses p0 line at 37
+quote+pagebreak 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+pagebreak 2 bare: 2 back at 110 `Słowa cytatu`: p0 41,27 after p0 97,45
+quote+pagebreak 2 bare: 2 back at 65 `~#quote(bloc`: p0 41,30 after p0 97,45
+quote+pagebreak 2 bare: 3 Down misses p0 line at 37
+quote+pagebreak 2 bare: 3 Down misses p0 line at 37
+quote+pagebreak 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+paragraph 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+paragraph 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+quote 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+quote 1: 2 back at 178 `Słowa cytatu`: p0 41,139 after p0 222,156
+quote+quote 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+quote 2: 2 back at 190 `Słowa cytatu`: p0 41,139 after p0 97,156
+quote+short 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+short 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+table 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+table 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+uneven 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+uneven 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+quote+url 1: 2 back at 109 `Słowa cytatu`: p0 41,61 after p0 222,78
+quote+url 2: 2 back at 121 `Słowa cytatu`: p0 41,61 after p0 97,78
+regex+figure: 2 back at 89 `~#figure(rec`: p0 30,30 after p0 122,46
+regex+image: 2 back at 89 `~#image("a.s`: p0 30,30 after p0 30,60
+regex+quote between: 2 back at 145 `Słowa cytatu`: p0 41,61 after p0 222,78
+regex+quote: 2 back at 134 `Słowa cytatu`: p0 41,27 after p0 222,45
+regex+quote: 2 back at 89 `~#quote(bloc`: p0 30,30 after p0 222,45
+regex+quote: 3 Down misses p0 line at 37
+regex+quote: 3 Down misses p0 line at 37
+regex+uneven between: 3 Down misses p0 line at 77
+regex+uneven between: 3 Down misses p0 line at 91
+short+quote 1: 2 back at 127 `Słowa cytatu`: p0 41,102 after p0 222,119
+short+quote 2: 2 back at 139 `Słowa cytatu`: p0 41,102 after p0 97,119
+strong+figure: 2 back at 75 `~#figure(rec`: p0 30,30 after p0 122,46
+strong+image: 2 back at 75 `~#image("a.s`: p0 30,30 after p0 30,60
+strong+quote between: 2 back at 131 `Słowa cytatu`: p0 41,61 after p0 222,78
+strong+quote: 2 back at 120 `Słowa cytatu`: p0 41,27 after p0 222,45
+strong+quote: 2 back at 75 `~#quote(bloc`: p0 30,30 after p0 222,45
+strong+quote: 3 Down misses p0 line at 37
+strong+quote: 3 Down misses p0 line at 37
+strong+uneven between: 3 Down misses p0 line at 77
+strong+uneven between: 3 Down misses p0 line at 91
+table+quote 1: 2 back at 160 `Słowa cytatu`: p0 41,126 after p0 222,143
+table+quote 2: 2 back at 172 `Słowa cytatu`: p0 41,126 after p0 97,143
+uneven+backslash 1: 3 Down misses p0 line at 77
+uneven+backslash 1: 3 Down misses p0 line at 91
+uneven+backslash 2: 3 Down misses p0 line at 77
+uneven+backslash 2: 3 Down misses p0 line at 91
+uneven+blanks 1: 3 Down misses p0 line at 77
+uneven+blanks 1: 3 Down misses p0 line at 91
+uneven+blanks 2: 3 Down misses p0 line at 77
+uneven+blanks 2: 3 Down misses p0 line at 91
+uneven+block 1: 3 Down misses p0 line at 77
+uneven+block 1: 3 Down misses p0 line at 91
+uneven+block 2: 3 Down misses p0 line at 77
+uneven+block 2: 3 Down misses p0 line at 91
+uneven+bold 1: 3 Down misses p0 line at 77
+uneven+bold 1: 3 Down misses p0 line at 91
+uneven+bold 2: 3 Down misses p0 line at 77
+uneven+bold 2: 3 Down misses p0 line at 91
+uneven+caption 1: 3 Down misses p0 line at 77
+uneven+caption 1: 3 Down misses p0 line at 91
+uneven+caption 2: 3 Down misses p0 line at 77
+uneven+caption 2: 3 Down misses p0 line at 91
+uneven+cases 1: 3 Down misses p0 line at 77
+uneven+cases 1: 3 Down misses p0 line at 91
+uneven+cases 2: 3 Down misses p0 line at 77
+uneven+cases 2: 3 Down misses p0 line at 91
+uneven+centred 1: 3 Down misses p0 line at 77
+uneven+centred 1: 3 Down misses p0 line at 91
+uneven+centred 2: 3 Down misses p0 line at 77
+uneven+centred 2: 3 Down misses p0 line at 91
+uneven+code 1: 3 Down misses p0 line at 77
+uneven+code 1: 3 Down misses p0 line at 91
+uneven+code 2: 3 Down misses p0 line at 77
+uneven+code 2: 3 Down misses p0 line at 91
+uneven+colbreak 2: 3 Down misses p0 line at 77
+uneven+colbreak 2: 3 Down misses p0 line at 91
+uneven+compound 1: 3 Down misses p0 line at 77
+uneven+compound 1: 3 Down misses p0 line at 91
+uneven+compound 2: 3 Down misses p0 line at 77
+uneven+compound 2: 3 Down misses p0 line at 91
+uneven+enum 1: 3 Down misses p0 line at 77
+uneven+enum 1: 3 Down misses p0 line at 91
+uneven+enum 2: 3 Down misses p0 line at 77
+uneven+enum 2: 3 Down misses p0 line at 91
+uneven+equation 1: 3 Down misses p0 line at 77
+uneven+equation 1: 3 Down misses p0 line at 91
+uneven+equation 2: 3 Down misses p0 line at 77
+uneven+equation 2: 3 Down misses p0 line at 91
+uneven+figure 1: 3 Down misses p0 line at 77
+uneven+figure 1: 3 Down misses p0 line at 91
+uneven+figure 2: 3 Down misses p0 line at 77
+uneven+figure 2: 3 Down misses p0 line at 91
+uneven+footnote 1: 3 Down misses p0 line at 77
+uneven+footnote 1: 3 Down misses p0 line at 91
+uneven+footnote 2: 3 Down misses p0 line at 77
+uneven+footnote 2: 3 Down misses p0 line at 91
+uneven+fraction 1: 3 Down misses p0 line at 77
+uneven+fraction 1: 3 Down misses p0 line at 91
+uneven+fraction 2: 3 Down misses p0 line at 77
+uneven+fraction 2: 3 Down misses p0 line at 91
+uneven+heading 1: 3 Down misses p0 line at 77
+uneven+heading 1: 3 Down misses p0 line at 91
+uneven+heading 2: 3 Down misses p0 line at 77
+uneven+heading 2: 3 Down misses p0 line at 91
+uneven+image 1: 3 Down misses p0 line at 77
+uneven+image 1: 3 Down misses p0 line at 91
+uneven+image 2: 3 Down misses p0 line at 77
+uneven+image 2: 3 Down misses p0 line at 91
+uneven+include 1: 3 Down misses p0 line at 77
+uneven+include 1: 3 Down misses p0 line at 91
+uneven+include 2: 3 Down misses p0 line at 77
+uneven+include 2: 3 Down misses p0 line at 91
+uneven+inline 1: 3 Down misses p0 line at 77
+uneven+inline 1: 3 Down misses p0 line at 91
+uneven+inline 2: 3 Down misses p0 line at 77
+uneven+inline 2: 3 Down misses p0 line at 91
+uneven+line 1: 3 Down misses p0 line at 77
+uneven+line 1: 3 Down misses p0 line at 91
+uneven+line 2: 3 Down misses p0 line at 77
+uneven+line 2: 3 Down misses p0 line at 91
+uneven+list 1: 3 Down misses p0 line at 77
+uneven+list 1: 3 Down misses p0 line at 91
+uneven+list 2: 3 Down misses p0 line at 77
+uneven+list 2: 3 Down misses p0 line at 91
+uneven+math 1: 3 Down misses p0 line at 77
+uneven+math 1: 3 Down misses p0 line at 91
+uneven+math 2: 3 Down misses p0 line at 77
+uneven+math 2: 3 Down misses p0 line at 91
+uneven+outline 1: 3 Down misses p0 line at 77
+uneven+outline 1: 3 Down misses p0 line at 91
+uneven+outline 2: 3 Down misses p0 line at 77
+uneven+outline 2: 3 Down misses p0 line at 91
+uneven+pagebreak 1: 3 Down misses p0 line at 77
+uneven+pagebreak 1: 3 Down misses p0 line at 91
+uneven+pagebreak 2: 3 Down misses p0 line at 77
+uneven+pagebreak 2: 3 Down misses p0 line at 91
+uneven+paragraph 1: 3 Down misses p0 line at 77
+uneven+paragraph 1: 3 Down misses p0 line at 91
+uneven+paragraph 2: 3 Down misses p0 line at 77
+uneven+paragraph 2: 3 Down misses p0 line at 91
+uneven+quote 1: 2 back at 163 `Słowa cytatu`: p0 41,141 after p0 222,158
+uneven+quote 1: 3 Down misses p0 line at 77
+uneven+quote 1: 3 Down misses p0 line at 91
+uneven+quote 2: 2 back at 175 `Słowa cytatu`: p0 41,141 after p0 97,158
+uneven+quote 2: 3 Down misses p0 line at 77
+uneven+quote 2: 3 Down misses p0 line at 91
+uneven+short 1: 3 Down misses p0 line at 77
+uneven+short 1: 3 Down misses p0 line at 91
+uneven+short 2: 3 Down misses p0 line at 77
+uneven+short 2: 3 Down misses p0 line at 91
+uneven+table 1: 3 Down misses p0 line at 77
+uneven+table 1: 3 Down misses p0 line at 91
+uneven+table 2: 3 Down misses p0 line at 77
+uneven+table 2: 3 Down misses p0 line at 91
+uneven+uneven 1: 3 Down misses p0 line at 77
+uneven+uneven 1: 3 Down misses p0 line at 91
+uneven+uneven 2: 3 Down misses p0 line at 77
+uneven+uneven 2: 3 Down misses p0 line at 91
+uneven+url 1: 3 Down misses p0 line at 77
+uneven+url 1: 3 Down misses p0 line at 91
+uneven+url 2: 3 Down misses p0 line at 77
+uneven+url 2: 3 Down misses p0 line at 91
+url+quote 1: 2 back at 151 `Słowa cytatu`: p0 41,102 after p0 222,119
+url+quote 2: 2 back at 163 `Słowa cytatu`: p0 41,116 after p0 97,133
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test page_map::tests::every_pair_of_fragments_keeps_the_rules_of_places_and_moves ... FAILED
+
+failures:
+
+failures:
+    page_map::tests::every_pair_of_fragments_keeps_the_rules_of_places_and_moves
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 573 filtered out; finished in 761.76s
+
+error: test failed, to rerun pass `--lib`

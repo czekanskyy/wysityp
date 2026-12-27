@@ -1,0 +1,85 @@
+0fd801e test: sweep a matrix of note fragments, with two new rules of moves
+
+ src-tauri/src/page_map.rs | 174 +++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 172 insertions(+), 2 deletions(-)
+62971eb test: count the bytes read to tell white space
+
+ src-tauri/src/page_map.rs | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+3cc6df9 fix: tell white space without reading a long space for each letter
+
+ src-tauri/src/page_map.rs | 32 ++++++++++++++++++--------------
+ 1 file changed, 18 insertions(+), 14 deletions(-)
+7a309cb test: keep x past lines of one column that do not overlap
+
+ src-tauri/src/page_map.rs | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+84b1dd7 fix: keep x unless a move really goes to another column
+
+ src-tauri/src/page_map.rs | 27 ++++++++++++---------------
+ 1 file changed, 12 insertions(+), 15 deletions(-)
+ed058e8 test: go to the next column from a blank line before a break
+
+ src-tauri/src/page_map.rs | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+5603403 fix: find the next column from a caret with no line of its own
+
+ src-tauri/src/page_map.rs | 36 +++++++++++++++++-------------------
+ 1 file changed, 17 insertions(+), 19 deletions(-)
+a7c16c2 test: a click under the text stays when an included file follows
+
+ src-tauri/src/page_map.rs | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+30e47d7 fix: count the letters of every file when asking what is drawn later
+
+ src-tauri/src/page_map.rs | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+f280d5c test: start a blank line under an equation with its block
+
+ src-tauri/src/page_map.rs | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+30d962b fix: keep a blank line with its block however its lines are aligned
+
+ src-tauri/src/page_map.rs | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+41e7756 test: put blank lines between breaks on their own pages and lines
+
+ src-tauri/src/page_map.rs | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+46b9c95 fix: place blank lines between breaks by the page breaks before them
+
+ src-tauri/src/page_map.rs | 52 +++++++++++++++++++++++++++++++++++------------
+ 1 file changed, 39 insertions(+), 13 deletions(-)
+b9fb36a test: down from a fraction does not go back up
+
+ src-tauri/src/page_map.rs | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+c57bf2d fix: jump to another column only in a note with columns
+
+ src-tauri/src/page_map.rs | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+20e15c9 test: down from the last footnote does not go back up
+
+ src-tauri/src/page_map.rs | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+2e64bbf fix: keep down from going up to the end of the note
+
+ src-tauri/src/page_map.rs | 36 ++++++++++++++++++++++++++++--------
+ 1 file changed, 28 insertions(+), 8 deletions(-)
+045d96e test: name the criteria the tests cover
+
+ src-tauri/src/page_map.rs     | 36 ++++++++++++++++++------------------
+ src-tauri/src/typst_engine.rs |  2 +-
+ 2 files changed, 19 insertions(+), 19 deletions(-)
+304e35a test: down at the end under a centred equation stays
+
+ src-tauri/src/page_map.rs | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+1dd611f fix: take another column only for lines of another run
+
+ src-tauri/src/page_map.rs | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+3e819dd test: put a note with blank lines into the fixed pairs
+
+ src-tauri/src/page_map.rs | 1 +
+ 1 file changed, 1 insertion(+)
