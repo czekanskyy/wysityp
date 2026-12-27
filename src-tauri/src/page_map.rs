@@ -4742,8 +4742,14 @@ Tekst po łamaniu strony.
             // A hair to the right: the caret's x is rounded from the edge of
             // its letter, and may fall just short of it.
             let hit = shown.hit(place.page, place.x + 0.01, y);
+            // Beside what code draws, a click that misses it answers in the
+            // nearest line of direct text.
+            let left = source[..offset].trim_end().len();
+            let right = source.len() - source[offset..].trim_start().len();
+            let beside_code = (left > 0 && code_at(parsed, left - 1).is_some())
+                || code_at(parsed, (right + 1).min(source.len())).is_some();
             match hit.and_then(|hit| hit.offset) {
-                _ if blank => {}
+                _ if blank || beside_code => {}
                 None => found.push(format!(
                     "5 no answer at {}: {}",
                     excerpt(offset),
