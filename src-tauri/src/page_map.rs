@@ -3784,9 +3784,10 @@ Przed *mocnym* słowem.\n\
 
     // covers: spec 0027 criterion 19, pages with no text of the note
     #[test]
-    fn a_page_with_no_note_text_answers_nothing_except_the_empty_note() {
+    fn a_page_with_no_note_text_answers_the_end_of_the_note() {
+        // No line of direct text here or later: the end of the note.
         let drawing = Seen::new("#rect(width: 1cm, height: 1cm)\n");
-        assert!(drawing.click_at(0, 500.0, 600.0).is_none());
+        assert_eq!(offset_of(drawing.click_at(0, 500.0, 600.0)), Some(31));
         let empty = Seen::new("");
         assert_eq!(offset_of(empty.click_at(0, 500.0, 600.0)), Some(0));
     }
@@ -4087,7 +4088,8 @@ Przed *mocnym* słowem.\n\
         assert!(rect.x + rect.width < last.x, "{rect:?}");
         assert!(small.caret(26, None).place.is_some());
         let hit = small.hit(0, last.x + 1.0, last.baseline - 3.0);
-        assert!(offset_of(hit).is_some_and(|offset| offset < 25));
+        // What lies past the budget is not known, so nothing stands for it.
+        assert!(offset_of(hit).is_none());
     }
 
     // covers: hostile input, a stroked curve of very many segments
@@ -4099,10 +4101,12 @@ Przed *mocnym* słowem.\n\
                  curve.line((100pt + calc.rem(i, 2) * 1pt, 0pt))))\n"
             );
             let seen = Seen::new(&source);
-            offset_of(seen.click_at(0, LEFT + 50.0, 70.9))
+            (offset_of(seen.click_at(0, LEFT + 50.0, 70.9)), source.len())
         };
-        assert_eq!(click(20), Some(1));
-        assert_eq!(click(10_001), None);
+        assert_eq!(click(20).0, Some(1));
+        // Not on the stroke: the end of a note with no direct text.
+        let (offset, end) = click(10_001);
+        assert_eq!(offset, Some(end as u32));
     }
 
     // covers: spec 0027 criterion 18, a number of another column
