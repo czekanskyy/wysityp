@@ -4757,7 +4757,7 @@ Tekst po łamaniu strony.
     // covers: spec 0027 criterion 20, a break between words of two places
     #[test]
     fn words_from_a_definition_do_not_split_at_an_earlier_break() {
-        let source = "#set page(columns: 2)\n#let k = [Uwaga:]\na\n#colbreak()\n#k tekst\n";
+        let source = "#set page(columns: 2)\n#let k = [Uwaga:]\na\n#colbreak()\nb\n\n#k tekst\n";
         let seen = Seen::new(source);
         let home = step(&seen, find(source, "tekst") + 2, MoveStep::LineStart, None);
         assert_eq!(home.offset, find(source, "#k tekst"));
