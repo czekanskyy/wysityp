@@ -440,7 +440,7 @@ struct Line {
     right: f64,
     baseline: f64,
     size: f64,
-    /// The first letter drawn on it.
+    /// How many letters were drawn before the first thing on it.
     first: usize,
     furniture: bool,
     /// The furthest end of its letters of the note.
@@ -457,6 +457,8 @@ struct Thing {
     furniture: bool,
     /// The letter it is, when it is one.
     letter: Option<usize>,
+    /// How many letters were drawn before it.
+    order: usize,
     /// Its bytes of the note, when it is a letter of the note.
     note: Option<Range<usize>>,
     /// Written where it is drawn, so that its bytes tell where it comes.
@@ -550,9 +552,9 @@ impl Lines {
         if !thing.space {
             line.right = line.right.max(thing.bounds.right);
         }
+        line.first = line.first.min(thing.order);
         if let Some(letter) = thing.letter {
             line.items.push(letter);
-            line.first = line.first.min(letter);
         }
         if let Some(note) = thing.note {
             line.note_left = line.note_left.min(thing.bounds.left);
@@ -571,6 +573,12 @@ struct Sheet {
     /// Every letter, in drawing order.
     letters: Vec<Letter>,
     pictures: Vec<Picture>,
+    /// The places of empty items and headings, as how many letters were drawn
+    /// before each and which letter stands for it. These letters come after
+    /// all the drawn ones.
+    empties: Vec<(usize, usize)>,
+    /// Whether the walk's budget ran out before the end of this page.
+    cut: bool,
     /// The font of the runs from each index on.
     fonts: Vec<(u32, FontInstance)>,
     /// The left edge of the footer, which is the left margin.
@@ -677,7 +685,7 @@ impl Sheet {
     fn empty(
         &mut self,
         marks: &[(f64, f64, f64)],
-        (at, to_page): (Point, Transform),
+        (at, to_page, after): (Point, Transform, usize),
         range: Range<usize>,
         size: f64,
         numbered: bool,
@@ -711,6 +719,7 @@ impl Sheet {
             empty: true,
             text: false,
         };
+        self.empties.push((after, self.letters.len()));
         self.letters.push(Letter {
             x: local.x.to_pt() as f32,
             width: 0.0,
@@ -733,7 +742,30 @@ impl Sheet {
         };
         let mut lines = Lines::default();
         let mut pictures = self.pictures.iter().peekable();
-        for index in 0..=self.letters.len() {
+        let letter_of = |index: usize, order: usize| {
+            let letter = &self.letters[index];
+            let run = self.run(letter);
+            Thing {
+                bounds: run.bounds(letter),
+                baseline: run.baseline_at(letter.x),
+                size: f64::from(run.size),
+                furniture: run.furniture,
+                letter: Some(index),
+                order,
+                note: (run.origin == Origin::Note).then(|| letter.range()),
+                placed: run.placed,
+                space: space(index),
+            }
+        };
+        // In the order they were drawn, which the empty places are not in.
+        let drawn = self.letters.len() - self.empties.len();
+        let mut empties = self.empties.clone();
+        empties.sort_unstable();
+        let mut empties = empties.into_iter().peekable();
+        for index in 0..=drawn {
+            while let Some((after, empty)) = empties.next_if(|empty| empty.0 <= index) {
+                lines.add(letter_of(empty, after), syntax);
+            }
             while let Some(picture) = pictures.next_if(|picture| picture.after <= index) {
                 if !picture.image {
                     continue;
@@ -745,27 +777,16 @@ impl Sheet {
                     size: SIZE,
                     furniture: picture.furniture,
                     letter: None,
+                    order: index,
                     note: None,
                     placed: false,
                     space: false,
                 };
                 lines.add(thing, syntax);
             }
-            let Some(letter) = self.letters.get(index) else {
-                break;
-            };
-            let run = self.run(letter);
-            let thing = Thing {
-                bounds: run.bounds(letter),
-                baseline: run.baseline_at(letter.x),
-                size: f64::from(run.size),
-                furniture: run.furniture,
-                letter: Some(index),
-                note: (run.origin == Origin::Note).then(|| letter.range()),
-                placed: run.placed,
-                space: space(index),
-            };
-            lines.add(thing, syntax);
+            if index < drawn {
+                lines.add(letter_of(index, index), syntax);
+            }
         }
         let mut lines = lines.lines;
         lines.retain(|line| line.reached.is_some());
@@ -1111,9 +1132,11 @@ struct Collector<'a> {
     entry: Option<Location>,
     sheet: Sheet,
     /// Empty bodies of list items of the note, with where they start.
-    bodies: Vec<(usize, Point, Transform)>,
+    bodies: Vec<(usize, Point, Transform, usize)>,
     /// Where each heading starts in the note and on the page.
-    headings: Vec<(usize, Point, Transform)>,
+    headings: Vec<(usize, Point, Transform, usize)>,
+    /// Whether the budget ran out.
+    cut: bool,
     /// What is left of [`MAX_WALKED`].
     left: usize,
 }
@@ -1253,6 +1276,7 @@ impl Collector<'_> {
             }
             x += width;
         }
+        self.cut |= text.glyphs.len() > self.left;
         self.left = self.left.saturating_sub(text.glyphs.len());
     }
 
@@ -1307,6 +1331,7 @@ impl Collector<'_> {
         let mut items = frame.items().peekable();
         while let Some((at, item)) = items.next() {
             let Some(left) = self.left.checked_sub(1) else {
+                self.cut = true;
                 return;
             };
             self.left = left;
@@ -1343,12 +1368,15 @@ impl Collector<'_> {
                         if matches!(items.peek(), Some((_, FrameItem::Tag(Tag::End(..)))))
                             && let Some((_, Some(node))) = span.map(|span| self.origin(span))
                         {
-                            self.bodies.push((node.start as usize, *at, to_page));
+                            let after = self.sheet.letters.len();
+                            self.bodies.push((node.start as usize, *at, to_page, after));
                         }
                     }
                     "heading" => {
                         if let (_, Some(node)) = self.origin(content.span()) {
-                            self.headings.push((node.start as usize, *at, to_page));
+                            let after = self.sheet.letters.len();
+                            self.headings
+                                .push((node.start as usize, *at, to_page, after));
                         }
                     }
                     "entry" if content.to_packed::<FootnoteEntry>().is_some() => {
@@ -1443,6 +1471,7 @@ impl<'a> Probe<'a> {
                     sheet: Sheet::default(),
                     bodies: Vec::new(),
                     headings: Vec::new(),
+                    cut: false,
                     left: 0,
                 };
                 let (start, end) = collector.part(node, within, glyph);
@@ -1464,6 +1493,7 @@ impl<'a> Probe<'a> {
         let local = self.click.transform(back);
         for (at, item) in frame.items() {
             let Some(left) = self.left.checked_sub(1) else {
+                self.cut = true;
                 return;
             };
             self.left = left;
@@ -1545,6 +1575,7 @@ impl<'a> Probe<'a> {
             }
             left += width;
         }
+        self.cut |= text.glyphs.len() > self.left;
         self.left = self.left.saturating_sub(text.glyphs.len());
     }
 }
@@ -1673,6 +1704,7 @@ impl Shown {
                 sheet: Sheet::default(),
                 bodies: Vec::new(),
                 headings: Vec::new(),
+                cut: false,
                 left: self.budget,
             };
             let mut sheets = Vec::new();
@@ -1681,20 +1713,21 @@ impl Shown {
                 let mut sheet = std::mem::take(&mut collector.sheet);
                 let bodies = std::mem::take(&mut collector.bodies);
                 let found = std::mem::take(&mut collector.headings);
+                sheet.cut = collector.cut;
                 sheet.drop_repeated_hyphens();
                 let marks = if bodies.is_empty() && found.is_empty() {
                     Vec::new()
                 } else {
                     sheet.marks()
                 };
-                for (start, at, to_page) in bodies {
+                for (start, at, to_page, after) in bodies {
                     // Only an item written empty has a place of its own.
                     if items.binary_search(&start).is_ok() {
                         let end = source_line(text, start).1;
-                        sheet.empty(&marks, (at, to_page), start..end, SIZE, false);
+                        sheet.empty(&marks, (at, to_page, after), start..end, SIZE, false);
                     }
                 }
-                for (start, at, to_page) in found {
+                for (start, at, to_page, after) in found {
                     let Ok(found) = headings.binary_search_by_key(&start, |heading| heading.0)
                     else {
                         continue;
@@ -1706,7 +1739,7 @@ impl Shown {
                             _ => 1.0,
                         };
                     let end = source_line(text, start).1;
-                    sheet.empty(&marks, (at, to_page), start..end, size, true);
+                    sheet.empty(&marks, (at, to_page, after), start..end, size, true);
                 }
                 sheets.push(sheet);
             }
@@ -2403,35 +2436,71 @@ impl Shown {
         Some((start, end))
     }
 
-    /// The nearer end of the nearest line of note text of a page, for a
-    /// click on nothing.
-    fn nearest_end(&self, page: usize, x: f64, y: f64) -> Option<usize> {
-        let in_code = |line: &Line| self.noted(page, line).all(|(_, run, _)| !run.direct);
-        let lines: Vec<&Line> = self
-            .lines(page)
+    /// The lines of a page a click on nothing can answer with: those of the
+    /// body that hold direct text.
+    fn clickable(&self, page: usize) -> Vec<&Line> {
+        self.lines(page)
             .iter()
-            .filter(|line| !line.furniture && !in_code(line))
-            .collect();
-        if lines.is_empty() {
-            if self.text().is_empty() {
-                return Some(0);
-            }
+            .filter(|line| !line.furniture && self.noted(page, line).any(|(_, run, _)| run.direct))
+            .collect()
+    }
+
+    /// The end of the lowest line of the last run of a page.
+    fn last_end(&self, page: usize) -> Option<usize> {
+        let lines = self.lines(page);
+        let runs = runs(lines);
+        let last = self
+            .clickable(page)
+            .into_iter()
+            .map(|line| {
+                // `clickable` borrows from `lines`.
+                let at = lines.iter().position(|other| std::ptr::eq(other, line));
+                (at.map_or(0, |at| runs[at]), line)
+            })
+            .max_by(|a, b| {
+                (a.0, a.1.baseline)
+                    .partial_cmp(&(b.0, b.1.baseline))
+                    .unwrap_or(Ordering::Equal)
+            })?
+            .1;
+        Some(self.ends(page, last)?.1.offset)
+    }
+
+    /// The nearer end of the nearest line of note text of a page, for a
+    /// click on nothing. None when the walk's budget ran out before it could
+    /// tell.
+    fn nearest_end(&self, page: usize, x: f64, y: f64) -> Option<usize> {
+        let cut = |from: usize| self.sheets().iter().skip(from).any(|sheet| sheet.cut);
+        if self.sheets().get(page)?.cut {
             return None;
+        }
+        let lines = self.clickable(page);
+        let below = lines.iter().all(|line| y > line.bounds.bottom);
+        if below {
+            let pages = self.document.pages().len();
+            if (page + 1..pages).all(|page| self.clickable(page).is_empty()) {
+                if cut(page + 1) {
+                    return None;
+                }
+                return Some(self.text().len());
+            }
+            if lines.is_empty() {
+                let earlier = (0..page).rev().find_map(|page| self.last_end(page));
+                return earlier.or_else(|| {
+                    (page + 1..pages).find_map(|page| {
+                        let lines = self.clickable(page);
+                        let first = lines.into_iter().min_by_key(|line| line.first)?;
+                        Some(self.ends(page, first)?.0.offset)
+                    })
+                });
+            }
+            return self.last_end(page);
         }
         let beside = |line: &Line| {
             let above = (line.bounds.top - y).max(y - line.bounds.bottom).max(0.0);
             let aside = (line.bounds.left - x).max(x - line.bounds.right).max(0.0);
             (above * UPRIGHT).hypot(aside)
         };
-        let below = lines.iter().all(|line| y > line.bounds.bottom);
-        if below {
-            let pages = self.document.pages().len();
-            if (page + 1..pages).all(|page| self.lines(page).iter().all(|line| line.furniture)) {
-                return Some(self.text().len());
-            }
-            let last = lines.into_iter().max_by_key(|line| line.first)?;
-            return Some(self.ends(page, last)?.1.offset);
-        }
         let line = lines
             .into_iter()
             .min_by(|a, b| beside(a).total_cmp(&beside(b)))?;
