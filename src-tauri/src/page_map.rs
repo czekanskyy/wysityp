@@ -5672,9 +5672,10 @@ Last words.
                 continue;
             }
             let typed = format!("{} {}", &source[..end], &source[end..]);
-            let typed = Seen::with_files(&typed, files);
+            // The same engine: a new one reads every font again.
+            typeset(&seen.engine, seen.dir.path(), &typed, 1);
             let old = shown.caret(end as u32, None).place;
-            let new = typed.shown().caret(end as u32 + 1, None).place;
+            let new = seen.shown().caret(end as u32 + 1, None).place;
             if let (Some(old), Some(new)) = (old, new)
                 && new.page == old.page
                 && new.y < old.y + 1.0
