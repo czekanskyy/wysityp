@@ -5749,4 +5749,16 @@ Last words.
         assert!(columned("#page(columns: 2)[a]\n"));
         assert!(!columned("#let page = (columns: 2)\n"));
     }
+
+    // covers: hostile input, very many ranges over a page of drawings
+    #[test]
+    fn drawings_count_in_the_work_of_a_selection() {
+        let seen = Seen::new("abc\n#rect()\n#rect()\n#rect()\n#rect()\n");
+        let shown = seen.shown();
+        let mut small = Shown::new(1, shown.document.clone(), shown.note, shown.sources.clone());
+        small.work = 16;
+        let ranges = [SourceRange { start: 0, end: 3 }; 4];
+        assert!(small.rects(&ranges[..2], 0, 0).is_some());
+        assert!(small.rects(&ranges, 0, 0).is_none());
+    }
 }
