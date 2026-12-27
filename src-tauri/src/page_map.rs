@@ -1637,9 +1637,28 @@ impl Shown {
         // both sides of a marker are the same place on the page.
         match (prev_here, next_here) {
             (_, Some(next)) => Some((self.caret_on(next, 0.0), Some(next))),
-            (Some(prev), None) => Some((self.caret_on(prev, 1.0), Some(prev))),
+            (Some(prev), None) => Some((self.after_written(prev, gap), Some(prev))),
             (None, None) => Some((self.on_empty_line(offset, prev, next), None)),
         }
+    }
+
+    /// The caret after `prev` and what follows it in the source. A reference
+    /// or an image written there draws past the letter, and the caret is at
+    /// its right edge.
+    fn after_written(&self, prev: Spot, gap: &str) -> CaretPlace {
+        let mut caret = self.caret_on(prev, 1.0);
+        let written = gap.trim_end();
+        if !written.is_empty()
+            && let Some(line) = self.line_of(prev)
+            && line.right > caret.x + 0.5
+        {
+            let (_, letter) = self.item(prev);
+            let spaces = (gap.len() - written.len()) as f64;
+            let width = self.document.pages().get(prev.0);
+            let width = width.map_or(f64::MAX, |sheet| sheet.frame.width().to_pt());
+            caret.x = (line.right + spaces * self.sheets()[prev.0].space(letter)).min(width);
+        }
+        caret
     }
 
     /// The place on a source line that nothing is drawn from.
