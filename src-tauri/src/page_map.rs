@@ -15,7 +15,7 @@ use typst_layout::PagedDocument;
 use typst_library::foundations::{Content, StyleChain};
 use typst_library::introspection::{Location, Tag};
 use typst_library::layout::{Abs, Frame, FrameItem, Point, Size, Transform};
-use typst_library::model::{Destination, EnumElem, ListElem};
+use typst_library::model::{Destination, EnumElem, FootnoteEntry, ListElem};
 use typst_library::pdf::{ArtifactElem, ArtifactKind, PdfMarkerTag, PdfMarkerTagKind};
 use typst_library::text::{FontInstance, TextItem};
 use typst_library::visualize::{Curve, CurveItem, FillRule, FixedStroke, Geometry, Shape};
@@ -846,6 +846,9 @@ struct Syntax {
     /// The `header`, `footer`, `background` and `foreground` arguments of
     /// the page. Typst tags all but the foreground.
     furniture: Vec<Range<usize>>,
+    /// The `footnote` calls. What is written in one is drawn at the foot of
+    /// the page.
+    footnotes: Vec<Range<usize>>,
     /// Where each `pagebreak` and `colbreak` call starts, in order.
     breaks: Vec<usize>,
     /// Where each list item and heading with nothing in it starts, in
@@ -874,10 +877,10 @@ impl Syntax {
             }
             SyntaxKind::FuncCall => {
                 let callee = node.children().next();
-                if callee.is_some_and(|callee| {
-                    matches!(callee.leaf_text().as_str(), "pagebreak" | "colbreak")
-                }) {
-                    self.breaks.push(node.offset());
+                match callee.as_ref().map(|callee| callee.leaf_text().as_str()) {
+                    Some("pagebreak" | "colbreak") => self.breaks.push(node.offset()),
+                    Some("footnote") => self.footnotes.push(node.range()),
+                    _ => {}
                 }
             }
             SyntaxKind::Named => {
@@ -920,6 +923,16 @@ impl Syntax {
     /// Whether what starts at this byte is drawn where it is written.
     fn placed(&self, offset: usize) -> bool {
         !self.moved.iter().any(|range| range.contains(&offset))
+    }
+
+    /// Whether a footnote call that holds what starts here leaves this
+    /// offset outside of it.
+    fn footnoted(&self, start: usize, offset: usize) -> bool {
+        let after = self.footnotes.partition_point(|call| call.start <= start);
+        after.checked_sub(1).is_some_and(|at| {
+            let call = &self.footnotes[at];
+            start < call.end && !(call.start < offset && offset < call.end)
+        })
     }
 
     fn in_furniture(&self, offset: usize) -> bool {
@@ -1024,6 +1037,8 @@ struct Collector<'a> {
     lists: Vec<OpenList>,
     /// The header, footer or background the walk is inside.
     furniture: Option<Location>,
+    /// The footnote entry the walk is inside.
+    entry: Option<Location>,
     sheet: Sheet,
     /// Empty bodies of list items of the note, with where they start.
     bodies: Vec<(usize, Point, Transform)>,
@@ -1115,7 +1130,15 @@ impl Collector<'_> {
                     };
                     if let Some(found) = node {
                         let start = found.start as usize;
-                        if found.marker {
+                        // The number of a footnote entry is made from the
+                        // call, which has its own marker in the body.
+                        let number = self.entry.is_some()
+                            && self
+                                .syntax
+                                .footnotes
+                                .binary_search_by_key(&start, |call| call.start)
+                                .is_ok();
+                        if found.marker || number {
                             run.origin = Origin::Generated;
                         }
                         run.text = found.text;
@@ -1214,6 +1237,9 @@ impl Collector<'_> {
                             self.headings.push((node.start as usize, *at, to_page));
                         }
                     }
+                    "entry" if content.to_packed::<FootnoteEntry>().is_some() => {
+                        self.entry = self.entry.or(content.location());
+                    }
                     "artifact" => {
                         let kind = content
                             .to_packed::<ArtifactElem>()
@@ -1244,6 +1270,9 @@ impl Collector<'_> {
                     }
                     if self.furniture == Some(*location) {
                         self.furniture = None;
+                    }
+                    if self.entry == Some(*location) {
+                        self.entry = None;
                     }
                 }
                 FrameItem::Shape(..) | FrameItem::Link(..) => {}
@@ -1292,6 +1321,7 @@ impl<'a> Probe<'a> {
                     last: None,
                     lists: Vec::new(),
                     furniture: None,
+                    entry: None,
                     sheet: Sheet::default(),
                     bodies: Vec::new(),
                     headings: Vec::new(),
@@ -1500,6 +1530,7 @@ impl Shown {
                 last: None,
                 lists: Vec::new(),
                 furniture: None,
+                entry: None,
                 sheet: Sheet::default(),
                 bodies: Vec::new(),
                 headings: Vec::new(),
@@ -1743,6 +1774,9 @@ impl Shown {
                 continue;
             }
             let range = letter.range();
+            if self.syntax().footnoted(range.start, offset) {
+                continue;
+            }
             if range.end <= offset && range.end >= reached {
                 if range.end > reached {
                     before.clear();
