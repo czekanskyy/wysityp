@@ -829,6 +829,14 @@ impl Syntax {
         self.breaks.get(first).is_some_and(|&at| at < to)
     }
 
+    /// Where the last break called from `from` to before `to` starts.
+    fn last_break(&self, from: usize, to: usize) -> Option<usize> {
+        let end = self.breaks.partition_point(|&at| at < to);
+        end.checked_sub(1)
+            .map(|last| self.breaks[last])
+            .filter(|&at| at >= from)
+    }
+
     fn node(&self, span: Span) -> Option<Node> {
         let span = span.into_raw().get();
         let at = self.nodes.binary_search_by_key(&span, |node| node.span);
@@ -1599,8 +1607,20 @@ impl Shown {
                 after.push(spot);
             }
         }
-        let prev = self.choose(&before, near);
+        let mut prev = self.choose(&before, near);
         let next = self.choose(&after, near);
+        // After a page or column break the text goes on elsewhere. A weak
+        // one with nothing after it draws no page, and then does not count.
+        let mut from = 0;
+        if let Some(last) = prev
+            && let Some(at) = self.syntax().last_break(reached, offset)
+        {
+            if next.is_some() {
+                (prev, from) = (None, line_number(text, at) + 1);
+            } else if last.0 + 1 < self.document.pages().len() {
+                return Some((self.top_left(last.0 + 1, 0), None));
+            }
+        }
         let gap = prev.map_or("", |_| &text[reached..offset]);
         // After a `\` the caret is where the next page line starts.
         let trimmed = gap.trim_end();
@@ -1638,7 +1658,7 @@ impl Shown {
         match (prev_here, next_here) {
             (_, Some(next)) => Some((self.caret_on(next, 0.0), Some(next))),
             (Some(prev), None) => Some((self.after_written(prev, gap), Some(prev))),
-            (None, None) => Some((self.on_empty_line(offset, prev, next), None)),
+            (None, None) => Some((self.on_empty_line(offset, from, prev, next), None)),
         }
     }
 
@@ -1662,11 +1682,18 @@ impl Shown {
     }
 
     /// The place on a source line that nothing is drawn from.
-    fn on_empty_line(&self, offset: usize, prev: Option<Spot>, next: Option<Spot>) -> CaretPlace {
+    /// `from` is the first source line to count when there is no `prev`.
+    fn on_empty_line(
+        &self,
+        offset: usize,
+        from: usize,
+        prev: Option<Spot>,
+        next: Option<Spot>,
+    ) -> CaretPlace {
         let text = self.text();
         let here = line_number(text, offset);
         let line_of = |spot: Spot| line_number(text, self.item(spot).1.start as usize);
-        let first = prev.map_or(0, |spot| line_of(spot) + 1);
+        let first = prev.map_or(from, |spot| line_of(spot) + 1);
         let last = next.map_or(usize::MAX, line_of);
         // The blank lines between the neighbours, and which of them this is.
         let (mut count, mut nth) = (0, None);
@@ -1683,7 +1710,7 @@ impl Shown {
             return match (prev, next) {
                 (Some(prev), _) => self.caret_on(prev, 1.0),
                 (None, Some(next)) => self.caret_on(next, 0.0),
-                (None, None) => self.top_left(0),
+                (None, None) => self.top_left(0, 0),
             };
         };
         let step = f64::from(nth as u32 + 1);
@@ -1705,26 +1732,26 @@ impl Shown {
                 let baseline = below - LINE * size * f64::from((count - nth) as u32);
                 self.caret_at(next.0, self.line_left(next), baseline, size)
             }
-            (None, None) => self.top_left(nth),
+            (None, None) => self.top_left(0, nth),
         }
     }
 
     /// The first lines of the text area of a note with nothing drawn.
-    fn top_left(&self, line: usize) -> CaretPlace {
+    fn top_left(&self, page: usize, line: usize) -> CaretPlace {
         let margin = self
             .sheets()
-            .first()
+            .get(page)
             .and_then(|sheet| sheet.margin)
             .unwrap_or_else(|| {
                 let size = self
                     .document
                     .pages()
-                    .first()
+                    .get(page)
                     .map(|sheet| sheet.frame.size());
                 size.map_or(0.0, |size| size.x.min(size.y).to_pt() * 2.5 / 21.0)
             });
         let baseline = margin + ASCENDER * SIZE + LINE * SIZE * line as f64;
-        self.caret_at(0, margin, baseline, SIZE)
+        self.caret_at(page, margin, baseline, SIZE)
     }
 
     /// Where the caret for a place in the note goes.
