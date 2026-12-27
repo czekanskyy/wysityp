@@ -3617,19 +3617,59 @@ impl Shown {
             width: right - left,
             height: bottom - top,
         };
+        let text = self.text();
+        // The sides of each letter of a line, the selected part of it, and
+        // none for one that is not selected. Kept to fill once for each line.
+        let mut spans: Vec<(f64, f64, Option<(f64, f64)>)> = Vec::new();
         for line in self.lines(page) {
-            let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
+            spans.clear();
             for (_, run, letter) in self.noted(page, line) {
+                if run.empty {
+                    continue;
+                }
                 let own = letter.range();
-                if !run.empty && own.start < range.end && range.start < own.end {
-                    let bounds = run.bounds(letter);
-                    left = left.min(bounds.left);
-                    right = right.max(bounds.right);
+                let bounds = run.bounds(letter);
+                let selected = own.start < range.end && range.start < own.end;
+                let part = selected.then(|| {
+                    // A ligature gives the share of its selected characters.
+                    let inner = text
+                        .get(own.clone())
+                        .filter(|_| run.text)
+                        .map(ligature)
+                        .unwrap_or_default();
+                    if inner.is_empty() {
+                        return (bounds.left, bounds.right);
+                    }
+                    let characters = |to: usize| {
+                        let at = to.saturating_sub(own.start);
+                        inner.iter().filter(|&&start| start < at).count() as f64
+                    };
+                    let one = (bounds.right - bounds.left) / inner.len() as f64;
+                    (
+                        bounds.left + one * characters(range.start),
+                        bounds.left + one * characters(range.end),
+                    )
+                });
+                spans.push((bounds.left, bounds.right, part));
+            }
+            // From the left: a letter that is not selected ends a rectangle.
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut open: Option<(f64, f64)> = None;
+            let close = |open: &mut Option<(f64, f64)>, rects: &mut Vec<PageRect>| {
+                if let Some((left, right)) = open.take().filter(|(left, right)| left < right) {
+                    rects.push(rect(left, right, line.bounds.top, line.bounds.bottom));
+                }
+            };
+            for &(_, _, part) in &spans {
+                match part {
+                    Some((left, right)) => {
+                        let (from, to) = open.unwrap_or((left, right));
+                        open = Some((from.min(left), to.max(right)));
+                    }
+                    None => close(&mut open, rects),
                 }
             }
-            if left < right {
-                rects.push(rect(left, right, line.bounds.top, line.bounds.bottom));
-            }
+            close(&mut open, rects);
         }
         for picture in &sheet.pictures {
             let start = picture.source.as_ref().map(|source| source.start);
