@@ -1449,12 +1449,12 @@ struct Met {
     file: FileId,
     /// Bytes of the note, when the file is the note.
     range: Range<usize>,
-    /// Whether the click was on the right half of a letter.
-    right: bool,
+    /// How far along the letter the click was, from 0 to 1.
+    along: f64,
 }
 
 impl<'a> Probe<'a> {
-    fn met(&self, span: Span, within: usize, glyph: &str, right: bool) -> Option<Met> {
+    fn met(&self, span: Span, within: usize, glyph: &str, along: f64) -> Option<Met> {
         let file = span.id()?;
         let range = if file == self.note {
             // A number or a marker stands for no place of its own.
@@ -1482,7 +1482,7 @@ impl<'a> Probe<'a> {
         } else {
             0..0
         };
-        Some(Met { file, range, right })
+        Some(Met { file, range, along })
     }
 
     fn frame(&mut self, frame: &'a Frame, to_page: Transform) {
@@ -1517,12 +1517,12 @@ impl<'a> Probe<'a> {
                 FrameItem::Text(text) => self.text_item(local - *at, text),
                 FrameItem::Shape(shape, span) => {
                     if !span.is_detached() && under_shape(shape, local - *at) {
-                        self.other = self.met(*span, 0, "", false).or(self.other.take());
+                        self.other = self.met(*span, 0, "", 0.0).or(self.other.take());
                     }
                 }
                 FrameItem::Image(_, size, span) => {
                     if !span.is_detached() && inside(local, *at, *size) {
-                        self.other = self.met(*span, 0, "", false).or(self.other.take());
+                        self.other = self.met(*span, 0, "", 0.0).or(self.other.take());
                     }
                 }
                 FrameItem::Link(destination, size) => {
@@ -1540,7 +1540,7 @@ impl<'a> Probe<'a> {
         if let Some(at) = self.hyphen
             && let Some(glyph) = text.glyphs.first()
             && let Some(drawn) = told(text, glyph)
-            && let Some(next) = self.met(glyph.span.0, usize::from(glyph.span.1), drawn, false)
+            && let Some(next) = self.met(glyph.span.0, usize::from(glyph.span.1), drawn, 0.0)
             && next.file == self.note
         {
             self.hyphen = None;
@@ -1563,8 +1563,8 @@ impl<'a> Probe<'a> {
             self.cut |= under && drawn.is_none();
             if let Some(drawn) = drawn {
                 let (span, within) = glyph.span;
-                let right = x > left + width / 2.0;
-                let met = self.met(span, usize::from(within), drawn, right);
+                let along = if width > 0.0 { (x - left) / width } else { 0.0 };
+                let met = self.met(span, usize::from(within), drawn, along);
                 if let Some(met) = &met
                     && alone_hyphen(text)
                     && met.file == self.note
@@ -2349,8 +2349,8 @@ impl Shown {
         let letter = probe.letter.is_some();
         match probe.letter.or(probe.other) {
             Some(met) if met.file == self.note => {
-                let offset = if met.right && letter {
-                    met.range.end
+                let offset = if letter {
+                    self.nearest_stop(&met)
                 } else {
                     met.range.start
                 };
@@ -2371,6 +2371,24 @@ impl Shown {
             && hit.link.is_none()
             && hit.target.is_none();
         (!empty).then_some(hit)
+    }
+
+    /// The offset a click on a letter of the note answers: the nearest of
+    /// its ends, or of the places between the characters of a ligature.
+    fn nearest_stop(&self, met: &Met) -> usize {
+        let text = self.text().get(met.range.clone()).unwrap_or_default();
+        let inner = ligature(text);
+        if inner.is_empty() {
+            return if met.along > 0.5 {
+                met.range.end
+            } else {
+                met.range.start
+            };
+        }
+        let nth = (met.along * inner.len() as f64).round() as usize;
+        inner
+            .get(nth)
+            .map_or(met.range.end, |at| met.range.start + at)
     }
 
     /// The letters of a line that moves and clicks end at: those of direct
@@ -2412,7 +2430,10 @@ impl Shown {
             return Some((start, end));
         };
         let (text, syntax) = (source.text(), self.syntax());
-        if left.1.direct && line.bounds.left < left.1.bounds(left.2).left - 0.5 {
+        // The number of a footnote entry is drawn beside the footnote's text,
+        // and the call it is made from is in the body.
+        let entry = syntax.footnoted(range.start, usize::MAX);
+        if !entry && left.1.direct && line.bounds.left < left.1.bounds(left.2).left - 0.5 {
             let (from, _) = source_line(text, range.start);
             let before = text[from..range.start].trim_end().len() + from;
             if before > from
@@ -2423,7 +2444,7 @@ impl Shown {
                 (start.offset, start.x) = (code.start, line.bounds.left);
             }
         }
-        if right.1.direct && line.right > right.1.bounds(right.2).right + 0.5 {
+        if !entry && right.1.direct && line.right > right.1.bounds(right.2).right + 0.5 {
             let after = right.2.range().end;
             let (_, to) = source_line(text, after);
             let at = to - text[after..to].trim_start().len();
@@ -2536,10 +2557,10 @@ impl Shown {
                 continue;
             }
             // A ligature has a stop before each of its characters.
-            let inner: Vec<usize> = text
+            let inner = text
                 .get(range.clone())
-                .filter(|part| part.chars().all(char::is_alphabetic))
-                .map(|part| part.char_indices().map(|(at, _)| at).collect())
+                .filter(|_| run.text)
+                .map(ligature)
                 .unwrap_or_default();
             stop(range.start, 0.0);
             for (nth, at) in inner.iter().enumerate().skip(1) {
@@ -2623,7 +2644,9 @@ impl Shown {
         };
         match step {
             MoveStep::LineStart | MoveStep::LineEnd => {
-                let Some(line) = current.map(|at| &lines[at]) else {
+                // A caret with no letter of its own is on an empty line, and
+                // the line near it is another.
+                let Some(line) = own.map(|at| &lines[at]) else {
                     return stay;
                 };
                 let stop = self.ends(page, line).map(|(start, end)| {
@@ -2852,6 +2875,20 @@ impl Shown {
             }
         }
     }
+}
+
+/// The most characters a ligature stands for.
+const LIGATURE: usize = 16;
+
+/// Where each character of a ligature starts, none for other text.
+fn ligature(text: &str) -> Vec<usize> {
+    let letters = text.len() <= 4 * LIGATURE
+        && text.chars().all(char::is_alphabetic)
+        && (2..=LIGATURE).contains(&text.chars().count());
+    if !letters {
+        return Vec::new();
+    }
+    text.char_indices().map(|(at, _)| at).collect()
 }
 
 fn source_range(range: Range<usize>) -> SourceRange {
