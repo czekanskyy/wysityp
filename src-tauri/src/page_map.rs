@@ -5,7 +5,7 @@
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
@@ -1184,6 +1184,9 @@ struct Collector<'a> {
     furniture: Option<Location>,
     /// The footnote entry the walk is inside.
     entry: Option<Location>,
+    /// The spans of the shapes met on this page. A drawing makes very many
+    /// from one call, and the first stands for it.
+    shaped: HashSet<Span>,
     sheet: Sheet,
     /// Empty bodies of list items of the note, with where they start.
     bodies: Vec<(usize, Point, Transform, usize)>,
@@ -1406,7 +1409,10 @@ impl Collector<'_> {
                     self.picture(node, to_page, *at, *size, true);
                 }
                 FrameItem::Shape(shape, span) => {
-                    if let Some(node) = self.origin(*span).1.filter(|node| node.shape) {
+                    if !span.is_detached()
+                        && self.shaped.insert(*span)
+                        && let Some(node) = self.origin(*span).1.filter(|node| node.shape)
+                    {
                         let (from, size) = self.shape_box(&shape.geometry);
                         self.picture(Some(node), to_page, *at + from, size, false);
                     }
@@ -1524,6 +1530,7 @@ impl<'a> Probe<'a> {
                     lists: Vec::new(),
                     furniture: None,
                     entry: None,
+                    shaped: HashSet::new(),
                     sheet: Sheet::default(),
                     bodies: Vec::new(),
                     headings: Vec::new(),
@@ -1760,6 +1767,7 @@ impl Shown {
                 lists: Vec::new(),
                 furniture: None,
                 entry: None,
+                shaped: HashSet::new(),
                 sheet: Sheet::default(),
                 bodies: Vec::new(),
                 headings: Vec::new(),
@@ -1773,6 +1781,7 @@ impl Shown {
                 let bodies = std::mem::take(&mut collector.bodies);
                 let found = std::mem::take(&mut collector.headings);
                 sheet.cut = collector.cut;
+                collector.shaped.clear();
                 sheet.drop_repeated_hyphens();
                 let marks = if bodies.is_empty() && found.is_empty() {
                     Vec::new()
