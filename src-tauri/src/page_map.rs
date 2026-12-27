@@ -5633,6 +5633,7 @@ Last words.
             ("centred", "backslash", true, false),
             ("list", "heading", false, false),
             ("include", "table", true, false),
+            ("blanks", "short", false, false),
         ]
         .into_iter()
         .flat_map(matrix_swept)
