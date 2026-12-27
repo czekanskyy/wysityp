@@ -470,9 +470,11 @@ impl Pictures {
             if drawn + count > self.answer_budget {
                 break;
             }
-            // Typing on a page a later try drew starts from that try.
+            // Typing on a page a later try drew starts from that try, and so
+            // does its picture asked again, which then is the same picture.
             let first = self.kept.get(&index).filter(|kept| {
-                on_screen == Some((kept.hash.as_str(), kept.density)) && kept.density == wanted
+                kept.density == wanted
+                    && (kept.hash == hash || on_screen == Some((kept.hash.as_str(), kept.density)))
             });
             let first = first.map_or(0, |kept| kept.part);
             let picture = match self.attempt(page, used, first, &mut drawn) {
