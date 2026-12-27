@@ -3822,7 +3822,7 @@ Przed *mocnym* słowem.\n\
         let drawn = seen
             .glyphs()
             .into_iter()
-            .filter(|glyph| glyph.baseline > 100.0)
+            .filter(|glyph| (90.0..110.0).contains(&glyph.baseline))
             .map(|glyph| glyph.x + glyph.width)
             .fold(0.0, f64::max);
         near(place(&seen, at + 2).x, drawn);
