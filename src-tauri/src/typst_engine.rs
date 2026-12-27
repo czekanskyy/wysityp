@@ -1950,7 +1950,7 @@ entrypoint = \"lib.typ\"
         refused(
             "#rect(fill: tiling(size: (0.2pt, 0.2pt))[])",
             1.0,
-            UndrawnReason::TooLarge,
+            UndrawnReason::Renderer,
         );
     }
 
