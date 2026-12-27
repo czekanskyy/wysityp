@@ -245,7 +245,17 @@ fn difference(old: &[u8], new: &[u8], width: u32) -> (u32, u32, u32, u32) {
 }
 
 /// A picture with what drawing it cached, or why there is none.
-type Attempt = Result<(u32, u32, Vec<u8>, Buffers), UndrawnReason>;
+type Attempt = Result<Picture, UndrawnReason>;
+
+/// A picture as one try drew it.
+struct Picture {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    buffers: Buffers,
+    /// Which of [`TRIES`] drew it.
+    part: usize,
+}
 
 /// The last pixels sent for one page.
 struct Kept {
@@ -253,6 +263,8 @@ struct Kept {
     density: f64,
     width: u32,
     rgba: Vec<u8>,
+    /// Which of [`TRIES`] drew it.
+    part: usize,
 }
 
 /// What one drawing of pages brings.
@@ -372,16 +384,23 @@ impl Pictures {
     }
 
     /// The picture of a page at `density`, or at one close to it, each tried
-    /// within the pixel bounds and past the guard, always in the same order.
+    /// within the pixel bounds and past the guard. The try `first` goes
+    /// before the others, and a density already tried is left out.
     /// What a failed try cached is counted before the next one, so that the
     /// tries never hold several times the limit, and the pixels of each are
     /// added to `answer`.
-    fn attempt(&mut self, page: &Page, density: f64, answer: &mut u64) -> Attempt {
+    fn attempt(&mut self, page: &Page, density: f64, first: usize, answer: &mut u64) -> Attempt {
         let size = page.frame.size();
         let bound = drawn_density(f64::MAX, size.x.to_pt(), size.y.to_pt());
         let mut rendered = false;
-        for part in TRIES {
-            let density = (density * part).min(bound);
+        let mut before = Vec::new();
+        let others = (0..TRIES.len()).filter(|&part| part != first);
+        for part in std::iter::once(first).chain(others) {
+            let density = (density * TRIES[part]).min(bound);
+            if before.contains(&density) {
+                continue;
+            }
+            before.push(density);
             let Some(buffers) = inspect(page, density) else {
                 continue;
             };
@@ -392,7 +411,15 @@ impl Pictures {
             #[cfg(test)]
             let drawn = drawn.filter(|_| !(self.refused)(density));
             match drawn {
-                Some((width, height, rgba)) => return Ok((width, height, rgba, buffers)),
+                Some((width, height, rgba)) => {
+                    return Ok(Picture {
+                        width,
+                        height,
+                        rgba,
+                        buffers,
+                        part,
+                    });
+                }
                 None => {
                     rendered = true;
                     self.count(buffers, true);
@@ -440,13 +467,25 @@ impl Pictures {
             if drawn + count > self.answer_budget {
                 break;
             }
-            let (width, height, rgba, buffers) = match self.attempt(page, used, &mut drawn) {
+            // Typing on a page a later try drew starts from that try.
+            let first = self.kept.get(&index).filter(|kept| {
+                on_screen == Some((kept.hash.as_str(), kept.density)) && kept.density == wanted
+            });
+            let first = first.map_or(0, |kept| kept.part);
+            let picture = match self.attempt(page, used, first, &mut drawn) {
                 Ok(picture) => picture,
                 Err(reason) => {
                     out.undrawn.push(undrawn(index, reason));
                     continue;
                 }
             };
+            let Picture {
+                width,
+                height,
+                rgba,
+                buffers,
+                part,
+            } = picture;
 
             let base = self.kept.get(&index).filter(|kept| {
                 on_screen == Some((kept.hash.as_str(), kept.density))
@@ -483,6 +522,7 @@ impl Pictures {
                     density: wanted,
                     width,
                     rgba,
+                    part,
                 },
             );
         }
