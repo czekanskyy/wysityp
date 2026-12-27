@@ -1008,6 +1008,24 @@ impl Syntax {
     }
 }
 
+/// The run of each line. A run is lines drawn one after another down the
+/// page: it ends when the next one goes up by more than a row, such as at the
+/// top of a column or of a table cell.
+fn runs(lines: &[Line]) -> Vec<usize> {
+    let mut drawn: Vec<usize> = (0..lines.len()).collect();
+    drawn.sort_by_key(|&at| lines[at].first);
+    let mut runs = vec![0; lines.len()];
+    let mut run = 0;
+    for pair in drawn.windows(2) {
+        let (last, next) = (&lines[pair[0]], &lines[pair[1]]);
+        if next.baseline < last.baseline - 0.6 * next.size {
+            run += 1;
+        }
+        runs[pair[1]] = run;
+    }
+    runs
+}
+
 /// The bytes that [`code_at`] calls code, all at once.
 fn code_ranges(markup: &LinkedNode, found: &mut Vec<Range<usize>>) {
     let mut hash = None;
@@ -2606,9 +2624,18 @@ impl Shown {
         let across =
             |a: &Line, b: &Line| a.bounds.left <= b.bounds.right && b.bounds.left <= a.bounds.right;
         let lines = self.lines(page);
+        // With no line of its own, the caret goes by the line nearest in
+        // height.
+        let runs = runs(lines);
+        let run = current
+            .or_else(|| {
+                let far = |line: &Line| (line.baseline - baseline).abs();
+                (0..lines.len()).min_by(|&a, &b| far(&lines[a]).total_cmp(&far(&lines[b])))
+            })
+            .map(|at| runs[at]);
         let current = current.map(|at| &lines[at]);
         let aside = |line: &Line| (line.bounds.left - x).max(x - line.bounds.right).max(0.0);
-        let beyond = lines.iter().filter(|line| {
+        let beyond = lines.iter().enumerate().filter(|(_, line)| {
             let past = if up {
                 line.baseline < baseline - 2.0
             } else {
@@ -2618,9 +2645,15 @@ impl Shown {
                 .is_some_and(|current| (line.baseline - current.baseline).abs() < 0.6 * line.size);
             past && !same_row && !line.furniture
         });
-        let under = beyond.filter(|line| {
-            aside(line) == 0.0 || current.is_some_and(|current| across(current, line))
-        });
+        // A line of the same run is under or over it wherever it stands, as
+        // a centred one is.
+        let under = beyond
+            .filter(|&(at, line)| {
+                aside(line) == 0.0
+                    || current.is_some_and(|current| across(current, line))
+                    || run == Some(runs[at])
+            })
+            .map(|(_, line)| line);
         let distance = |line: &Line| (line.baseline - baseline).abs();
         let nearest = under.min_by(|a, b| {
             // Lines at one height count as equally near.
