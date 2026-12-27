@@ -4470,4 +4470,25 @@ Tekst po łamaniu strony.
         assert!(baseline(caret) > text.baseline + 2.0, "{caret:?}");
         assert!(place(&seen, source.len() as u32).y > caret.y);
     }
+
+    // covers: spec 0027 criterion 18, the left edge of a blank line
+    #[test]
+    fn a_blank_line_starts_at_the_left_of_its_column() {
+        for source in [
+            "Wzor:\n\n$ E = m c^2 $\n\nDalej\n",
+            "Wzor:\n\n$ E = m c^2 $\n\n",
+            "#align(center)[Tytul]\n\n",
+            "- punkt\n\n",
+        ] {
+            let seen = Seen::new(source);
+            let blank = source.find("\n\nDalej").unwrap_or(source.len() - 1) + 1;
+            let caret = place(&seen, blank as u32);
+            near(caret.x, LEFT);
+            near(caret.height, 1.14 * 11.0);
+        }
+        let source = "#set page(columns: 2)\naaaa\n\nbbbb\n#colbreak()\ncccc\n\n\n";
+        let seen = Seen::new(source);
+        let c = seen.glyph_at(find(source, "cccc") as usize);
+        near(place(&seen, source.len() as u32 - 1).x, c.x);
+    }
 }
