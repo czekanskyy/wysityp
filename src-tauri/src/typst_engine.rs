@@ -2401,6 +2401,46 @@ entrypoint = \"lib.typ\"
         assert_eq!(pictures.tried.len(), 4);
     }
 
+    // covers: spec 0027 criterion 52, the same density is not tried twice
+    #[test]
+    fn a_density_at_the_pixel_bound_is_tried_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "#set page(width: 3000pt, height: 3000pt)\nA";
+        typed(&engine, dir.path(), &request(source, 1, 0.1));
+        let document = engine.shown_document().expect("a shown document");
+        let mut pictures = Pictures::default();
+        pictures.refused = |_| true;
+        pictures.draw(&document, &[0], 8.0, &[]);
+        // The bound, and 1.5% under it.
+        assert_eq!(pictures.tried.len(), 2, "{:?}", pictures.tried);
+    }
+
+    // covers: spec 0027 criterion 52, typing on a page that needed a retry
+    #[test]
+    fn a_page_is_drawn_again_from_the_try_that_drew_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let document = |source: &str, revision| {
+            typed(&engine, dir.path(), &request(source, revision, 1.0));
+            engine.shown_document().expect("a shown document")
+        };
+        let (first, second) = (document("a", 1), document("ab", 2));
+        let mut pictures = Pictures::default();
+        pictures.refused = |density| density == 1.0;
+        let densities = |pictures: &mut Pictures| -> Vec<f64> {
+            pictures.tried.drain(..).map(|tried| tried.0).collect()
+        };
+        let drawn = pictures.draw(&first, &[0], 1.0, &[]);
+        assert_eq!(densities(&mut pictures), [1.0, 1.015]);
+        let held = [holding(&drawn.patches[0])];
+        let again = pictures.draw(&second, &[0], 1.0, &held);
+        assert_eq!(densities(&mut pictures), [1.015]);
+        assert!(again.patches[0].base.is_some());
+        pictures.draw(&first, &[0], 1.0, &[]);
+        assert_eq!(densities(&mut pictures), [1.0, 1.015]);
+    }
+
     // covers: spec 0027 criterion 51
     #[test]
     fn a_figure_with_no_kind_is_numbered_by_what_its_body_holds() {
