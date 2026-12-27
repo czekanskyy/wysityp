@@ -815,7 +815,11 @@ fn index(node: &LinkedNode, syntax: &mut Syntax) {
         span: node.span().into_raw().get(),
         start: range.start as u32,
         end: range.end as u32,
-        text: matches!(node.kind(), SyntaxKind::Text | SyntaxKind::MathText),
+        // A web address written bare draws what is written, as text does.
+        text: matches!(
+            node.kind(),
+            SyntaxKind::Text | SyntaxKind::MathText | SyntaxKind::Link
+        ),
         gap: matches!(
             node.kind(),
             SyntaxKind::Space | SyntaxKind::Parbreak | SyntaxKind::Linebreak
