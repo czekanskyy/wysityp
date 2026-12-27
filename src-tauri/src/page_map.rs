@@ -1886,7 +1886,7 @@ impl Shown {
         let beside = |line: &Line| {
             let above = (line.bounds.top - y).max(y - line.bounds.bottom).max(0.0);
             let aside = (line.bounds.left - x).max(x - line.bounds.right).max(0.0);
-            (above, aside)
+            above.hypot(aside)
         };
         let below = lines.iter().all(|line| y > line.bounds.bottom);
         if below {
@@ -1894,12 +1894,12 @@ impl Shown {
             if (page + 1..pages).all(|page| self.lines(page).iter().all(|line| line.furniture)) {
                 return Some(self.text().len());
             }
-            let last = lines.pop()?;
+            let last = lines.into_iter().max_by_key(|line| line.first)?;
             return Some(self.ends(page, last)?.1.offset);
         }
         let line = lines
             .into_iter()
-            .min_by(|a, b| beside(a).partial_cmp(&beside(b)).unwrap_or(Ordering::Equal))?;
+            .min_by(|a, b| beside(a).total_cmp(&beside(b)))?;
         let (start, end) = self.ends(page, line)?;
         Some(
             if (x - line.bounds.left).abs() <= (x - line.bounds.right).abs() {
