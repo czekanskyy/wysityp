@@ -379,6 +379,8 @@ struct Line {
     bounds: Bounds,
     /// The left edge of its first letter of the note.
     note_left: f64,
+    /// The right edge of what is not a space.
+    right: f64,
     baseline: f64,
     size: f64,
     /// The first letter drawn on it.
@@ -398,6 +400,8 @@ struct Thing {
     letter: Option<usize>,
     /// Its bytes of the note, when it is a letter of the note.
     note: Option<Range<usize>>,
+    /// A space of the note.
+    space: bool,
 }
 
 /// The lines being built, and the order they were last written to.
@@ -469,6 +473,7 @@ impl Lines {
                     trail: Vec::new(),
                     bounds: thing.bounds,
                     note_left: f64::INFINITY,
+                    right: f64::NEG_INFINITY,
                     baseline: thing.baseline,
                     size: thing.size,
                     first: usize::MAX,
@@ -480,6 +485,9 @@ impl Lines {
         };
         self.recent.push(index);
         let line = &mut self.lines[index];
+        if !thing.space {
+            line.right = line.right.max(thing.bounds.right);
+        }
         if let Some(letter) = thing.letter {
             line.items.push(letter);
             line.first = line.first.min(letter);
@@ -631,6 +639,13 @@ impl Sheet {
     /// Group what is drawn into page lines, in drawing order. Lines with no
     /// letter of the note are dropped.
     fn make_lines(&self, text: &str, syntax: &Syntax) -> Vec<Line> {
+        let space = |at: usize| {
+            let letter = &self.letters[at];
+            self.run(letter).origin == Origin::Note
+                && text
+                    .get(letter.range())
+                    .is_some_and(|part| !part.is_empty() && part.trim().is_empty())
+        };
         let mut lines = Lines::default();
         let mut pictures = self.pictures.iter().peekable();
         for index in 0..=self.letters.len() {
@@ -643,6 +658,7 @@ impl Sheet {
                     furniture: picture.furniture,
                     letter: None,
                     note: None,
+                    space: false,
                 };
                 lines.add(thing, syntax);
             }
@@ -657,6 +673,7 @@ impl Sheet {
                 furniture: run.furniture,
                 letter: Some(index),
                 note: (run.origin == Origin::Note).then(|| letter.range()),
+                space: space(index),
             };
             lines.add(thing, syntax);
         }
@@ -664,13 +681,6 @@ impl Sheet {
         lines.retain(|line| line.reached.is_some());
         // A space where a line wraps is not an end of that line.
         for line in &mut lines {
-            let space = |at: usize| {
-                let letter = &self.letters[at];
-                self.run(letter).origin == Origin::Note
-                    && text
-                        .get(letter.range())
-                        .is_some_and(|part| part.trim().is_empty())
-            };
             while line.items.len() > 1 && line.items.last().is_some_and(|&at| space(at)) {
                 line.trail.extend(line.items.pop());
             }
@@ -967,6 +977,7 @@ impl Collector<'_> {
         };
         let first = self.sheet.runs.len() as u32;
         self.sheet.fonts.push((first, text.font.clone()));
+        let drawn = self.sheet.letters.len();
         let mut x = at.x.to_pt();
         let mut current: Option<(Span, Option<Node>)> = None;
         for glyph in text.glyphs.iter().take(self.left) {
@@ -1002,13 +1013,20 @@ impl Collector<'_> {
                 Some(node) => (node.start, node.end),
                 None => (0, 0),
             };
-            self.sheet.letters.push(Letter {
-                x: x as f32,
-                width: width as f32,
-                start,
-                end,
-                run: (self.sheet.runs.len() - 1) as u32,
-            });
+            let run = (self.sheet.runs.len() - 1) as u32;
+            // Neighbouring glyphs of the same bytes are one occurrence.
+            match self.sheet.letters[drawn..].last_mut() {
+                Some(last) if (last.start, last.end, last.run) == (start, end, run) => {
+                    last.width += width as f32;
+                }
+                _ => self.sheet.letters.push(Letter {
+                    x: x as f32,
+                    width: width as f32,
+                    start,
+                    end,
+                    run,
+                }),
+            }
             x += width;
         }
         self.left = self.left.saturating_sub(text.glyphs.len());
@@ -1777,20 +1795,67 @@ impl Shown {
         (!empty).then_some(hit)
     }
 
-    /// The offsets at the left and right ends of a line.
-    fn ends(&self, page: usize, line: &Line) -> (usize, usize) {
-        let spots = self.noted(page, line).map(|(_, run, letter)| (run, letter));
-        let left = spots
-            .clone()
-            .min_by(|a, b| a.0.bounds(a.1).left.total_cmp(&b.0.bounds(b.1).left));
-        let right = spots.max_by(|a, b| a.0.bounds(a.1).right.total_cmp(&b.0.bounds(b.1).right));
-        (
-            left.map_or(0, |(run, letter)| {
-                let range = letter.range();
-                if run.empty { range.end } else { range.start }
-            }),
-            right.map_or(0, |(_, letter)| letter.range().end),
-        )
+    /// The letters of a line that moves and clicks end at: those of direct
+    /// text, or all of the note's when the line has none.
+    fn chosen<'a>(
+        &'a self,
+        page: usize,
+        line: &'a Line,
+    ) -> impl Iterator<Item = (Spot, &'a Run, &'a Letter)> {
+        let direct = self.noted(page, line).any(|(_, run, _)| run.direct);
+        self.noted(page, line)
+            .filter(move |(_, run, _)| run.direct || !direct)
+    }
+
+    /// The stops at the left and right ends of a line. When something not in
+    /// the direct text is drawn past one of them, such as what a call or a
+    /// reference draws, the end is on the far side of what is written there.
+    fn ends(&self, page: usize, line: &Line) -> Option<(Stop, Stop)> {
+        let left = self
+            .chosen(page, line)
+            .min_by(|a, b| a.1.bounds(a.2).left.total_cmp(&b.1.bounds(b.2).left))?;
+        let right = self
+            .chosen(page, line)
+            .max_by(|a, b| a.1.bounds(a.2).right.total_cmp(&b.1.bounds(b.2).right))?;
+        let stop = |spot: Spot, offset: usize, part: f64| Stop {
+            x: self.caret_on(spot, part).x,
+            offset,
+            spot,
+        };
+        let range = left.2.range();
+        let mut start = if left.1.empty || left.2.added() {
+            stop(left.0, range.end, if left.1.empty { 0.0 } else { 1.0 })
+        } else {
+            stop(left.0, range.start, 0.0)
+        };
+        let part = if right.1.empty { 0.0 } else { 1.0 };
+        let mut end = stop(right.0, right.2.range().end, part);
+        let Some(source) = self.note_source() else {
+            return Some((start, end));
+        };
+        let (text, syntax) = (source.text(), self.syntax());
+        if left.1.direct && line.bounds.left < left.1.bounds(left.2).left - 0.5 {
+            let (from, _) = source_line(text, range.start);
+            let before = text[from..range.start].trim_end().len() + from;
+            if before > from
+                && syntax.in_code(before - 1)
+                && let Some(code) = code_at(source, before - 1)
+                && code.start >= from
+            {
+                (start.offset, start.x) = (code.start, line.bounds.left);
+            }
+        }
+        if right.1.direct && line.right > right.1.bounds(right.2).right + 0.5 {
+            let after = right.2.range().end;
+            let (_, to) = source_line(text, after);
+            let at = to - text[after..to].trim_start().len();
+            if syntax.in_code(at)
+                && let Some(code) = code_at(source, at + 1)
+            {
+                (end.offset, end.x) = (code.end, line.right);
+            }
+        }
+        Some((start, end))
     }
 
     /// The nearer end of the nearest line of note text of a page, for a
@@ -1820,17 +1885,17 @@ impl Shown {
                 return Some(self.text().len());
             }
             let last = lines.pop()?;
-            return Some(self.ends(page, last).1);
+            return Some(self.ends(page, last)?.1.offset);
         }
         let line = lines
             .into_iter()
             .min_by(|a, b| beside(a).partial_cmp(&beside(b)).unwrap_or(Ordering::Equal))?;
-        let (start, end) = self.ends(page, line);
+        let (start, end) = self.ends(page, line)?;
         Some(
             if (x - line.bounds.left).abs() <= (x - line.bounds.right).abs() {
-                start
+                start.offset
             } else {
-                end
+                end.offset
             },
         )
     }
@@ -1839,7 +1904,7 @@ impl Shown {
     fn stops(&self, page: usize, line: &Line) -> Vec<Stop> {
         let text = self.text();
         let mut stops = Vec::new();
-        for (spot, run, letter) in self.noted(page, line) {
+        for (spot, run, letter) in self.chosen(page, line) {
             let range = letter.range();
             let mut stop = |offset: usize, part: f64| {
                 stops.push(Stop {
@@ -1867,6 +1932,10 @@ impl Shown {
                 stop(range.start + at, nth as f64 / inner.len() as f64);
             }
             stop(range.end, 1.0);
+        }
+        // The ends past what is written around the direct text.
+        if let Some((start, end)) = self.ends(page, line) {
+            stops.extend([start, end]);
         }
         stops
     }
@@ -1923,16 +1992,13 @@ impl Shown {
                 let Some(line) = current.map(|at| &lines[at]) else {
                     return stay;
                 };
-                let (start, end) = self.ends(page, line);
-                let wanted = if step == MoveStep::LineStart {
-                    start
-                } else {
-                    end
-                };
-                let stop = self
-                    .stops(page, line)
-                    .into_iter()
-                    .find(|stop| stop.offset == wanted);
+                let stop = self.ends(page, line).map(|(start, end)| {
+                    if step == MoveStep::LineStart {
+                        start
+                    } else {
+                        end
+                    }
+                });
                 match stop {
                     Some(stop) => {
                         let x = stop.x;
@@ -1992,7 +2058,9 @@ impl Shown {
                     }
                     None => {
                         let edge = if up {
-                            current.map(|at| self.ends(page, &lines[at]).0)
+                            current
+                                .and_then(|at| self.ends(page, &lines[at]))
+                                .map(|(start, _)| start.offset)
                         } else {
                             Some(self.text().len())
                         };
