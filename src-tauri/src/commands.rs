@@ -223,7 +223,8 @@ fn activate_workspace(state: &AppState, path: &Path) -> Result<WorkspaceInfo, St
             .map_err(|_| "workspace lock was poisoned".to_string())?;
         slot.replace(root.clone())
     };
-    baselines(state)?.forget_relative();
+    // The root has changed: a broken lock must not keep the old page.
+    let forgot = baselines(state).map(|mut baselines| baselines.forget_relative());
     if let Ok(mut gate) = state.access.lock() {
         gate.set_workspace(Some(root.clone()));
     }
@@ -232,6 +233,7 @@ fn activate_workspace(state: &AppState, path: &Path) -> Result<WorkspaceInfo, St
     if let Some(previous) = previous.filter(|previous| *previous != root) {
         state.engine.close_folder(&previous);
     }
+    forgot?;
     if let Ok(settings_path) = settings_file(state) {
         let _ = settings::record_recent_folder(&settings_path, &root);
     }
@@ -326,14 +328,15 @@ fn close_workspace_in(state: &AppState) -> Result<(), String> {
             .map_err(|_| "workspace lock was poisoned".to_string())?;
         slot.take()
     };
-    baselines(state)?.forget_relative();
-    access_gate(state)?.set_workspace(None);
+    // The root has changed: a broken lock must not keep the old page.
+    let forgot = baselines(state).map(|mut baselines| baselines.forget_relative());
+    let gated = access_gate(state).map(|mut gate| gate.set_workspace(None));
     // After the gate: a typeset with a newer ticket checks its path against
     // the new gate.
     if let Some(previous) = previous {
         state.engine.close_folder(&previous);
     }
-    Ok(())
+    forgot.and(gated)
 }
 
 /// Zamknij folder (spec 0011, AC-40).
