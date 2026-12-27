@@ -4558,4 +4558,30 @@ Tekst po łamaniu strony.
         let hit = seen.click_at(0, dot.x + dot.width * 0.25, t.baseline - 3.0);
         assert_eq!(offset_of(hit), Some(find(source, ".app")));
     }
+
+    // covers: hostile input, a line longer than a glyph can count
+    #[test]
+    fn a_line_too_long_for_its_glyphs_to_count_answers_without_a_panic() {
+        let source = format!("#set page(width: auto)\n{}\n", "ó".repeat(40_000));
+        let seen = Seen::new(&source);
+        let start = find(&source, "ó");
+        assert!(
+            seen.engine
+                .page_caret(1, start + 2, None)
+                .unwrap()
+                .place
+                .is_some()
+        );
+        // What cannot be told has no place, and never a made up one.
+        let beyond = start + 70_000;
+        let caret = seen.engine.page_caret(1, beyond, None).unwrap();
+        if let Some(place) = caret.place {
+            assert!(place.x > 60_000.0, "{place:?}");
+        }
+        let x = seen.shown().document.pages()[0].frame.width().to_pt() - 100.0;
+        let y = place(&seen, start).y + 5.0;
+        if let Some(offset) = offset_of(seen.click_at(0, x, y)) {
+            assert!(offset > 70_000, "{offset}");
+        }
+    }
 }
