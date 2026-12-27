@@ -861,27 +861,34 @@ impl Sheet {
     }
 }
 
-/// A list whose end the walk has not reached, with the spans of the items
-/// whose bodies are still to come. A list can go on over a page break.
+/// A list whose end the walk has not reached, and how many of its item
+/// bodies were met. A list can go on over a page break.
 struct OpenList {
     location: Option<Location>,
-    items: std::vec::IntoIter<Span>,
+    list: Content,
+    next: usize,
 }
 
 impl OpenList {
-    fn new(content: &Content) -> Option<Self> {
-        let items: Vec<Span> = if let Some(list) = content.to_packed::<ListElem>() {
-            list.children.iter().map(|item| item.span()).collect()
-        } else {
-            let list = content.to_packed::<EnumElem>()?;
-            list.children.iter().map(|item| item.span()).collect()
-        };
+    fn new(list: &Content) -> Self {
+        Self {
+            location: list.location(),
+            list: list.clone(),
+            next: 0,
+        }
+    }
+
+    /// The span of the next item, read when its body asks.
+    fn next(&mut self) -> Option<Span> {
+        let at = self.next;
+        self.next += 1;
         #[cfg(test)]
-        SPANS_READ.set(SPANS_READ.get() + items.len());
-        Some(Self {
-            location: content.location(),
-            items: items.into_iter(),
-        })
+        SPANS_READ.set(SPANS_READ.get() + 1);
+        if let Some(list) = self.list.to_packed::<ListElem>() {
+            return list.children.get(at).map(|item| item.span());
+        }
+        let list = self.list.to_packed::<EnumElem>()?;
+        list.children.get(at).map(|item| item.span())
     }
 }
 
@@ -1689,14 +1696,14 @@ impl Collector<'_> {
                     }
                 }
                 FrameItem::Tag(Tag::Start(content, _)) => match content.func().name() {
-                    "list" | "enum" => self.lists.extend(OpenList::new(content)),
+                    "list" | "enum" => self.lists.push(OpenList::new(content)),
                     "pdf-marker-tag"
                         if content
                             .to_packed::<PdfMarkerTag>()
                             .is_some_and(|tag| tag.kind == PdfMarkerTagKind::ListItemBody) =>
                     {
                         // One body for each item of the innermost list.
-                        let span = self.lists.last_mut().and_then(|list| list.items.next());
+                        let span = self.lists.last_mut().and_then(OpenList::next);
                         // A body that ends as soon as it starts draws nothing.
                         if matches!(items.peek(), Some((_, FrameItem::Tag(Tag::End(..)))))
                             && let Some((_, Some(node))) = span.map(|span| self.origin(span))
