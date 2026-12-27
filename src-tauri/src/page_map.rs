@@ -4819,8 +4819,55 @@ Tekst po łamaniu strony.
 
 "#;
 
+    /// Equations that reach above their line, each before a short line, and a
+    /// figure alone on the last page.
+    const EQUATIONS: &str = r#"#set page(width: 300pt, height: 500pt, margin: 30pt)
+
+Tekst przed wzorem, który jest dość długi, aby wypełnić cały wiersz strony i jeszcze trochę.
+
+$ a/b = c $
+
+Dalej
+
+$ sum_(i=1)^n i = n $
+
+Potem
+
+$ mat(1, 0; 0, 1) $
+
+Krótko
+
+$ f = cases(1 "dla" x, 0 "inaczej") $
+
+Koniec tej części z długim zdaniem, które też wypełni cały wiersz strony i jeszcze trochę.
+
+#pagebreak()
+
+#figure(table(columns: 2, [a], [b]), caption: [Tabela])
+"#;
+
+    /// Columns of different length.
+    const COLUMNS: &str = "#set page(width: 300pt, height: 300pt, columns: 2)\n\
+        aaaa\n\nbbbb\n\ncccc\n#colbreak()\ndddd\n";
+
+    /// One line in the first column.
+    const SHORT_COLUMN: &str = "#set page(width: 300pt, height: 300pt, columns: 2)\n\
+        a\n#colbreak()\nb\n\nc\n";
+
+    /// A header, a footer and a paragraph with a footnote that goes on over
+    /// the page break.
+    const ENGLISH: &str = r#"#set page(width: 260pt, height: 200pt, margin: 30pt, header: [Head], footer: [Foot])
+#set par(justify: true)
+
+The first paragraph is a long one with a note#footnote[The note.] in it, and it goes on and on so that it fills the page and then some more of the next one. It has a second sentence that is also quite long, and a third sentence that is long enough to cross over to the following page of this document. Then a fourth one follows with even more words to be sure.
+
+Last words.
+"#;
+
     /// The rules of a whole note, each break of one in words.
     fn swept(source: &str) -> Vec<String> {
+        // In columns the text goes on up and to the right.
+        let columns = source.contains("columns: 2)\n");
         let seen = Seen::new(source);
         let shown = seen.shown();
         let pages = shown.document.pages();
@@ -4873,7 +4920,8 @@ Tekst po łamaniu strony.
             if let Some(last) = last
                 && (place.page < last.page
                     || (place.page == last.page
-                        && place.y < last.y - last.height.max(place.height)))
+                        && place.y < last.y - last.height.max(place.height)
+                        && !(columns && place.x > last.x)))
             {
                 found.push(format!(
                     "2 back at {}: {} after {}",
@@ -4944,12 +4992,116 @@ Tekst po łamaniu strony.
                 let one = go(offset as u32, first, &place);
                 let two = one.place.map(|p| (p, go(one.offset, then, &p)));
                 let ok = two.and_then(|(p, two)| two.place.map(|q| (p, q)));
-                if !ok.is_some_and(|(p, q)| row(&place, &p) && row(&p, &q)) {
+                // A line of an equation can hold several baselines.
+                let line = |a: &CaretPlace, b: &CaretPlace| {
+                    let held = |line: &Line, c: &CaretPlace| {
+                        let middle = c.y + c.height * 0.5;
+                        line.bounds.top <= middle && middle <= line.bounds.bottom
+                    };
+                    let both = |line: &Line| held(line, a) && held(line, b);
+                    row(a, b) || shown.lines(a.page as usize).iter().any(both)
+                };
+                if !ok.is_some_and(|(p, q)| line(&place, &p) && line(&p, &q)) {
                     found.push(format!(
                         "4 {first:?} from {} {}: {:?}",
                         excerpt(offset),
                         at(&place),
                         ok.map(|(p, q)| (at(&p), at(&q)))
+                    ));
+                }
+            }
+        }
+
+        // 6: the caret walks right and left, each place fed back as `near`.
+        let letters: Vec<(Spot, Range<usize>)> = shown
+            .letters()
+            .filter(|&(spot, letter)| {
+                let run = shown.item(spot).0;
+                run.direct
+                    && !run.furniture
+                    && !letter.added()
+                    && letter.width > 0.0
+                    && !source[letter.range()].trim().is_empty()
+            })
+            .map(|(spot, letter)| (spot, letter.range()))
+            .collect();
+        for back in [false, true] {
+            let mut walk: Vec<usize> = direct.clone();
+            if back {
+                walk.reverse();
+            }
+            let mut last: Option<(usize, CaretPlace)> = None;
+            for &offset in &walk {
+                let from = last.map(|(_, place)| near(&place));
+                let Some(place) = shown.caret(offset as u32, from.as_ref()).place else {
+                    continue;
+                };
+                let way = if back { "left" } else { "right" };
+                if let Some((before, old)) = last {
+                    let (low, high) = (before.min(offset), before.max(offset));
+                    let over = letters
+                        .iter()
+                        .any(|(_, range)| range.start <= low && high <= range.end);
+                    if over && old == place {
+                        found.push(format!("6 {way} stays at {}", excerpt(offset)));
+                    }
+                }
+                let starting: Vec<Spot> = letters
+                    .iter()
+                    .filter(|(_, range)| range.start == offset)
+                    .map(|(spot, _)| *spot)
+                    .collect();
+                // A break with no space has a second place, after the letter
+                // that ends on the line above.
+                let broken = letters.iter().any(|&(spot, ref range)| {
+                    range.end == offset && row(&shown.caret_on(spot, 1.0), &place)
+                });
+                if !starting.is_empty()
+                    && !broken
+                    && !starting.iter().any(|&spot| {
+                        let there = shown.caret_on(spot, 0.0);
+                        row(&there, &place) && (there.x - place.x).abs() < 0.5
+                    })
+                {
+                    found.push(format!(
+                        "6 {way} is not at the letter of {}: {}",
+                        excerpt(offset),
+                        at(&place)
+                    ));
+                }
+                last = Some((offset, place));
+            }
+        }
+
+        // 7: a click under the last line of a page stays on that page.
+        for (page, sheet) in pages.iter().enumerate() {
+            let blank = (page + 1..pages.len()).all(|page| {
+                shown.lines(page).iter().all(|line| line.furniture)
+                    && shown.sheets()[page].pictures.iter().all(|p| p.furniture)
+            });
+            if shown.clickable(page).is_empty() {
+                continue;
+            }
+            let size = sheet.frame.size();
+            for x in [10.0, size.x.to_pt() / 2.0, size.x.to_pt() - 10.0] {
+                let hit = shown.hit(page as u32, x, size.y.to_pt() - 1.0);
+                let Some(answer) = hit.and_then(|hit| hit.offset) else {
+                    found.push(format!("7 no answer under page {page} at {x:.0}"));
+                    continue;
+                };
+                if answer as usize == source.len() && blank {
+                    continue;
+                }
+                let point = PagePlace {
+                    page: page as u32,
+                    x,
+                    y: size.y.to_pt() - 1.0,
+                };
+                let there = shown.caret(answer, Some(&point)).place;
+                if there.is_some_and(|there| there.page != page as u32) {
+                    found.push(format!(
+                        "7 under page {page} at {x:.0} answers {}",
+                        excerpt(answer as usize)
                     ));
                 }
             }
@@ -4966,12 +5118,18 @@ Tekst po łamaniu strony.
             })
             .collect();
         lines.sort_by(|a, b| (a.0, a.1).partial_cmp(&(b.0, b.1)).unwrap());
-        for (step, start) in [(MoveStep::Down, 0), (MoveStep::Up, source.len())] {
+        let right = pages[0].frame.width().to_pt();
+        for (step, start, kept) in [
+            (MoveStep::Down, 0, None),
+            (MoveStep::Down, 0, Some(right)),
+            (MoveStep::Up, source.len(), None),
+            (MoveStep::Up, source.len(), Some(right)),
+        ] {
             let up = step == MoveStep::Up;
             let first = direct.iter().copied().find(|&a| a >= start).unwrap() as u32;
             let mut offset = first;
             let mut place = shown.caret(offset, None).place.unwrap();
-            let mut x = None;
+            let mut x = kept;
             let mut visited = vec![place];
             let mut ended = false;
             for _ in 0..200 {
@@ -4996,9 +5154,15 @@ Tekst po łamaniu strony.
                     break;
                 }
                 let back = if up {
-                    to.page > place.page || (to.page == place.page && to.y > place.y + 2.0)
+                    to.page > place.page
+                        || (to.page == place.page
+                            && to.y > place.y + 2.0
+                            && !(columns && to.x < place.x))
                 } else {
-                    to.page < place.page || (to.page == place.page && to.y < place.y - 2.0)
+                    to.page < place.page
+                        || (to.page == place.page
+                            && to.y < place.y - 2.0
+                            && !(columns && to.x > place.x))
                 };
                 if back {
                     found.push(format!(
@@ -5039,7 +5203,20 @@ Tekst po łamaniu strony.
                 .any(|g| g.text == "-" && (g.x - 30.0).abs() < 0.1),
             "no repeated hyphen"
         );
-        let found = swept(LECTURE);
+        let found: Vec<String> = [
+            ("lecture", LECTURE),
+            ("equations", EQUATIONS),
+            ("columns", COLUMNS),
+            ("short column", SHORT_COLUMN),
+            ("english", ENGLISH),
+        ]
+        .into_iter()
+        .flat_map(|(name, source)| {
+            swept(source)
+                .into_iter()
+                .map(move |broken| format!("{name}: {broken}"))
+        })
+        .collect();
         assert!(found.is_empty(), "{}\n{}", found.len(), found.join("\n"));
     }
 
