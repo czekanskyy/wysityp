@@ -2597,7 +2597,7 @@ impl Shown {
         let step = f64::from(nth as u32 + 1);
         // What the line counts from: the one before it in the source, or
         // lower down what was drawn there for something else.
-        let low = self.lowest(offset, prev.as_ref(), next.as_ref());
+        let (low, reach) = self.lowest(offset, prev.as_ref(), next.as_ref());
         let from = match (&prev, low) {
             (Some(prev), Some(low)) if (low.0, low.1) > (prev.page, prev.above) => Some(low),
             (Some(prev), _) => Some((prev.page, prev.above, prev.around)),
@@ -2612,7 +2612,9 @@ impl Shown {
             (Some((page, above, around)), next) => {
                 let below = next
                     .filter(|next| next.page == page)
-                    .map(|next| next.below)
+                    // What follows can reach far over its first letter, as
+                    // limits and numerators do.
+                    .map(|next| next.below.min(next.around.top.min(reach) + size))
                     .filter(|&below| below > above);
                 let baseline = match below {
                     Some(below) => above + (below - above) * step / f64::from(count as u32 + 1),
@@ -2638,13 +2640,16 @@ impl Shown {
     /// the outermost call that holds `prev` drew and what was drawn after
     /// `prev` and before `next`, as the entries of an outline are. A call
     /// that holds the offset too is not asked, nor are footnotes and
-    /// furniture. The page, the baseline or bottom edge, and the box.
+    /// furniture. The page, the baseline or bottom edge, and the box. With it
+    /// goes the top of what the call or equation that holds `next` drew on
+    /// its page.
     fn lowest(
         &self,
         offset: usize,
         prev: Option<&Side>,
         next: Option<&Side>,
-    ) -> Option<(usize, f64, Bounds)> {
+    ) -> (Option<(usize, f64, Bounds)>, f64) {
+        let mut reach = f64::MAX;
         // The outermost call or equation that holds a neighbour.
         let holding = |side: &Side| {
             let source = self.note_source()?;
@@ -2686,8 +2691,12 @@ impl Shown {
                     || run.origin == Origin::Generated
                     || noted && self.syntax().footnoted(start, offset);
                 // What is drawn of the next neighbour is not before it.
+                let later = noted && inside(&theirs, start);
+                if later && next.is_some_and(|next| next.page == page) {
+                    reach = reach.min(run.bounds(letter).top);
+                }
                 if !outside
-                    && !(noted && inside(&theirs, start))
+                    && !later
                     && (noted && inside(&mine, start) || drawn_between((page, index)))
                 {
                     let bounds = run.bounds(letter);
@@ -2708,16 +2717,19 @@ impl Shown {
                 }
             }
         }
-        let &(page, _, last) = found.last()?;
         // In columns the last one tells the column too.
-        let middle = self.document.pages().get(page)?.frame.width().to_pt() / 2.0;
         let columned = self.syntax().columned;
-        found
-            .into_iter()
-            .filter(|&(at, _, bounds)| {
-                at == page && (!columned || (bounds.left < middle) == (last.left < middle))
-            })
-            .max_by(|a, b| a.1.total_cmp(&b.1))
+        let lowest = found.last().and_then(|&(page, _, last)| {
+            let middle = self.document.pages().get(page)?.frame.width().to_pt() / 2.0;
+            found
+                .iter()
+                .copied()
+                .filter(|&(at, _, bounds)| {
+                    at == page && (!columned || (bounds.left < middle) == (last.left < middle))
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+        });
+        (lowest, reach)
     }
 
     /// Where a blank line starts: with the lines of the block that holds it,
