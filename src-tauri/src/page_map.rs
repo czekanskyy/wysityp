@@ -4381,7 +4381,7 @@ Tekst po łamaniu strony.
     // covers: spec 0027 criterion 20, the hyphen Polish repeats
     #[test]
     fn a_hyphen_repeated_at_a_line_start_is_no_stop() {
-        let source = format!("#set text(lang: \"pl\")\n{HYPHEN}");
+        let source = format!("#set text(lang: \"pl\")\n{HYPHEN}").replace("wony", "wony i dalej dalej");
         let seen = Seen::new(&source);
         let c = find(&source, "czerwony");
         let (b, first) = (
