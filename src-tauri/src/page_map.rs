@@ -5254,6 +5254,136 @@ Last words.
             }
         }
 
+        // 5 strictly: a click on the left half of a drawn letter answers the
+        // offset of that very character. A run of letters that the note
+        // holds once says where it is.
+        let mut words: Vec<Vec<Glyph>> = Vec::new();
+        for glyph in seen.glyphs() {
+            if !glyph.text.chars().all(char::is_alphanumeric) || glyph.text.is_empty() {
+                words.push(Vec::new());
+                continue;
+            }
+            match words.last_mut() {
+                Some(word)
+                    if word.last().is_some_and(|last| {
+                        last.page == glyph.page
+                            && last.baseline == glyph.baseline
+                            && (last.x + last.width - glyph.x).abs() < 0.1
+                    }) =>
+                {
+                    word.push(glyph)
+                }
+                _ => words.push(vec![glyph]),
+            }
+        }
+        for word in words {
+            let drawn: String = word.iter().map(|glyph| glyph.text.as_str()).collect();
+            let mut places = source.match_indices(&drawn);
+            let (Some((mut at, _)), None) = (places.next(), places.next()) else {
+                continue;
+            };
+            if drawn.chars().count() < 3 || code_at(parsed, at).is_some() {
+                continue;
+            }
+            for glyph in word {
+                let part = 0.25f64.min(0.25 / glyph.text.chars().count() as f64);
+                let y = glyph.baseline - glyph.size * 0.3;
+                let hit = shown.hit(glyph.page, glyph.x + glyph.width * part, y);
+                let answer = hit.and_then(|hit| hit.offset);
+                if answer != Some(at as u32) {
+                    found.push(format!(
+                        "5s click on {} of `{drawn}` answers {answer:?} for {at}",
+                        glyph.text
+                    ));
+                }
+                at += glyph.text.len();
+            }
+        }
+
+        // 10: the caret of a blank line overlaps no line and no picture of its
+        // column. A caret is higher than the space between two paragraphs, so
+        // only more than half of it counts. One blank line between two of text
+        // is asked: several share the space there is.
+        let middle = pages[0].frame.width().to_pt() / 2.0;
+        let mut start = 0;
+        let rows: Vec<&str> = source.split('\n').collect();
+        for (number, line) in rows.iter().enumerate() {
+            let alone = |at: Option<usize>| {
+                at.and_then(|at| rows.get(at))
+                    .is_some_and(|row| !row.trim().is_empty())
+            };
+            if line.trim().is_empty()
+                && alone(number.checked_sub(1))
+                && alone(Some(number + 1))
+                && code_at(parsed, start).is_none()
+                && let Some(caret) = shown.caret(start as u32, None).place
+            {
+                let page = caret.page as usize;
+                let lines = shown.lines(page).iter();
+                let lines = lines.filter(|l| !l.furniture).map(|l| l.bounds);
+                let pictures = shown.sheets()[page].pictures.iter();
+                let pictures = pictures.filter(|p| !p.furniture).map(|p| p.bounds());
+                let all: Vec<Bounds> = lines.chain(pictures).collect();
+                // Above the first thing of a page there can be no room.
+                let top = all.iter().map(|b| b.top).fold(f64::MAX, f64::min);
+                let over = all.iter().find(|bounds| {
+                    let beside = !columns || (bounds.left < middle) == (caret.x < middle);
+                    let shared =
+                        bounds.bottom.min(caret.y + caret.height) - bounds.top.max(caret.y);
+                    beside && shared > 0.5 * caret.height && bounds.top > top + 0.5
+                });
+                if let Some(over) = over {
+                    found.push(format!(
+                        "10 blank at {} {} is over {:.0}..{:.0}",
+                        excerpt(start),
+                        at(&caret),
+                        over.top,
+                        over.bottom
+                    ));
+                }
+            }
+            start += line.len() + 1;
+        }
+
+        // 11: a space typed at the end of a line of the body moves the caret
+        // there to the right.
+        let mut start = 0;
+        for line in source.split('\n') {
+            let end = start + line.len();
+            start = end + 1;
+            let body = !line.trim().is_empty()
+                && ![
+                    "#set",
+                    "#show",
+                    "#let",
+                    "#pagebreak",
+                    "#colbreak",
+                    "#include",
+                ]
+                .iter()
+                .any(|rule| line.starts_with(rule))
+                && !line.ends_with([' ', '\\', '[', '('])
+                && code_at(parsed, end).is_none();
+            if !body {
+                continue;
+            }
+            let typed = format!("{} {}", &source[..end], &source[end..]);
+            let typed = Seen::with_files(&typed, files);
+            let old = shown.caret(end as u32, None).place;
+            let new = typed.shown().caret(end as u32 + 1, None).place;
+            if let (Some(old), Some(new)) = (old, new)
+                && new.page == old.page
+                && new.y < old.y + 1.0
+                && new.x < old.x + 0.5
+            {
+                found.push(format!(
+                    "11 a space at {} leaves the caret at {}",
+                    excerpt(end),
+                    at(&new)
+                ));
+            }
+        }
+
         // 6: the caret walks right and left, each place fed back as `near`.
         let letters: Vec<(Spot, Range<usize>)> = shown
             .letters()
@@ -5513,7 +5643,7 @@ Last words.
     }
 
     /// The pieces of the matrix of notes.
-    const FRAGMENTS: [(&str, &str); 23] = [
+    const FRAGMENTS: [(&str, &str); 30] = [
         (
             "paragraph",
             "Ten akapit jest na tyle długi, że wypełnia kilka wierszy strony, a potem pisze się go \
@@ -5550,6 +5680,19 @@ Last words.
         ("pagebreak", "#pagebreak()"),
         ("colbreak", "#colbreak()"),
         ("math", "Wzór $a^2 + b^2$ w tekście."),
+        ("uneven", "#table(columns: 2, [raz \\ dwa \\ trzy], [b])"),
+        ("outline", "#outline()"),
+        (
+            "quote",
+            "#quote(block: true, attribution: [Autorka])[Słowa cytatu]",
+        ),
+        (
+            "caption",
+            "#figure(caption: figure.caption(position: top, [Góra]), table(columns: 2, [c], [d]))",
+        ),
+        ("bold", "Finał *grubo*"),
+        ("code", "Kres `kodem`"),
+        ("inline", "Suma $x + y$"),
     ];
 
     /// A note of the matrix: two fragments, with a short line before,
@@ -5572,23 +5715,54 @@ Last words.
     }
 
     fn matrix_swept((first, then, columns, bare): (&str, &str, bool, bool)) -> Vec<String> {
-        let files = [("a.svg", PICTURE), ("part.typ", "Z innego pliku.")];
         let source = matrix_note(first, then, columns, bare);
-        let found = std::panic::catch_unwind(|| swept_with(&source, &files))
-            .unwrap_or_else(|_| vec!["0 panic".into()]);
         let columns = if columns { 2 } else { 1 };
         let bare = if bare { " bare" } else { "" };
+        note_swept(&format!("{first}+{then} {columns}{bare}"), &source)
+    }
+
+    fn note_swept(name: &str, source: &str) -> Vec<String> {
+        let files = [("a.svg", PICTURE), ("part.typ", "Z innego pliku.")];
+        let found = std::panic::catch_unwind(|| swept_with(source, &files))
+            .unwrap_or_else(|_| vec!["0 panic".into()]);
         found
             .into_iter()
-            .map(|broken| format!("{first}+{then} {columns}{bare}: {broken}"))
+            .map(|broken| format!("{name}: {broken}"))
             .collect()
+    }
+
+    /// Rules and settings a note can open with.
+    const HEADS: [(&str, &str); 3] = [
+        ("strong", "#show \"kilka\": strong"),
+        ("regex", "#show regex(\" [aiouwz] \"): it => it"),
+        ("margin", "#set page(margin: 2cm)"),
+    ];
+
+    /// A note with one of the heads and a fragment, alone or between two
+    /// short lines.
+    fn headed_swept((head, name, between): (&str, &str, bool)) -> Vec<String> {
+        let rule = HEADS.iter().find(|(own, _)| *own == head).unwrap().1;
+        let fragment = FRAGMENTS.iter().find(|(own, _)| *own == name).unwrap().1;
+        let body = if between {
+            format!("Początek\n\n{fragment}\n\nKoniec")
+        } else {
+            fragment.to_string()
+        };
+        let source =
+            format!("#set page(width: 300pt, height: 500pt, margin: 30pt)\n{rule}\n\n{body}\n");
+        let between = if between { " between" } else { "" };
+        note_swept(&format!("{head}+{name}{between}"), &source)
     }
 
     // covers: spec 0027 criteria 17 to 22, over notes built from fragments
     #[test]
     #[ignore = "more than a thousand notes, run by hand"]
     fn every_pair_of_fragments_keeps_the_rules_of_places_and_moves() {
-        let mut notes = Vec::new();
+        type Note<'a> = Box<dyn Fn() -> Vec<String> + Send + Sync + 'a>;
+        let pair = |note: (&'static str, &'static str, bool, bool)| -> Note {
+            Box::new(move || matrix_swept(note))
+        };
+        let mut notes: Vec<Note> = Vec::new();
         for columns in [false, true] {
             let names = FRAGMENTS
                 .iter()
@@ -5596,10 +5770,17 @@ Last words.
                 .filter(|&name| columns || name != "colbreak");
             for first in names.clone() {
                 for then in names.clone() {
-                    notes.push((first, then, columns, false));
+                    notes.push(pair((first, then, columns, false)));
                     if [first, then].iter().any(|name| name.ends_with("break")) {
-                        notes.push((first, then, columns, true));
+                        notes.push(pair((first, then, columns, true)));
                     }
+                }
+            }
+        }
+        for (head, _) in HEADS {
+            for (name, _) in FRAGMENTS.iter().filter(|(name, _)| *name != "colbreak") {
+                for between in [false, true] {
+                    notes.push(Box::new(move || headed_swept((head, name, between))));
                 }
             }
         }
@@ -5608,10 +5789,10 @@ Last words.
         std::thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
-                    while let Some(&note) =
+                    while let Some(note) =
                         notes.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
                     {
-                        let broken = matrix_swept(note);
+                        let broken = note();
                         found.lock().unwrap().extend(broken);
                     }
                 });
