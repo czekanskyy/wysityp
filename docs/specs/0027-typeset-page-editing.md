@@ -111,16 +111,18 @@ Nothing new on disk, no migration. Notes stay plain Typst files.
 - In memory, Rust: next to the note's world the engine keeps one shown document: the revision, the `PagedDocument`, the `Source` it was compiled from, the PDF main file text, and the last pictures of the pages near the window, to find what changed. It is replaced only by a successful compile, so it survives an error. It has its own lock, so a click never waits for a running compile. Lookups read the stored `Source`, never the newer buffer.
 - In memory, page: per tab the page sizes, page hashes, the pictures it holds, the source of the shown revision, and the edits made since it (a CodeMirror change set), used to move offsets in both directions between the shown picture and the buffer.
 
-Commands (every offset is a UTF 8 byte in the compiled source, every length is in points):
+Commands (every offset is a UTF 8 byte in the compiled source and counts a byte order mark when the note has one, every length is in points):
 
 | Command | Input | Output |
 |---|---|---|
-| `typeset_note` (replaces `render_note`) | path, source, revision, caret, hashes the page already has, first and last page in view, pixel density, `settled` | revision, pages (hash, width, height), caret place, diagnostics, and for the pages in view that changed the changed rectangle of pixels |
-| `page_pixels` | revision, page indexes, pixel density | whole pictures of those pages |
-| `page_hit` | revision, page, x, y | offset, or the included file name, plus the link target and the code range around the offset when there is one |
-| `page_caret` | revision, offset | page, x, y, height, and the code range around the offset when there is one |
-| `page_move` | revision, offset, step (up, down, line start, line end), kept x | offset, kept x |
-| `page_rects` | revision, ranges, first and last page | rectangles per range |
+| `typeset_note` (replaces `render_note`) | path, source, revision, caret, hashes the page already has, first and last page in view, pixel density, a mode with `near` and `settled` | revision, pages (hash, width, height), caret place, diagnostics, for the pages in view that changed the changed rectangle of pixels, and the pages that were not drawn, each with the reason (`too_large`, `renderer`) |
+| `page_pixels` | revision, page indexes, pixel density | whole pictures of those pages, and the pages that were not drawn, as above |
+| `page_hit` | revision, page, x, y | offset, or the name of the included file, plus the link address or the place it leads to, and the code range around the offset when there is one |
+| `page_caret` | revision, offset, `near` | page, x, y, height when the offset has a place, and the code range around the offset when there is one |
+| `page_move` | revision, offset, step (up, down, line start, line end), kept x, `near` | offset, kept x, caret place |
+| `page_rects` | revision, ranges, first and last page | rectangles per range, or the error `too-many-rectangles` |
+
+`near` is optional: the last caret place, or the point of the click (D19). One offset can have two places, such as both sides of a line that breaks after a hyphen, so the page sends back the place it got from the last answer. A typeset whose folder was closed or switched meanwhile answers `stale-revision`, and so does every lookup of its page. A page that the renderer fails on is tried again at a density up to 3% away before it is reported as not drawn.
 
 Pixels travel as a binary answer, never inside JSON. `settled` is false for a compile made during typing. Such a compile refuses package downloads, and the page ignores its errors. The code range comes from the Typst syntax tree and is returned even when the note does not compile.
 
@@ -167,7 +169,7 @@ Parallelism: tasks 1 and 2 are done and task 2 ended in a go on D1's middle band
 | D18 | What does a click on text from an included file do? | Assumed | The caret stays, a toast names the file. It does not open that file. | Keep. |
 | D19 | Which place gets the caret when one source text appears twice, such as a heading that is also in the outline? | Assumed | The place that was clicked, else the one nearest to the last caret place, else the last one in the document. The prototype checks this on the fixture. | Keep. |
 | D20 | What is the root folder for a template when no folder is open? | Assumed | The app's templates folder, chosen by Rust. Today such a template shows no preview, and on a typeset page it could not be edited. | Keep. |
-| D21 | How does `typst-ide` behave beyond the three signatures in the brief? | Assumed | An image and a filled shape answer a click with their code, a link answers with its target and not its text, and a plain frame walk can read every glyph's source place. The prototype report confirms or corrects this before task 3. | Keep. |
+| D21 | How does `typst-ide` behave beyond the three signatures in the brief? | Assumed | An image and a filled shape answer a click with their code, a link answers with its target and not its text, and a plain frame walk can read every glyph's source place. The prototype report confirms or corrects this before task 3. Corrected in task 3: the page walks the frames itself in place of `jump_from_click`, and link text answers with the target and the offset. | Keep. |
 | D22 | What is the overlay built from? | Assumed | The same hidden CodeMirror of D8, showing one range with the rest folded away. A second editor would need its own undo and syncing. | Keep. |
 | D23 | Which sheets does the page colour filter of D2 apply to? | Assumed | The Page view sheet only. The Split preview keeps its paper white as today (commit 5248e1d). | Keep. |
 | D24 | How is the cost of a `figure` with no `kind` removed? Typst 0.15.1, and its `main` branch when this was decided, search the whole body of such a figure on every compile. | Decided (the user) | The repository holds a copy of `typst-library` in which that search is memoized, used through `[patch.crates-io]`. It is dropped once a Typst release has a fix. Nothing is sent to Typst without the user's yes. | n/a |
