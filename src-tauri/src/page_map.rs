@@ -964,6 +964,8 @@ struct Syntax {
     columned: bool,
     /// Where each `pagebreak` and `colbreak` call starts, in order.
     breaks: Vec<usize>,
+    /// Those of `breaks` that start a column and no page.
+    column_breaks: Vec<usize>,
     /// Where each list item and heading with nothing in it starts and its
     /// line ends, in order, a heading with its level.
     empty_items: Vec<(usize, usize)>,
@@ -975,6 +977,11 @@ impl Syntax {
         let root = LinkedNode::new(source.root());
         let mut syntax = Self::default();
         index(&root, &mut syntax);
+        // Without columns a column break starts a page, as a page break does.
+        if !syntax.columned {
+            syntax.columned = !syntax.column_breaks.is_empty();
+            syntax.column_breaks.clear();
+        }
         // Numbers grow in source order, which an edit keeps, so this is one
         // pass over sorted nodes.
         syntax.nodes.sort_by_key(|node| node.span);
@@ -1016,7 +1023,9 @@ impl Syntax {
                 let callee = node.children().next();
                 match callee.as_ref().map(|callee| callee.leaf_text().as_str()) {
                     Some(call @ ("pagebreak" | "colbreak")) => {
-                        self.columned |= call == "colbreak";
+                        if call == "colbreak" {
+                            self.column_breaks.push(node.offset());
+                        }
                         self.breaks.push(node.offset());
                     }
                     Some("footnote") => self.footnotes.push(node.range()),
@@ -1111,6 +1120,13 @@ impl Syntax {
     fn broken_between(&self, from: usize, to: usize) -> bool {
         let first = self.breaks.partition_point(|&at| at < from);
         self.breaks.get(first).is_some_and(|&at| at < to)
+    }
+
+    /// How many pages the breaks called from `from` to before `to` start.
+    fn pages_between(&self, from: usize, to: usize) -> usize {
+        let start = self.column_breaks.partition_point(|&at| at < from);
+        let end = self.column_breaks.partition_point(|&at| at < to);
+        self.breaks_between(from, to).len() - end.saturating_sub(start)
     }
 
     /// Where the breaks called from `from` to before `to` start.
@@ -2217,20 +2233,30 @@ impl Shown {
         // one with nothing after it draws no page, and then does not count.
         let mut from = 0;
         let breaks = self.syntax().breaks_between(reached, offset);
-        // A break after the offset too leaves it on a page of its own.
-        if !breaks.is_empty() && self.syntax().broken_between(offset, begins) {
-            next = None;
-        }
-        if let Some(last) = &prev
-            && let Some(&at) = breaks.last()
-        {
+        if let Some(&at) = breaks.last() {
+            // A break after the offset too leaves it apart from what follows.
+            let apart = self.syntax().broken_between(offset, begins);
+            if apart {
+                next = None;
+            }
+            let first = line_number(text, at) + 1;
             if next.is_some() {
-                (prev, from) = (None, line_number(text, at) + 1);
+                (prev, from) = (None, first);
             } else {
-                // Each break starts a page, as far as there are pages.
-                let page = (last.page + breaks.len()).min(self.document.pages().len() - 1);
-                if page > last.page {
-                    return Some((self.top_left(page, 0), None));
+                // The page of what is before, or the first, and one for each
+                // page break since, as far as there are pages. There it has a
+                // line for each blank line since the last break.
+                let before = prev.as_ref().map_or(0, |prev| prev.page);
+                let pages = self.document.pages().len();
+                let page = (before + self.syntax().pages_between(reached, offset)).min(pages - 1);
+                if prev.is_none() || page > before || apart {
+                    let blank = text
+                        .split('\n')
+                        .take(line_number(text, offset))
+                        .skip(first)
+                        .filter(|line| line.trim().is_empty())
+                        .count();
+                    return Some((self.top_left(page, blank), None));
                 }
             }
         }
