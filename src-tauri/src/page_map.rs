@@ -3254,6 +3254,24 @@ Przed *mocnym* słowem.\n\
         near(lit[0][0].y, next.baseline - 9.834);
     }
 
+    // covers: spec 0027 criterion 20, a header and a footer are no lines to go to
+    #[test]
+    fn a_header_and_a_footer_are_no_target_of_a_move_or_a_click_beside() {
+        let source = "#set page(header: [Naglowek], footer: [Stopka], foreground: [Znak])\nAla\n";
+        let seen = Seen::new(source);
+        let ala = find(source, "Ala");
+        let up = step(&seen, ala + 1, MoveStep::Up, None);
+        assert_eq!(up.offset, ala);
+        let down = step(&seen, ala + 1, MoveStep::Down, None);
+        assert_eq!(down.offset, source.len() as u32);
+        // Right under the header, far to the right of the text.
+        assert_eq!(offset_of(seen.click_at(0, 500.0, 60.0)), Some(ala + 3));
+        // The header's own letters still answer with what made them.
+        let header = seen.glyph_at(find(source, "Naglowek") as usize);
+        let hit = seen.click(&header).expect("a hit");
+        assert!(hit.code.is_some(), "{hit:?}");
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
