@@ -3097,6 +3097,21 @@ Przed *mocnym* słowem.\n\
         assert!(offset_of(hit).is_some_and(|offset| offset < 25));
     }
 
+    // covers: hostile input, a stroked curve of very many segments
+    #[test]
+    fn a_stroke_of_too_many_segments_is_not_a_click_target() {
+        let click = |segments: usize| {
+            let source = format!(
+                "#curve(stroke: 6pt, ..range({segments}).map(i => \
+                 curve.line((100pt + calc.rem(i, 2) * 1pt, 0pt))))\n"
+            );
+            let seen = Seen::new(&source);
+            offset_of(seen.click_at(0, LEFT + 50.0, 70.9))
+        };
+        assert_eq!(click(20), Some(1));
+        assert_eq!(click(10_001), None);
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
