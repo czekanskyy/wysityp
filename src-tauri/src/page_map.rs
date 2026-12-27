@@ -7073,6 +7073,21 @@ Last words.
         }
     }
 
+    // covers: spec 0027 criterion 17, matches side by side in one node
+    #[test]
+    fn a_click_on_each_of_matches_side_by_side_answers_its_own_letter() {
+        let source = "#show \"o\": strong\nzooo\n";
+        let seen = Seen::new(source);
+        let found: Vec<u32> = seen
+            .glyphs()
+            .iter()
+            .filter(|glyph| glyph.text == "o")
+            .map(|glyph| offset_of(seen.click(glyph)).unwrap())
+            .collect();
+        let z = find(source, "zooo");
+        assert_eq!(found, [z + 1, z + 2, z + 3]);
+    }
+
     // covers: spec 0027 criterion 17, a paragraph longer than a span counts
     #[test]
     fn a_click_far_into_a_very_long_paragraph_answers_the_letter() {
@@ -7083,6 +7098,9 @@ Last words.
         for word in ["Start", "Middle", "Koniec"] {
             assert_eq!(click_on(&seen, word, 0), find(&source, word), "{word}");
         }
+        // A word the paragraph repeats is the one drawn there, not the first.
+        let last = find(&source, "Koniec") - 3;
+        assert_eq!(click_on(&seen, "ab", 22_799), last);
     }
 
     // covers: spec 0027 criterion 17, recased text
@@ -7194,12 +7212,16 @@ Last words.
     // covers: spec 0027 criterion 22, a table in a note without columns
     #[test]
     fn down_at_the_end_of_a_table_does_not_go_up_to_its_other_cell() {
-        let source = "#table(columns: 2, [raz \\ dwa \\ trzy], [b])\n";
-        let seen = Seen::new(source);
-        let three = find(source, "trzy");
-        let from = place(&seen, three);
-        let caret = step(&seen, three, MoveStep::Down, None).place.unwrap();
-        assert!(caret.y >= from.y, "{caret:?} from {from:?}");
+        for source in [
+            "#table(columns: 2, [raz \\ dwa \\ trzy], [b])\n",
+            "#stack(dir: ltr, spacing: 40pt, [raz \\ dwa \\ trzy], [b])\n",
+        ] {
+            let seen = Seen::new(source);
+            let three = find(source, "trzy");
+            let from = place(&seen, three);
+            let caret = step(&seen, three, MoveStep::Down, None).place.unwrap();
+            assert!(caret.y >= from.y, "{caret:?} from {from:?}");
+        }
     }
 
     // covers: spec 0027 criterion 22, the kept x under an uneven table
