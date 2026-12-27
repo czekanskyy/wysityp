@@ -4,6 +4,7 @@
 //! page numbers count from 0.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -1974,11 +1975,11 @@ impl Shown {
             let part = if self.item(spot).1.added() { 1.0 } else { 0.0 };
             (self.caret_on(spot, part), Some(spot))
         };
+        // The characters of a long call are counted once, not for each
+        // letter it draws.
+        let counted = RefCell::new(HashMap::new());
         let within = |spot: Spot| {
             let range = self.item(spot).1.range();
-            #[cfg(test)]
-            self.counted
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let text = self.text().as_bytes();
             // Characters, not bytes: count the bytes that start one.
             let chars = |range: Range<usize>| {
@@ -1987,7 +1988,15 @@ impl Shown {
                     .filter(|&&byte| byte & 0xC0 != 0x80)
                     .count()
             };
-            let part = chars(range.start..offset) as f64 / chars(range.clone()).max(1) as f64;
+            let part = *counted
+                .borrow_mut()
+                .entry((range.start, range.end))
+                .or_insert_with(|| {
+                    #[cfg(test)]
+                    self.counted
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    chars(range.start..offset) as f64 / chars(range.clone()).max(1) as f64
+                });
             (self.caret_on(spot, part), Some(spot))
         };
         let end = |spot: Spot| (self.caret_on(spot, 1.0), Some(spot));
