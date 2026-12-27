@@ -3316,6 +3316,21 @@ Przed *mocnym* słowem.\n\
         near(end.x, right);
     }
 
+    // covers: spec 0027 criterion 20, up and down in one column
+    #[test]
+    fn up_and_down_stay_in_their_column() {
+        let source = "#set page(columns: 2)\naaa\n\nbbb\n#colbreak()\n#v(8pt)\nccc\n";
+        let seen = Seen::new(source);
+        let [a, b, c] = ["aaa", "bbb", "ccc"].map(|word| find(source, word));
+        let down = step(&seen, a + 1, MoveStep::Down, None);
+        assert_eq!(down.offset, b + 1);
+        // The text goes on at the top of the next column.
+        let next = step(&seen, b + 1, MoveStep::Down, Some(down.x));
+        assert!((c..=c + 3).contains(&next.offset), "{next:?}");
+        let back = step(&seen, c + 1, MoveStep::Up, None);
+        assert!((b..=b + 3).contains(&back.offset), "{back:?}");
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
