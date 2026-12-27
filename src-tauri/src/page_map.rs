@@ -6281,4 +6281,13 @@ Last words.
         assert_eq!(moved.offset, note);
         assert_eq!(moved.place, Some(from));
     }
+
+    // covers: spec 0027 criterion 22, down at the end under a centred equation
+    #[test]
+    fn down_at_the_end_under_a_centred_equation_of_a_column_stays() {
+        let source = "#set page(columns: 2)\nSrodek\n\n$ E = m c^2 $\n";
+        let seen = Seen::new(source);
+        let end = source.len() as u32;
+        assert_eq!(step(&seen, end, MoveStep::Down, None).offset, end);
+    }
 }
