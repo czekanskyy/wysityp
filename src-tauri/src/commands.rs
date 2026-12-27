@@ -865,6 +865,17 @@ pub async fn page_pixels(
     .map_err(String::from)
 }
 
+/// Run a page lookup off the thread that serves the window: the first one of
+/// a revision walks every page, and a lookup can wait for a lock.
+async fn looked_up<T: Send + 'static>(
+    lookup: impl FnOnce() -> AppResult<T> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(lookup)
+        .await
+        .map_err(|err| AppError::Message(err.to_string()).to_string())?
+        .map_err(String::from)
+}
+
 /// What a click on the shown page leads to.
 #[tauri::command]
 #[specta::specta]
@@ -875,10 +886,8 @@ pub async fn page_hit(
     x: f64,
     y: f64,
 ) -> Result<Option<PageHit>, String> {
-    state
-        .engine
-        .page_hit(revision, page, x, y)
-        .map_err(String::from)
+    let engine = state.engine.clone();
+    looked_up(move || engine.page_hit(revision, page, x, y)).await
 }
 
 /// Where a note offset is on the shown page.
@@ -890,10 +899,8 @@ pub async fn page_caret(
     offset: u32,
     near: Option<PagePlace>,
 ) -> Result<PageCaret, String> {
-    state
-        .engine
-        .page_caret(revision, offset, near.as_ref())
-        .map_err(String::from)
+    let engine = state.engine.clone();
+    looked_up(move || engine.page_caret(revision, offset, near.as_ref())).await
 }
 
 /// The caret after one step by the lines of the shown page.
@@ -907,10 +914,8 @@ pub async fn page_move(
     x: Option<f64>,
     near: Option<PagePlace>,
 ) -> Result<PageMove, String> {
-    state
-        .engine
-        .page_move(revision, offset, step, x, near.as_ref())
-        .map_err(String::from)
+    let engine = state.engine.clone();
+    looked_up(move || engine.page_move(revision, offset, step, x, near.as_ref())).await
 }
 
 /// The selection rectangles of each range on the shown pages.
@@ -923,10 +928,8 @@ pub async fn page_rects(
     first: u32,
     last: u32,
 ) -> Result<Vec<Vec<PageRect>>, String> {
-    state
-        .engine
-        .page_rects(revision, &ranges, first, last)
-        .map_err(String::from)
+    let engine = state.engine.clone();
+    looked_up(move || engine.page_rects(revision, &ranges, first, last)).await
 }
 
 #[tauri::command]
