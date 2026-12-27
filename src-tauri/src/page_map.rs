@@ -904,6 +904,8 @@ struct Syntax {
     /// Every node, by span number. `find` walks the siblings one by one, too
     /// slow to ask for each run of a long note.
     nodes: Vec<Node>,
+    /// The equations, sorted and apart.
+    equations: Vec<Range<usize>>,
     /// The bytes that are code, in order.
     code: Vec<Range<usize>>,
     /// Definitions and rules, whose content is drawn somewhere else.
@@ -956,11 +958,13 @@ impl Syntax {
         merge(&mut syntax.moved);
         merge(&mut syntax.furniture);
         merge(&mut syntax.footnotes);
+        merge(&mut syntax.equations);
         syntax
     }
 
     fn place(&mut self, node: &LinkedNode) {
         match node.kind() {
+            SyntaxKind::Equation => self.equations.push(node.range()),
             SyntaxKind::LetBinding | SyntaxKind::SetRule | SyntaxKind::ShowRule => {
                 self.moved.push(node.range());
             }
@@ -1036,6 +1040,15 @@ impl Syntax {
         })
     }
 
+    /// Where the equation that holds this byte starts.
+    fn equation_at(&self, offset: usize) -> Option<usize> {
+        let after = self
+            .equations
+            .partition_point(|range| range.start <= offset);
+        let equation = &self.equations[after.checked_sub(1)?];
+        (offset < equation.end).then_some(equation.start)
+    }
+
     fn in_furniture(&self, offset: usize) -> bool {
         holds(&self.furniture, offset)
     }
@@ -1085,15 +1098,19 @@ fn holds(ranges: &[Range<usize>], offset: usize) -> bool {
 
 /// The run of each line. A run is lines drawn one after another down the
 /// page: it ends when the next one goes up by more than a row, such as at the
-/// top of a column or of a table cell.
-fn runs(lines: &[Line]) -> Vec<usize> {
+/// top of a column or of a table cell. The parts of one equation, such as a
+/// numerator and what follows the fraction, are one run.
+fn runs(lines: &[Line], syntax: &Syntax) -> Vec<usize> {
+    let equation = |line: &Line| syntax.equation_at(line.reached?.checked_sub(1)?);
     let mut drawn: Vec<usize> = (0..lines.len()).collect();
     drawn.sort_by_key(|&at| lines[at].first);
     let mut runs = vec![0; lines.len()];
     let mut run = 0;
     for pair in drawn.windows(2) {
         let (last, next) = (&lines[pair[0]], &lines[pair[1]]);
-        if next.baseline < last.baseline - 0.6 * next.size {
+        let up = next.baseline < last.baseline - 0.6 * next.size;
+        let one = equation(last).is_some() && equation(last) == equation(next);
+        if up && !one {
             run += 1;
         }
         runs[pair[1]] = run;
@@ -2585,7 +2602,7 @@ impl Shown {
     /// The end of the lowest line of the last run of a page.
     fn last_end(&self, page: usize) -> Option<usize> {
         let lines = self.lines(page);
-        let runs = runs(lines);
+        let runs = runs(lines, self.syntax());
         let last = self
             .clickable(page)
             .into_iter()
@@ -2844,7 +2861,7 @@ impl Shown {
         let lines = self.lines(page);
         // With no line of its own, the caret goes by the line nearest in
         // height.
-        let runs = runs(lines);
+        let runs = runs(lines, self.syntax());
         let run = current
             .or_else(|| {
                 let far = |line: &Line| (line.baseline - baseline).abs();
