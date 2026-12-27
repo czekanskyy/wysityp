@@ -5717,4 +5717,20 @@ Last words.
             seen.glyph_at(find(source, "Tekst") as usize).x,
         );
     }
+
+    // covers: hostile input, very many letters drawn from one long call
+    #[test]
+    fn the_characters_of_a_range_are_counted_once() {
+        let source = "#let f(b) = b\n#f[#{ \"a \" * 200 /* długi komentarz */ }]\n";
+        let seen = Seen::new(source);
+        let shown = seen.shown();
+        let near = PagePlace {
+            page: 0,
+            x: 0.0,
+            y: 0.0,
+        };
+        shown.counted.store(0, std::sync::atomic::Ordering::Relaxed);
+        shown.caret(find(source, "komentarz"), Some(&near));
+        assert_eq!(shown.counted.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
 }
