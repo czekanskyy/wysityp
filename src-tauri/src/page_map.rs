@@ -675,19 +675,27 @@ impl Sheet {
     /// A hyphen that Typst repeats at the start of a line, as Polish does,
     /// stands for the end of that line, so the letter drawn after it starts
     /// before it. It is no place of the note.
-    fn drop_repeated_hyphens(&mut self) {
-        let mut next: Option<u32> = None;
+    ///
+    /// A footnote is drawn after the body text that follows its call, so its
+    /// letters are compared among themselves, and furniture not at all.
+    fn drop_repeated_hyphens(&mut self, syntax: &Syntax) {
+        let (mut body, mut footnote) = (None, None);
         for index in (0..self.letters.len()).rev() {
             let letter = self.letters[index];
             let run = &mut self.runs[letter.run as usize];
-            if run.origin != Origin::Note {
+            if run.origin != Origin::Note || run.furniture {
                 continue;
             }
+            let next: &mut Option<u32> = if syntax.footnoted(letter.start as usize, usize::MAX) {
+                &mut footnote
+            } else {
+                &mut body
+            };
             if letter.added() && next.is_some_and(|next| next < letter.start) {
                 run.origin = Origin::Generated;
                 continue;
             }
-            next = Some(letter.start);
+            *next = Some(letter.start);
         }
     }
 
@@ -1811,7 +1819,7 @@ impl Shown {
                 let found = std::mem::take(&mut collector.headings);
                 sheet.cut = collector.cut;
                 collector.shaped.clear();
-                sheet.drop_repeated_hyphens();
+                sheet.drop_repeated_hyphens(syntax);
                 let marks = if bodies.is_empty() && found.is_empty() {
                     Vec::new()
                 } else {
