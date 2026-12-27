@@ -3372,12 +3372,16 @@ impl Shown {
             }
         });
         if let Some((at, line)) = nearest {
-            return Some((page, line, run != Some(runs[at])));
+            // A line under or over the one the caret is on has not left
+            // its column, whatever its run, as under an uneven table.
+            let apart = stood.is_none_or(|stood| !across(&lines[stood], line));
+            return Some((page, line, apart && run != Some(runs[at])));
         }
         // The line at this end of the column of the line drawn next.
-        let column = |page: usize, next: &dyn Fn(&Line) -> bool| {
+        let column = |page: usize, next: &dyn Fn(usize, &Line) -> bool| {
             let lines = self.lines(page);
-            let body = lines.iter().filter(|line| !line.furniture && next(line));
+            let next = |&(at, line): &(usize, &Line)| !line.furniture && next(at, line);
+            let body = lines.iter().enumerate().filter(next).map(|(_, line)| line);
             let drawn = if up {
                 body.max_by_key(|line| line.first)
             } else {
@@ -3385,7 +3389,10 @@ impl Shown {
             }?;
             let column = lines
                 .iter()
-                .filter(|line| !line.furniture && next(line) && across(drawn, line));
+                .enumerate()
+                .filter(next)
+                .map(|(_, line)| line)
+                .filter(|line| across(drawn, line));
             let end = if up {
                 column.max_by(|a, b| a.baseline.total_cmp(&b.baseline))
             } else {
@@ -3393,16 +3400,13 @@ impl Shown {
             }?;
             Some((page, end))
         };
-        // What stands apart in the same run is no column: the rows of a
-        // fraction, or a centred equation.
-        let same = |line: &Line| {
-            let at = lines.iter().position(|other| std::ptr::eq(other, line));
-            run == at.map(|at| runs[at])
-        };
-        let other_column = stood.map(|at| &lines[at]).and_then(|current| {
-            column(page, &|line| {
+        // Only a note with columns has another one. What stands apart in the
+        // same run is still no column, as a centred equation.
+        let split = stood.filter(|_| self.syntax().columned);
+        let other_column = split.map(|at| &lines[at]).and_then(|current| {
+            column(page, &|at, line| {
                 !across(current, line)
-                    && !same(line)
+                    && run != Some(runs[at])
                     && if up {
                         line.first < current.first
                     } else {
@@ -3413,9 +3417,12 @@ impl Shown {
         let other_column = other_column.map(|(page, line)| (page, line, true));
         other_column.or_else(|| {
             let next = if up {
-                (0..page).rev().find_map(|other| column(other, &|_| true))
+                (0..page)
+                    .rev()
+                    .find_map(|other| column(other, &|_, _| true))
             } else {
-                (page + 1..self.document.pages().len()).find_map(|other| column(other, &|_| true))
+                (page + 1..self.document.pages().len())
+                    .find_map(|other| column(other, &|_, _| true))
             };
             next.map(|(page, line)| (page, line, true))
         })
