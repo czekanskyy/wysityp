@@ -4258,7 +4258,7 @@ Przed *mocnym* słowem.\n\
         assert_eq!(hit.code.map(|c| (c.start, c.end)), Some((0, 16)));
     }
 
-    // covers: spec 0027 criterion 20, a link and its text
+    // covers: spec 0027 criterion 17, a link and its text
     #[test]
     fn a_click_on_link_text_answers_with_the_address_and_the_offset() {
         // `#link("https://typst.app")[` is 27 bytes.
@@ -4270,7 +4270,7 @@ Przed *mocnym* słowem.\n\
         assert!(hit.code.is_none());
     }
 
-    // covers: spec 0027 criterion 20, images and filled shapes
+    // covers: spec 0027 criterion 30, images and filled shapes
     #[test]
     fn a_click_on_an_image_or_a_filled_shape_answers_with_its_code() {
         let shape = Seen::new("#rect(width: 2cm, height: 1cm, fill: blue)\n");
@@ -4581,7 +4581,7 @@ Przed *mocnym* słowem.\n\
         source.find(needle).expect("the needle") as u32
     }
 
-    // covers: spec 0027 criterion 20, a number is on its line
+    // covers: spec 0027 criterion 22, a number is on its line
     #[test]
     fn a_heading_number_is_on_its_line_and_is_no_end() {
         let source = "#set heading(numbering: \"1.\")\n= Abc\n";
@@ -4592,7 +4592,7 @@ Przed *mocnym* słowem.\n\
         near(home.x, seen.glyph_at(a as usize).x);
     }
 
-    // covers: spec 0027 criterion 20, a big title over a small line
+    // covers: spec 0027 criterion 22, a big title over a small line
     #[test]
     fn a_small_line_under_a_big_one_is_its_own_line() {
         let source = "#text(30pt)[Tytul] \\\nAutor\n";
@@ -4602,7 +4602,7 @@ Przed *mocnym* słowem.\n\
         assert_eq!(home.offset, author);
     }
 
-    // covers: spec 0027 criterion 20, one line across a wide gap
+    // covers: spec 0027 criterion 22, one line across a wide gap
     #[test]
     fn a_line_pushed_apart_is_one_line() {
         let source = "Lewo #h(1fr) prawo\n";
@@ -4611,7 +4611,7 @@ Przed *mocnym* słowem.\n\
         assert_eq!(end.offset, find(source, "prawo") + 5);
     }
 
-    // covers: spec 0027 criterion 20, columns with a narrow gutter
+    // covers: spec 0027 criterion 22, columns with a narrow gutter
     #[test]
     fn columns_with_a_narrow_gutter_keep_their_own_lines() {
         let words = "aaaa bbbb ".repeat(120);
@@ -4669,7 +4669,7 @@ Przed *mocnym* słowem.\n\
         near(lit[0][0].y, next.baseline - 9.834);
     }
 
-    // covers: spec 0027 criterion 20, a header and a footer are no lines to go to
+    // covers: spec 0027 criterion 22, a header and a footer are no lines to go to
     #[test]
     fn a_header_and_a_footer_are_no_target_of_a_move_or_a_click_beside() {
         // The header is written apart from the page rule, so only the tag
@@ -4690,7 +4690,7 @@ Przed *mocnym* słowem.\n\
         assert!(hit.code.is_some(), "{hit:?}");
     }
 
-    // covers: spec 0027 criterion 20, ends in text written in the line
+    // covers: spec 0027 criterion 22, ends in text written in the line
     #[test]
     fn line_ends_are_in_the_text_written_on_the_line() {
         let source = "#let uwaga(b) = [Uwaga: #b]\n#uwaga[tresc]\n";
@@ -4719,7 +4719,7 @@ Przed *mocnym* słowem.\n\
         assert_eq!(offset_of(beside), Some(call + 5));
     }
 
-    // covers: spec 0027 criterion 20, one piece of one expression
+    // covers: spec 0027 criterion 22, one piece of one expression
     #[test]
     fn a_line_end_after_generated_words_is_at_their_right_edge() {
         let source = "Ala #lorem(3)\n";
@@ -4737,7 +4737,7 @@ Przed *mocnym* słowem.\n\
         near(place(&seen, find(source, "lorem")).x, first.x);
     }
 
-    // covers: spec 0027 criterion 20, up and down in one column
+    // covers: spec 0027 criterion 22, up and down in one column
     #[test]
     fn up_and_down_stay_in_their_column() {
         let source = "#set page(columns: 2)\naaa\n\nbbb\n#colbreak()\n#v(8pt)\nccc\n";
@@ -4752,7 +4752,7 @@ Przed *mocnym* słowem.\n\
         assert!((b..=b + 3).contains(&back.offset), "{back:?}");
     }
 
-    // covers: spec 0027 criterion 20, Home after many spaces
+    // covers: spec 0027 criterion 22, Home after many spaces
     #[test]
     fn line_start_works_after_any_number_of_trailing_spaces() {
         let source = format!("ab{}\n", " ".repeat(60));
@@ -5480,7 +5480,7 @@ Last words.
         found
     }
 
-    // covers: spec 0027 criteria 16 to 22, over one whole note
+    // covers: spec 0027 criteria 17 to 22, over one whole note
     #[test]
     fn a_whole_lecture_note_keeps_the_rules_of_places_and_moves() {
         // The note does break a compound word after its hyphen.
@@ -5640,7 +5640,7 @@ Last words.
     const HYPHEN: &str =
         "#set page(width: 100pt, height: 200pt, margin: 10pt)\nzz zz\\\naaaaaaaa biało-czerwony\n";
 
-    // covers: spec 0027 criterion 20, the hyphen Polish repeats
+    // covers: spec 0027 criterion 22, the hyphen Polish repeats
     #[test]
     fn a_hyphen_repeated_at_a_line_start_is_no_stop() {
         let source =
@@ -5811,7 +5811,7 @@ Last words.
         );
     }
 
-    // covers: spec 0027 criterion 16, inside a bare web address
+    // covers: spec 0027 criterion 17, inside a bare web address
     #[test]
     fn a_click_inside_a_bare_url_answers_inside_it() {
         let source = "Zobacz https://typst.app teraz\n";
@@ -5850,7 +5850,7 @@ Last words.
         }
     }
 
-    // covers: spec 0027 criterion 20, a break between words of two places
+    // covers: spec 0027 criterion 22, a break between words of two places
     #[test]
     fn words_from_a_definition_do_not_split_at_an_earlier_break() {
         let source = "#set page(columns: 2)\n#let k = [Uwaga:]\na\n#colbreak()\nb\n\n#k tekst\n";
@@ -5877,7 +5877,7 @@ Last words.
         assert_eq!(place(&seen, source.len() as u32).page, 2);
     }
 
-    // covers: spec 0027 criterion 20, a click inside a ligature
+    // covers: spec 0027 criterion 17, a click inside a ligature
     #[test]
     fn a_click_inside_a_ligature_answers_between_its_letters() {
         let source = "a fi\n";
@@ -6069,7 +6069,7 @@ Last words.
         );
     }
 
-    // covers: spec 0027 criterion 20, a word cut by the end of a page
+    // covers: spec 0027 criterion 22, a word cut by the end of a page
     #[test]
     fn a_hyphen_at_the_end_of_a_page_is_not_taken_for_a_repeated_one() {
         let word = "niezapominajkowy ".repeat(40);
@@ -6102,7 +6102,7 @@ Last words.
         near(end.x, hyphen.x + hyphen.width);
     }
 
-    // covers: spec 0027 criterion 16, a hyphen typed on its own
+    // covers: spec 0027 criterion 17, a hyphen typed on its own
     #[test]
     fn a_click_on_a_lone_hyphen_answers_in_it() {
         let source = "#set page(footer: [Stopka])\n#table(columns: 2, [a], [-])\n";

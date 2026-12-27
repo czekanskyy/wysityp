@@ -2483,7 +2483,7 @@ entrypoint = \"lib.typ\"
         assert_eq!(densities(&mut pictures), [1.015]);
     }
 
-    // covers: spec 0027 criterion 34, a folder closed during a lookup
+    // covers: spec 0027 criterion 44, a folder closed during a lookup
     #[test]
     fn a_lookup_answers_nothing_of_a_folder_closed_while_it_ran() {
         let dir = tempfile::tempdir().unwrap();
