@@ -1342,7 +1342,8 @@ impl<'a> Probe<'a> {
     fn met(&self, span: Span, within: usize, glyph: &str, right: bool) -> Option<Met> {
         let file = span.id()?;
         let range = if file == self.note {
-            let node = self.syntax.node(span)?;
+            // A number or a marker stands for no place of its own.
+            let node = self.syntax.node(span).filter(|node| !node.marker)?;
             if node.text {
                 let collector = Collector {
                     note: self.note,
