@@ -3354,6 +3354,24 @@ Przed *mocnym* słowem.\n\
         assert_eq!(offset_of(hit), Some(find(source, "dddd") + 4));
     }
 
+    // covers: spec 0027 criterion 18, neighbours written in the flow
+    #[test]
+    fn an_empty_line_is_placed_among_the_lines_of_the_body() {
+        let source = "#let uwaga(b) = [Uwaga: #b]\n\nAla\n\n#uwaga[x]\n";
+        let seen = Seen::new(source);
+        let ala = seen.glyph_at(find(source, "Ala\n") as usize);
+        let caret = place(&seen, 28);
+        assert!(baseline(caret) < ala.baseline, "{caret:?}");
+
+        let source = "#set page(height: 100pt, margin: 25pt, header: [Nag])\n\
+                      a\n\nb\n\nc\n\nd\n\ne\n\n";
+        let seen = Seen::new(source);
+        let e = seen.glyph_at(source.rfind('e').unwrap());
+        let caret = place(&seen, source.len() as u32);
+        assert_eq!(caret.page, e.page);
+        assert!(baseline(caret) > e.baseline, "{caret:?}");
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
