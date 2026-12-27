@@ -6136,4 +6136,17 @@ Last words.
         assert!(small.rects(&ranges[..2], 0, 0).is_some());
         assert!(small.rects(&ranges, 0, 0).is_none());
     }
+
+    // covers: spec 0027 criterion 22, the kept x over lines that do not overlap
+    #[test]
+    fn down_in_one_column_of_two_keeps_x_past_lines_that_do_not_overlap() {
+        let source = "#set page(columns: 2)\nWzor:\n\n$ E = m c^2 $\n\n\
+            Ten akapit wypełnia kilka całych wierszy kolumny, bo jest dość długi.\n";
+        let seen = Seen::new(source);
+        let start = place(&seen, 22);
+        let first = step(&seen, 22, MoveStep::Down, None);
+        near(first.x, start.x);
+        let second = step(&seen, first.offset, MoveStep::Down, Some(first.x));
+        near(second.x, start.x);
+    }
 }
