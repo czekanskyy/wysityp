@@ -4730,15 +4730,18 @@ Tekst po łamaniu strony.
             }
             last = Some(place);
 
-            // 5: a click there. A blank line draws nothing to click: there
-            // a click answers with an end of the nearest line (criterion 19).
+            // 5: a click there. Nothing is drawn on a blank line, on the line
+            // of a page break or after the last space of a line: there a
+            // click answers with an end of the nearest line (criterion 19).
             let start = source[..offset].rfind('\n').map_or(0, |at| at + 1);
-            let blank = source[start..]
-                .split('\n')
-                .next()
-                .is_some_and(|line| line.trim().is_empty());
+            let line = source[start..].split('\n').next().unwrap_or_default();
+            let trailing = source[..offset].ends_with(' ')
+                && matches!(source[offset..].split('\n').next(), Some("" | "\\"));
+            let blank = line.trim().is_empty() || line.starts_with("#pagebreak") || trailing;
             let y = place.y + place.height * 0.5;
-            let hit = shown.hit(place.page, place.x, y);
+            // A hair to the right: the caret's x is rounded from the edge of
+            // its letter, and may fall just short of it.
+            let hit = shown.hit(place.page, place.x + 0.01, y);
             match hit.and_then(|hit| hit.offset) {
                 _ if blank => {}
                 None => found.push(format!(
