@@ -5615,4 +5615,16 @@ Last words.
             assert!(met, "{equation}");
         }
     }
+
+    // covers: spec 0027 criterion 22, columns that start at one height
+    #[test]
+    fn up_and_down_go_through_a_column_that_starts_at_the_same_height() {
+        let source = "#set page(columns: 2)\na\n#colbreak()\nb\n\nc\n";
+        let seen = Seen::new(source);
+        let (a, b) = (find(source, "a\n#"), find(source, "b\n\n"));
+        let down = step(&seen, a, MoveStep::Down, None);
+        assert!((b..=b + 1).contains(&down.offset), "{down:?}");
+        let up = step(&seen, b, MoveStep::Up, None);
+        assert!((a..=a + 1).contains(&up.offset), "{up:?}");
+    }
 }
