@@ -5627,4 +5627,14 @@ Last words.
         let up = step(&seen, b, MoveStep::Up, None);
         assert!((a..=a + 1).contains(&up.offset), "{up:?}");
     }
+
+    // covers: spec 0027 criterion 18, a blank line between two page breaks
+    #[test]
+    fn a_blank_line_between_two_page_breaks_is_on_the_page_between() {
+        let seen = Seen::new("a\n#pagebreak()\n\n#pagebreak()\nb\n");
+        let caret = place(&seen, 15);
+        assert_eq!(caret.page, 1);
+        near(caret.x, LEFT);
+        assert!(caret.y < 100.0, "{caret:?}");
+    }
 }
