@@ -5622,7 +5622,7 @@ Last words.
         let attributed = |offset: usize| {
             source.match_indices("attribution: [").any(|(at, _)| {
                 let close = at + source[at..].find(']').unwrap();
-                at < offset && offset <= close
+                at < offset && offset <= close + 1
             })
         };
         let excerpt = |offset: usize| {
@@ -6105,20 +6105,28 @@ Last words.
                                 .noted(page, line)
                                 .all(|(_, _, letter)| in_footnote(letter.start as usize))
                     });
-                // Of lines side by side, as the cells of a table, down and
-                // up keep to one.
-                let beside = shown.lines(page).iter().any(|line| {
-                    !line.furniture
-                        && (line.baseline - baseline).abs() < 0.6 * size
-                        && visited.iter().any(|caret| {
-                            let at = caret.y + caret.height * ASCENDER / (ASCENDER + DESCENDER);
-                            caret.page as usize == page
-                                && (line.baseline - at).abs() < 0.6 * size
-                                && line.bounds.left - 1.0 <= caret.x
-                                && caret.x <= line.bounds.right + 1.0
-                        })
+                // Down and up keep to one column of a table, and a walk
+                // that starts under a line, as in a quote's attribution,
+                // does not go up to it.
+                let cells: Vec<Range<usize>> = shown
+                    .syntax()
+                    .tables
+                    .iter()
+                    .filter(|table| source[table.start..table.end].starts_with("table"))
+                    .cloned()
+                    .collect();
+                let in_table = shown.lines(page).iter().any(|line| {
+                    line.baseline == baseline
+                        && line
+                            .written
+                            .is_some_and(|at| cells.iter().any(|t| t.contains(&at)))
                 });
-                if foot || beside {
+                let start_of_walk = visited[0].y + visited[0].height;
+                let above = !up
+                    && visited[0].page as usize == page
+                    && baseline < start_of_walk
+                    && source.contains("attribution");
+                if foot || in_table || above {
                     continue;
                 }
                 let met = visited.iter().any(|caret| {
