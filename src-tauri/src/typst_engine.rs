@@ -479,10 +479,15 @@ impl Engine {
             .ok_or(AppError::StaleRevision)
     }
 
-    /// Answer from the shown document of this revision.
+    /// Answer from the shown document of this revision, when it still is the
+    /// shown one by then: its folder may close while the answer is made.
     fn on_shown<T>(&self, revision: u32, answer: impl FnOnce(&Shown) -> T) -> AppResult<T> {
         let shown = self.current(revision)?;
-        Ok(answer(&shown))
+        let answer = answer(&shown);
+        self.shown()
+            .filter(|now| Arc::ptr_eq(now, &shown))
+            .map(|_| answer)
+            .ok_or(AppError::StaleRevision)
     }
 
     /// The document the last successful typeset compiled.
@@ -513,9 +518,10 @@ impl Engine {
         pages: &[u32],
         density: f64,
     ) -> AppResult<PagePictures> {
-        let shown = self.current(revision)?;
-        let pages = page_pixels::chosen(pages, shown.document.pages().len());
-        let drawn = self.draw(&shown.document, &pages, density, &[]);
+        let drawn = self.on_shown(revision, |shown| {
+            let pages = page_pixels::chosen(pages, shown.document.pages().len());
+            self.draw(&shown.document, &pages, density, &[])
+        })?;
         Ok(PagePictures {
             revision,
             patches: drawn.patches,
@@ -541,7 +547,7 @@ impl Engine {
 
     /// What a click on the shown page leads to.
     pub fn page_hit(&self, revision: u32, page: u32, x: f64, y: f64) -> AppResult<Option<PageHit>> {
-        Ok(self.current(revision)?.hit(page, x, y))
+        self.on_shown(revision, |shown| shown.hit(page, x, y))
     }
 
     /// Where a note offset is on the shown page.
@@ -551,7 +557,7 @@ impl Engine {
         offset: u32,
         near: Option<&PagePlace>,
     ) -> AppResult<PageCaret> {
-        Ok(self.current(revision)?.caret(offset, near))
+        self.on_shown(revision, |shown| shown.caret(offset, near))
     }
 
     /// The caret after one step by the lines of the shown page.
@@ -563,7 +569,7 @@ impl Engine {
         x: Option<f64>,
         near: Option<&PagePlace>,
     ) -> AppResult<PageMove> {
-        Ok(self.current(revision)?.step(offset, step, x, near))
+        self.on_shown(revision, |shown| shown.step(offset, step, x, near))
     }
 
     /// The selection rectangles of each range on the shown pages.
@@ -574,9 +580,7 @@ impl Engine {
         first: u32,
         last: u32,
     ) -> AppResult<Vec<Vec<PageRect>>> {
-        let shown = self.current(revision)?;
-        shown
-            .rects(ranges, first, last)
+        self.on_shown(revision, |shown| shown.rects(ranges, first, last))?
             .ok_or(AppError::TooManyRects)
     }
 
