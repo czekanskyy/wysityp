@@ -312,6 +312,8 @@ struct Run {
     furniture: bool,
     /// The place of an empty item or heading, which draws nothing.
     empty: bool,
+    /// Its letters count their own bytes, not those of their whole node.
+    text: bool,
 }
 
 /// One letter. A page can hold a great many, so it stays small.
@@ -642,6 +644,25 @@ impl Sheet {
         marks
     }
 
+    /// A hyphen that Typst repeats at the start of a line, as Polish does,
+    /// stands for the end of that line, so the letter drawn after it starts
+    /// before it. It is no place of the note.
+    fn drop_repeated_hyphens(&mut self) {
+        let mut next: Option<u32> = None;
+        for index in (0..self.letters.len()).rev() {
+            let letter = self.letters[index];
+            let run = &mut self.runs[letter.run as usize];
+            if run.origin != Origin::Note {
+                continue;
+            }
+            if letter.added() && next.is_some_and(|next| next < letter.start) {
+                run.origin = Origin::Generated;
+                continue;
+            }
+            next = Some(letter.start);
+        }
+    }
+
     /// Give an empty item or heading a place of its own.
     fn empty(
         &mut self,
@@ -678,6 +699,7 @@ impl Sheet {
             placed: true,
             furniture: false,
             empty: true,
+            text: false,
         };
         self.letters.push(Letter {
             x: local.x.to_pt() as f32,
@@ -780,6 +802,8 @@ struct Node {
     text: bool,
     /// A node whose own glyphs are a number or a marker, not its text.
     marker: bool,
+    /// White space between words or lines.
+    gap: bool,
 }
 
 /// Everything the lookups ask of the tree, in one walk of it.
@@ -792,6 +816,10 @@ fn index(node: &LinkedNode, syntax: &mut Syntax) {
         start: range.start as u32,
         end: range.end as u32,
         text: matches!(node.kind(), SyntaxKind::Text | SyntaxKind::MathText),
+        gap: matches!(
+            node.kind(),
+            SyntaxKind::Space | SyntaxKind::Parbreak | SyntaxKind::Linebreak
+        ),
         marker: matches!(
             node.kind(),
             SyntaxKind::Heading
@@ -973,6 +1001,12 @@ fn code_ranges(markup: &LinkedNode, found: &mut Vec<Range<usize>>) {
     }
 }
 
+/// Whether these glyphs are one hyphen on its own, as Typst draws the one it
+/// adds at a line break.
+fn alone_hyphen(text: &TextItem) -> bool {
+    text.glyphs.len() == 1 && matches!(text.text.as_str(), "-" | "\u{ad}")
+}
+
 fn finite(t: Transform) -> bool {
     [t.sx.get(), t.ky.get(), t.kx.get(), t.sy.get()]
         .into_iter()
@@ -1060,6 +1094,7 @@ impl Collector<'_> {
             placed: false,
             furniture: false,
             empty: false,
+            text: false,
         };
         let first = self.sheet.runs.len() as u32;
         self.sheet.fonts.push((first, text.font.clone()));
@@ -1083,6 +1118,7 @@ impl Collector<'_> {
                         if found.marker {
                             run.origin = Origin::Generated;
                         }
+                        run.text = found.text;
                         run.direct = !self.syntax.in_code(start);
                         run.placed = self.syntax.placed(start);
                         run.furniture |= self.syntax.in_furniture(start);
@@ -1095,6 +1131,12 @@ impl Collector<'_> {
             let (start, end) = match node {
                 Some(node) if node.text => {
                     self.part(node, usize::from(within), &text.text[glyph.range()])
+                }
+                // The hyphen of a break, drawn alone, can take the span of
+                // the space where its line ends.
+                Some(node) if node.gap && alone_hyphen(text) => {
+                    let at = (node.start + u32::from(within)).min(node.end);
+                    (at, at)
                 }
                 Some(node) => (node.start, node.end),
                 None => (0, 0),
@@ -1220,6 +1262,9 @@ struct Probe<'a> {
     letter: Option<Met>,
     other: Option<Met>,
     link: Option<&'a Destination>,
+    /// The offset of the hyphen of a break under the click, until the text
+    /// after it tells whether it starts a line.
+    hyphen: Option<usize>,
     /// What is left of [`MAX_WALKED`].
     left: usize,
 }
@@ -1314,6 +1359,17 @@ impl<'a> Probe<'a> {
 
     /// `point` is counted from the start of the baseline of the text.
     fn text_item(&mut self, point: Point, text: &TextItem) {
+        if let Some(at) = self.hyphen
+            && let Some(glyph) = text.glyphs.first()
+            && let Some(drawn) = text.text.get(glyph.range())
+            && let Some(next) = self.met(glyph.span.0, usize::from(glyph.span.1), drawn, false)
+            && next.file == self.note
+        {
+            self.hyphen = None;
+            if next.range.start < at {
+                self.letter = None;
+            }
+        }
         let metrics = text.font.metrics();
         let (x, y) = (point.x.to_pt(), point.y.to_pt());
         if y < -metrics.ascender.at(text.size).to_pt()
@@ -1329,6 +1385,12 @@ impl<'a> Probe<'a> {
                 let right = x > left + width / 2.0;
                 let drawn = &text.text[glyph.range()];
                 let met = self.met(span, usize::from(within), drawn, right);
+                if let Some(met) = &met
+                    && alone_hyphen(text)
+                    && met.file == self.note
+                {
+                    self.hyphen = Some(met.range.start);
+                }
                 self.letter = met.or(self.letter.take());
             }
             left += width;
@@ -1449,6 +1511,7 @@ impl Shown {
                 let mut sheet = std::mem::take(&mut collector.sheet);
                 let bodies = std::mem::take(&mut collector.bodies);
                 let found = std::mem::take(&mut collector.headings);
+                sheet.drop_repeated_hyphens();
                 let marks = if bodies.is_empty() && found.is_empty() {
                     Vec::new()
                 } else {
@@ -1547,6 +1610,14 @@ impl Shown {
         }
     }
 
+    /// How far the caret is from this point, the page first.
+    fn away(caret: &CaretPlace, near: &PagePlace) -> (u32, f64) {
+        let y = (caret.y - near.y)
+            .max(near.y - caret.y - caret.height)
+            .max(0.0);
+        (caret.page.abs_diff(near.page), (caret.x - near.x).hypot(y))
+    }
+
     /// The place drawn from exactly this offset.
     fn exact(&self, offset: usize, near: Option<&PagePlace>) -> Option<Derived> {
         let (mut starting, mut inside, mut ending) = (Vec::new(), Vec::new(), Vec::new());
@@ -1560,13 +1631,13 @@ impl Shown {
                 ending.push(spot);
             }
         }
-        if let Some(spot) = self.choose(&starting, near) {
-            // The place of a break is before the next line's first letter
-            // and after the hyphen.
+        // The place of a break is before the next line's first letter and
+        // after the hyphen.
+        let start = |spot: Spot| {
             let part = if self.item(spot).1.added() { 1.0 } else { 0.0 };
-            return Some((self.caret_on(spot, part), Some(spot)));
-        }
-        if let Some(spot) = self.choose(&inside, near) {
+            (self.caret_on(spot, part), Some(spot))
+        };
+        let within = |spot: Spot| {
             let range = self.item(spot).1.range();
             let text = self.text().as_bytes();
             // Characters, not bytes: count the bytes that start one.
@@ -1577,10 +1648,33 @@ impl Shown {
                     .count()
             };
             let part = chars(range.start..offset) as f64 / chars(range.clone()).max(1) as f64;
-            return Some((self.caret_on(spot, part), Some(spot)));
-        }
-        self.choose(&ending, near)
-            .map(|spot| (self.caret_on(spot, 1.0), Some(spot)))
+            (self.caret_on(spot, part), Some(spot))
+        };
+        let end = |spot: Spot| (self.caret_on(spot, 1.0), Some(spot));
+        let Some(near) = near else {
+            return self
+                .choose(&starting, None)
+                .map(start)
+                .or_else(|| self.choose(&inside, None).map(within))
+                .or_else(|| self.choose(&ending, None).map(end));
+        };
+        // A break with no space has one offset and two places, so all count.
+        // The caret before an added hyphen is not one of them: the hyphen
+        // stands for the break, and the caret goes after it.
+        ending.retain(|&(page, index)| {
+            let after = self.sheets()[page].letters.get(index + 1);
+            !after.is_some_and(|after| after.added() && after.range().start == offset)
+        });
+        starting
+            .into_iter()
+            .map(start)
+            .chain(inside.into_iter().map(within))
+            .chain(ending.into_iter().map(end))
+            .min_by(|a, b| {
+                Self::away(&a.0, near)
+                    .partial_cmp(&Self::away(&b.0, near))
+                    .unwrap_or(Ordering::Equal)
+            })
     }
 
     /// The letters of the note on a line, without its wrapping spaces.
@@ -1895,6 +1989,7 @@ impl Shown {
             letter: None,
             other: None,
             link: None,
+            hyphen: None,
             left: self.budget,
         };
         probe.frame(&sheet.frame, Transform::identity());
@@ -4381,7 +4476,8 @@ Tekst po łamaniu strony.
     // covers: spec 0027 criterion 20, the hyphen Polish repeats
     #[test]
     fn a_hyphen_repeated_at_a_line_start_is_no_stop() {
-        let source = format!("#set text(lang: \"pl\")\n{HYPHEN}").replace("wony", "wony i dalej dalej");
+        let source =
+            format!("#set text(lang: \"pl\")\n{HYPHEN}").replace("wony", "wony i dalej dalej");
         let seen = Seen::new(&source);
         let c = find(&source, "czerwony");
         let (b, first) = (
