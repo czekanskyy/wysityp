@@ -389,17 +389,41 @@ impl Sheet {
         em * f64::from(self.run(letter).size)
     }
 
-    /// The right edge and baseline of the generated text on the line that
-    /// starts at this height, such as a marker. `marks` are the generated
-    /// letters of the page as baseline, left and right, by baseline.
-    fn marker(marks: &[(f64, f64, f64)], top: f64) -> Option<(f64, f64)> {
+    /// The right edge and baseline of the generated text beside a place on
+    /// the line that starts at this height: the number that starts at a
+    /// heading, or the marker that ends just before an item. `marks` are the
+    /// generated letters of the page as baseline, left and right, by
+    /// baseline.
+    fn marker(
+        marks: &[(f64, f64, f64)],
+        (x, top): (f64, f64),
+        numbered: bool,
+    ) -> Option<(f64, f64)> {
         let wanted = top + CAP_HEIGHT * SIZE;
         let from = marks.partition_point(|mark| mark.0 < wanted - SIZE * 0.6);
-        marks[from..]
+        let mut beside: Vec<(f64, f64, f64)> = marks[from..]
             .iter()
             .take_while(|mark| mark.0 <= wanted + SIZE * 0.6)
-            .map(|&(baseline, _, right)| (right, baseline))
-            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .copied()
+            .collect();
+        if !numbered {
+            return beside
+                .into_iter()
+                .filter(|&(_, _, right)| right <= x + 1.0 && right >= x - 3.0 * SIZE)
+                .map(|(baseline, _, right)| (right, baseline))
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+        }
+        // A number goes on for as long as its letters touch.
+        beside.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let mut found = None;
+        let mut reach = x + 2.0 * SIZE;
+        for (baseline, left, right) in beside {
+            if left >= x - 1.0 && left <= reach {
+                reach = right + 0.5 * SIZE;
+                found = Some((right, baseline));
+            }
+        }
+        found
     }
 
     fn marks(&self) -> Vec<(f64, f64, f64)> {
@@ -434,7 +458,7 @@ impl Sheet {
         let top = place.y.to_pt();
         let mut x = place.x.to_pt();
         let mut baseline = top + CAP_HEIGHT * size;
-        if let Some((right, line)) = Self::marker(marks, top) {
+        if let Some((right, line)) = Self::marker(marks, (x, top), numbered) {
             baseline = line;
             // A heading's place is left of its number.
             if numbered && right > x {
