@@ -3,6 +3,7 @@
 //! Offsets are UTF 8 bytes in the compiled source, lengths are points and
 //! page numbers count from 0.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -221,6 +222,8 @@ const LOOK_BACK: usize = 64;
 /// millions. The 30 page fixture has 64,000 letters: this is sixteen times
 /// as much, and about 20 MB of letters.
 const MAX_WALKED: usize = 1 << 20;
+/// The most curve segments a stroke may have to be a click target.
+const MAX_SEGMENTS: usize = 10_000;
 /// The text size of an empty note.
 const SIZE: f64 = 11.0;
 /// The longest stroke width and side, in points, a click is tested against.
@@ -1815,9 +1818,12 @@ fn inside(point: Point, at: Point, size: Size) -> bool {
 /// expansion has no bound.
 fn under_shape(shape: &Shape, point: Point) -> bool {
     let curve = || match &shape.geometry {
-        Geometry::Line(to) => Curve(vec![CurveItem::Move(Point::zero()), CurveItem::Line(*to)]),
-        Geometry::Rect(size) => Curve::rect(*size),
-        Geometry::Curve(curve) => curve.clone(),
+        Geometry::Line(to) => Cow::Owned(Curve(vec![
+            CurveItem::Move(Point::zero()),
+            CurveItem::Line(*to),
+        ])),
+        Geometry::Rect(size) => Cow::Owned(Curve::rect(*size)),
+        Geometry::Curve(curve) => Cow::Borrowed(curve),
     };
     if shape.fill.is_some() {
         let filled = match &shape.geometry {
@@ -1833,6 +1839,9 @@ fn under_shape(shape: &Shape, point: Point) -> bool {
         return false;
     };
     let curve = curve();
+    if curve.0.len() > MAX_SEGMENTS {
+        return false;
+    }
     let bounds = curve.bbox(None);
     // A miter reaches this far from the curve at most.
     let reach = stroke.thickness * stroke.miter_limit.get().max(1.0);
