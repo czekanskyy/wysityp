@@ -324,15 +324,35 @@ fn map_diagnostic(world: &NoteWorld, diagnostic: &SourceDiagnostic) -> RenderDia
     }
 }
 
+/// A folder as one text, whatever its case, its separators or a verbatim
+/// prefix: the rule of `settings::same_folder_path`, which this module cannot
+/// use.
+fn folder_key(path: &Path) -> String {
+    let forward = path.to_string_lossy().replace('\\', "/");
+    let lower = forward.to_ascii_lowercase();
+    let plain = match lower.strip_prefix("//?/unc/") {
+        Some(share) => format!("//{share}"),
+        None => lower.strip_prefix("//?/").unwrap_or(&lower).to_string(),
+    };
+    plain.trim_end_matches('/').to_string()
+}
+
 /// The last typeset document and the folders closed since the app started.
 #[derive(Default)]
 struct ShownSlot {
     /// The document, with the folder it was compiled in.
-    page: Option<(PathBuf, Arc<Shown>)>,
+    page: Option<(String, Arc<Shown>)>,
     /// How many folders were closed.
     closes: u64,
     /// The count at the last close of each folder.
-    closed: HashMap<PathBuf, u64>,
+    closed: HashMap<String, u64>,
+}
+
+impl ShownSlot {
+    /// Whether the folder was closed after this ticket was taken.
+    fn closed_since(&self, folder: &str, ticket: u64) -> bool {
+        self.closed.get(folder).is_some_and(|&at| at > ticket)
+    }
 }
 
 /// One engine for the app. It holds the font set and the world for the
@@ -475,8 +495,9 @@ impl Engine {
         let mut slot = self.slot();
         slot.closes += 1;
         let closes = slot.closes;
-        slot.closed.insert(folder.to_path_buf(), closes);
-        slot.page.take_if(|(root, _)| root == folder);
+        let folder = folder_key(folder);
+        slot.page.take_if(|(root, _)| *root == folder);
+        slot.closed.insert(folder, closes);
     }
 
     /// Whole pictures of shown pages, drawn without a compile.
@@ -638,8 +659,9 @@ impl Engine {
                 }
                 let mut slot = self.slot();
                 // Its folder may have closed while this compiled.
-                if slot.closed.get(root).is_none_or(|&at| at <= ticket) {
-                    slot.page = Some((root.to_path_buf(), shown));
+                let folder = folder_key(root);
+                if !slot.closed_since(&folder, ticket) {
+                    slot.page = Some((folder, shown));
                 }
             }
             Err(errors) => {
@@ -663,6 +685,10 @@ impl Engine {
         }
         comemo::evict(30);
         self.put_world(world)?;
+        // Nothing of a closed folder goes back to the page.
+        if self.slot().closed_since(&folder_key(root), ticket) {
+            return Err(AppError::StaleRevision);
+        }
         result.timings.compile_ms = compile_ms;
         result.timings.total_ms = millis(started.elapsed());
         Ok(result)
