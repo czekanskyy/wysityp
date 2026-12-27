@@ -1918,6 +1918,9 @@ struct Side {
     /// The caret before it and after it.
     left: CaretPlace,
     right: CaretPlace,
+    /// Its place in the order of drawing on its page: the letter, or the
+    /// count of letters drawn before a picture.
+    drawn: usize,
     /// The baseline that lines below it, or above it, are counted from.
     above: f64,
     below: f64,
@@ -2498,6 +2501,7 @@ impl Shown {
         Side {
             page: spot.0,
             spot: Some(spot),
+            drawn: spot.1,
             left: self.caret_on(spot, 0.0),
             right: self.caret_on(spot, 1.0),
             above: baseline,
@@ -2517,6 +2521,7 @@ impl Shown {
         Side {
             page,
             spot: None,
+            drawn: picture.after,
             left: at(around.left),
             right: at(around.right),
             above: around.bottom,
@@ -2590,19 +2595,31 @@ impl Shown {
             };
         };
         let step = f64::from(nth as u32 + 1);
-        match (prev, next) {
-            (Some(prev), next) => {
-                let above = prev.above;
+        // What the line counts from: the one before it in the source, or
+        // lower down what was drawn there for something else.
+        let low = self.lowest(offset, prev.as_ref(), next.as_ref());
+        let from = match (&prev, low) {
+            (Some(prev), Some(low)) if (low.0, low.1) > (prev.page, prev.above) => Some(low),
+            (Some(prev), _) => Some((prev.page, prev.above, prev.around)),
+            // With nothing before it, only what is on the page of what
+            // follows and above it: a page break can lie between.
+            (None, low) => low.filter(|low| {
+                next.as_ref()
+                    .is_some_and(|next| low.0 == next.page && low.1 < next.below)
+            }),
+        };
+        match (from, next) {
+            (Some((page, above, around)), next) => {
                 let below = next
-                    .filter(|next| next.page == prev.page)
+                    .filter(|next| next.page == page)
                     .map(|next| next.below)
                     .filter(|&below| below > above);
                 let baseline = match below {
                     Some(below) => above + (below - above) * step / f64::from(count as u32 + 1),
                     None => above + LINE * size * step,
                 };
-                let left = self.blank_left(offset, prev.page, prev.around, above);
-                self.caret_at(prev.page, left, baseline, size)
+                let left = self.blank_left(offset, page, around, above);
+                self.caret_at(page, left, baseline, size)
             }
             (None, Some(next)) => {
                 let below = next.below;
@@ -2615,6 +2632,92 @@ impl Shown {
             }
             (None, None) => self.top_left(0, nth),
         }
+    }
+
+    /// The lowest letter or picture, on the page of the last one, among what
+    /// the outermost call that holds `prev` drew and what was drawn after
+    /// `prev` and before `next`, as the entries of an outline are. A call
+    /// that holds the offset too is not asked, nor are footnotes and
+    /// furniture. The page, the baseline or bottom edge, and the box.
+    fn lowest(
+        &self,
+        offset: usize,
+        prev: Option<&Side>,
+        next: Option<&Side>,
+    ) -> Option<(usize, f64, Bounds)> {
+        // The outermost call or equation that holds a neighbour.
+        let holding = |side: &Side| {
+            let source = self.note_source()?;
+            // A picture stands at an end of its call.
+            let cursor = if side.spot.is_some() {
+                typst::syntax::Side::After
+            } else {
+                typst::syntax::Side::Before
+            };
+            let mut node = LinkedNode::new(source.root()).leaf_at(side.source, cursor);
+            let mut held = None;
+            while let Some(inner) = node {
+                if matches!(inner.kind(), SyntaxKind::FuncCall | SyntaxKind::Equation)
+                    && !inner.range().contains(&offset)
+                {
+                    held = Some(inner.range());
+                }
+                node = inner.parent().cloned();
+            }
+            held
+        };
+        let (mine, theirs) = (prev.and_then(holding), next.and_then(holding));
+        // In the order of drawing: a letter, or a picture before it.
+        let after = prev.map(|prev| (prev.page, prev.drawn));
+        let before = next.map(|next| (next.page, next.drawn));
+        let drawn_between = |at: (usize, usize)| {
+            after.is_none_or(|after| after < at) && before.is_some_and(|before| at < before)
+        };
+        let inside = |held: &Option<Range<usize>>, start: usize| {
+            held.as_ref().is_some_and(|held| held.contains(&start))
+        };
+        let mut found = Vec::new();
+        for (page, sheet) in self.sheets().iter().enumerate() {
+            for (index, letter) in sheet.letters.iter().enumerate() {
+                let run = sheet.run(letter);
+                let start = letter.start as usize;
+                let noted = run.origin == Origin::Note;
+                let outside = run.furniture
+                    || run.origin == Origin::Generated
+                    || noted && self.syntax().footnoted(start, offset);
+                // What is drawn of the next neighbour is not before it.
+                if !outside
+                    && !(noted && inside(&theirs, start))
+                    && (noted && inside(&mine, start) || drawn_between((page, index)))
+                {
+                    let bounds = run.bounds(letter);
+                    found.push((page, run.baseline_at(letter.x), bounds));
+                }
+            }
+            for picture in &sheet.pictures {
+                let start = picture.source.as_ref().map(|source| source.start);
+                let outside = picture.furniture
+                    || start.is_some_and(|start| self.syntax().footnoted(start, offset));
+                if !outside
+                    && !start.is_some_and(|start| inside(&theirs, start))
+                    && (start.is_some_and(|start| inside(&mine, start))
+                        || drawn_between((page, picture.after)))
+                {
+                    let bounds = picture.bounds();
+                    found.push((page, bounds.bottom, bounds));
+                }
+            }
+        }
+        let &(page, _, last) = found.last()?;
+        // In columns the last one tells the column too.
+        let middle = self.document.pages().get(page)?.frame.width().to_pt() / 2.0;
+        let columned = self.syntax().columned;
+        found
+            .into_iter()
+            .filter(|&(at, _, bounds)| {
+                at == page && (!columned || (bounds.left < middle) == (last.left < middle))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// Where a blank line starts: with the lines of the block that holds it,
