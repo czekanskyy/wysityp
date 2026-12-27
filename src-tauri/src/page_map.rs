@@ -2533,15 +2533,22 @@ impl Shown {
     fn after_written(&self, prev: Spot, gap: &str) -> CaretPlace {
         let mut caret = self.caret_on(prev, 1.0);
         let written = gap.trim_end();
-        if !written.is_empty()
-            && let Some(line) = self.line_of(prev)
+        if written.is_empty() {
+            return caret;
+        }
+        if let Some(line) = self.line_of(prev)
             && line.right > caret.x + 0.5
         {
+            caret.x = line.right;
+        }
+        // The spaces after what is written are not drawn: their width is
+        // added, for those on the line of the letter.
+        if !gap.contains('\n') {
             let (_, letter) = self.item(prev);
             let spaces = (gap.len() - written.len()) as f64;
             let width = self.document.pages().get(prev.0);
             let width = width.map_or(f64::MAX, |sheet| sheet.frame.width().to_pt());
-            caret.x = (line.right + spaces * self.sheets()[prev.0].space(letter)).min(width);
+            caret.x = (caret.x + spaces * self.sheets()[prev.0].space(letter)).min(width);
         }
         caret
     }
