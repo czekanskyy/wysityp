@@ -6146,4 +6146,21 @@ Last words.
         let second = step(&seen, first.offset, MoveStep::Down, Some(first.x));
         near(second.x, start.x);
     }
+
+    // covers: spec 0027 criterion 22, a blank line at the bottom of a column
+    #[test]
+    fn down_from_a_blank_line_before_a_column_break_goes_to_the_next_column() {
+        let source = "#set page(columns: 2)\naaaa\n\n#colbreak()\ndddd\n";
+        let seen = Seen::new(source);
+        let d = seen.glyph_at(find(source, "dddd") as usize);
+        let moved = step(&seen, 27, MoveStep::Down, None);
+        let first = find(source, "dddd");
+        assert!(
+            (first..=first + 4).contains(&moved.offset),
+            "{}",
+            moved.offset
+        );
+        let caret = moved.place.expect("a place");
+        assert!(caret.x >= d.x - 0.05, "{caret:?}");
+    }
 }
