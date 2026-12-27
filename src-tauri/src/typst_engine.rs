@@ -479,6 +479,12 @@ impl Engine {
             .ok_or(AppError::StaleRevision)
     }
 
+    /// Answer from the shown document of this revision.
+    fn on_shown<T>(&self, revision: u32, answer: impl FnOnce(&Shown) -> T) -> AppResult<T> {
+        let shown = self.current(revision)?;
+        Ok(answer(&shown))
+    }
+
     /// The document the last successful typeset compiled.
     #[cfg(test)]
     pub fn shown_document(&self) -> Option<Arc<PagedDocument>> {
@@ -2468,6 +2474,20 @@ entrypoint = \"lib.typ\"
         assert!(again.patches[0].base.is_some());
         pictures.draw(&first, &[0], 1.0, &[]);
         assert_eq!(densities(&mut pictures), [1.0, 1.015]);
+        // The same picture asked whole, as for a page that lost it.
+        pictures.draw(&first, &[0], 1.0, &[]);
+        assert_eq!(densities(&mut pictures), [1.015]);
+    }
+
+    // covers: spec 0027 criterion 34, a folder closed during a lookup
+    #[test]
+    fn a_lookup_answers_nothing_of_a_folder_closed_while_it_ran() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        typed(&engine, dir.path(), &request("a", 1, 1.0));
+        assert!(engine.on_shown(1, |_| ()).is_ok());
+        let late = engine.on_shown(1, |_| engine.close_folder(dir.path()));
+        assert!(matches!(late, Err(AppError::StaleRevision)), "{late:?}");
     }
 
     // covers: spec 0027 criterion 51
