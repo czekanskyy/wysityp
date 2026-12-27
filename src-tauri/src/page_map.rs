@@ -5113,4 +5113,25 @@ Tekst po łamaniu strony.
         let seen = Seen::new(source);
         assert_eq!(place(&seen, source.len() as u32).page, 2);
     }
+
+    // covers: spec 0027 criterion 20, a click inside a ligature
+    #[test]
+    fn a_click_inside_a_ligature_answers_between_its_letters() {
+        let source = "a fi\n";
+        let seen = Seen::new(source);
+        let fi = seen.glyph_at(2);
+        assert_eq!(fi.text, "fi", "no ligature");
+        let hit = seen.click_at(0, fi.x + fi.width * 0.45, fi.baseline - 3.0);
+        assert_eq!(offset_of(hit), Some(3));
+    }
+
+    // covers: spec 0027 criterion 22, Home on a line that draws nothing
+    #[test]
+    fn line_start_and_end_stay_on_an_empty_line() {
+        let source = "= Abc\n\nDalej\n";
+        let seen = Seen::new(source);
+        for way in [MoveStep::LineStart, MoveStep::LineEnd] {
+            assert_eq!(step(&seen, 6, way, None).offset, 6);
+        }
+    }
 }
