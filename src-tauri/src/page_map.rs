@@ -3272,6 +3272,35 @@ Przed *mocnym* słowem.\n\
         assert!(hit.code.is_some(), "{hit:?}");
     }
 
+    // covers: spec 0027 criterion 20, ends in text written in the line
+    #[test]
+    fn line_ends_are_in_the_text_written_on_the_line() {
+        let source = "#let uwaga(b) = [Uwaga: #b]\n#uwaga[tresc]\n";
+        let seen = Seen::new(source);
+        let call = find(source, "#uwaga[");
+        let inside = find(source, "tresc");
+        let home = step(&seen, inside + 2, MoveStep::LineStart, None);
+        assert!(home.offset == call || home.offset == inside, "{home:?}");
+        near(home.x, LEFT);
+
+        let source = "#let imie = \"Jan\"\nAla #imie\n\nDalej\n";
+        let seen = Seen::new(source);
+        let call = find(source, "#imie\n");
+        let end = step(&seen, call - 3, MoveStep::LineEnd, None);
+        assert_eq!(end.offset, call + 5);
+        let jan = seen
+            .glyphs()
+            .into_iter()
+            .filter(|glyph| glyph.text == "n")
+            .map(|glyph| glyph.x + glyph.width)
+            .next()
+            .expect("the n of Jan");
+        near(end.x, jan);
+        // A click right of the line, and up from the line below.
+        let beside = seen.click_at(0, 400.0, 75.0);
+        assert_eq!(offset_of(beside), Some(call + 5));
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
