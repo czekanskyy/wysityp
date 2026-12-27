@@ -2937,7 +2937,7 @@ impl Shown {
                 let up = step == MoveStep::Up;
                 let target = self.line_beyond(up, page, (from.x, baseline), current, stay.x);
                 match target {
-                    Some((other, line)) => {
+                    Some((other, line, crossed)) => {
                         let stop = self
                             .stops(other, line)
                             .into_iter()
@@ -2948,12 +2948,7 @@ impl Shown {
                         let mut moved = on(other, line, stop);
                         // The place kept from a column is none of the next
                         // one: from there on the caret keeps to where it is.
-                        let left = current.map(|at| &lines[at]).is_some_and(|current| {
-                            other == page
-                                && (line.bounds.left > current.bounds.right
-                                    || current.bounds.left > line.bounds.right)
-                        });
-                        if left && self.syntax().columned {
+                        if crossed && other == page && self.syntax().columned {
                             moved.x = moved.place.map_or(moved.x, |place| place.x);
                         }
                         moved
@@ -2985,6 +2980,7 @@ impl Shown {
     /// place. Else the page goes on in another column: the next line drawn
     /// (or the one drawn before), and the top (or bottom) line of its column.
     /// Else the first column of the next page, or the last of the one before.
+    /// With the line goes whether it is of another column than the caret.
     fn line_beyond(
         &self,
         up: bool,
@@ -2992,7 +2988,7 @@ impl Shown {
         (stands, baseline): (f64, f64),
         current: Option<usize>,
         x: f64,
-    ) -> Option<(usize, &Line)> {
+    ) -> Option<(usize, &Line, bool)> {
         let across =
             |a: &Line, b: &Line| a.bounds.left <= b.bounds.right && b.bounds.left <= a.bounds.right;
         let lines = self.lines(page);
@@ -3031,10 +3027,9 @@ impl Shown {
                 aside(line) == 0.0
                     || current.is_some_and(|current| across(current, line))
                     || run == Some(runs[at])
-            })
-            .map(|(_, line)| line);
+            });
         let distance = |line: &Line| (line.baseline - baseline).abs();
-        let nearest = under.min_by(|a, b| {
+        let nearest = under.min_by(|(_, a), (_, b)| {
             // Lines at one height count as equally near.
             let (a_far, b_far) = (distance(a), distance(b));
             if (a_far - b_far).abs() < 2.0 {
@@ -3043,8 +3038,8 @@ impl Shown {
                 a_far.total_cmp(&b_far)
             }
         });
-        if let Some(line) = nearest {
-            return Some((page, line));
+        if let Some((at, line)) = nearest {
+            return Some((page, line, run != Some(runs[at])));
         }
         // The line at this end of the column of the line drawn next.
         let column = |page: usize, next: &dyn Fn(&Line) -> bool| {
@@ -3075,12 +3070,14 @@ impl Shown {
                     }
             })
         });
+        let other_column = other_column.map(|(page, line)| (page, line, true));
         other_column.or_else(|| {
-            if up {
+            let next = if up {
                 (0..page).rev().find_map(|other| column(other, &|_| true))
             } else {
                 (page + 1..self.document.pages().len()).find_map(|other| column(other, &|_| true))
-            }
+            };
+            next.map(|(page, line)| (page, line, true))
         })
     }
 
