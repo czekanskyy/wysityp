@@ -2698,22 +2698,23 @@ impl Shown {
     fn clickable(&self, page: usize) -> Vec<&Line> {
         self.lines(page)
             .iter()
-            .filter(|line| !line.furniture && self.noted(page, line).any(|(_, run, _)| run.direct))
+            .filter(|line| self.is_clickable(page, line))
             .collect()
+    }
+
+    fn is_clickable(&self, page: usize, line: &Line) -> bool {
+        !line.furniture && self.noted(page, line).any(|(_, run, _)| run.direct)
     }
 
     /// The end of the lowest line of the last run of a page.
     fn last_end(&self, page: usize) -> Option<usize> {
         let lines = self.lines(page);
         let runs = runs(lines, self.syntax());
-        let last = self
-            .clickable(page)
-            .into_iter()
-            .map(|line| {
-                // `clickable` borrows from `lines`.
-                let at = lines.iter().position(|other| std::ptr::eq(other, line));
-                (at.map_or(0, |at| runs[at]), line)
-            })
+        let last = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| self.is_clickable(page, line))
+            .map(|(at, line)| (runs[at], line))
             .max_by(|a, b| {
                 (a.0, a.1.baseline)
                     .partial_cmp(&(b.0, b.1.baseline))
