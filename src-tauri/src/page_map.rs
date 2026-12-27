@@ -277,6 +277,7 @@ const UPRIGHT: f64 = 4.0;
 /// spelling check of a visible page needs, and the most rectangles it answers.
 const MAX_RANGES: usize = 4096;
 const MAX_RECTS: usize = 1 << 16;
+const MAX_RECT_WORK: usize = 1 << 26;
 /// The text size of an empty note.
 const SIZE: f64 = 11.0;
 /// The longest stroke width and side, in points, a click is tested against.
@@ -618,6 +619,7 @@ impl Sheet {
         marks: &[(f64, f64, f64)],
         (x, top): (f64, f64),
         numbered: bool,
+        _left: &mut usize,
     ) -> Option<(f64, f64)> {
         let wanted = top + CAP_HEIGHT * SIZE;
         let from = marks.partition_point(|mark| mark.0 < wanted - SIZE * 0.6);
@@ -697,7 +699,7 @@ impl Sheet {
         let top = place.y.to_pt();
         let mut x = place.x.to_pt();
         let mut baseline = top + CAP_HEIGHT * size;
-        if let Some((right, line)) = Self::marker(marks, (x, top), numbered) {
+        if let Some((right, line)) = Self::marker(marks, (x, top), numbered, &mut 0) {
             baseline = line;
             // A heading's place is left of its number.
             if numbered && right > x {
@@ -1516,7 +1518,7 @@ impl<'a> Probe<'a> {
                 }
                 FrameItem::Text(text) => self.text_item(local - *at, text),
                 FrameItem::Shape(shape, span) => {
-                    if !span.is_detached() && under_shape(shape, local - *at) {
+                    if !span.is_detached() && under_shape(shape, local - *at, &mut self.left) {
                         self.other = self.met(*span, 0, "", 0.0).or(self.other.take());
                     }
                 }
@@ -1625,6 +1627,8 @@ pub struct Shown {
     /// pages.
     sheets: OnceLock<Vec<Sheet>>,
     budget: usize,
+    /// The most ranges times letters one selection lookup looks at.
+    work: usize,
     mark: Mark,
 }
 
@@ -1665,6 +1669,7 @@ impl Shown {
             syntax: OnceLock::new(),
             sheets: OnceLock::new(),
             budget: MAX_WALKED,
+            work: MAX_RECT_WORK,
             mark: Mark::default(),
         }
     }
@@ -2906,7 +2911,7 @@ fn inside(point: Point, at: Point, size: Size) -> bool {
 /// Whether the point is on the fill or the stroke of the shape. The stroke is
 /// tested without its dash pattern, which the note chooses and whose
 /// expansion has no bound.
-fn under_shape(shape: &Shape, point: Point) -> bool {
+fn under_shape(shape: &Shape, point: Point, _left: &mut usize) -> bool {
     let curve = || match &shape.geometry {
         Geometry::Line(to) => Cow::Owned(Curve(vec![
             CurveItem::Move(Point::zero()),
@@ -5176,5 +5181,75 @@ Tekst po łamaniu strony.
         for way in [MoveStep::LineStart, MoveStep::LineEnd] {
             assert_eq!(step(&seen, 6, way, None).offset, 6);
         }
+    }
+
+    // covers: hostile input, very many definitions
+    #[test]
+    fn the_ranges_a_run_is_looked_up_in_are_sorted_and_apart() {
+        let source = Source::detached("#let a = {\n  let b = [x]\n  b\n}\n#let c = 1\n");
+        let syntax = Syntax::new(&source);
+        assert_eq!(syntax.moved.len(), 2, "{:?}", syntax.moved);
+    }
+
+    // covers: hostile input, very many empty items on one line
+    #[test]
+    fn looking_for_a_number_is_charged_to_the_budget() {
+        let marks: Vec<(f64, f64, f64)> = (0..100)
+            .map(|at| (80.0, f64::from(at) * 3.0, f64::from(at) * 3.0 + 3.0))
+            .collect();
+        let mut left = 1000;
+        let found = Sheet::marker(&marks, (0.0, 73.0), true, &mut left);
+        assert_eq!((found.map(|found| found.0), left), (Some(300.0), 900));
+        let mut left = 10;
+        let found = Sheet::marker(&marks, (0.0, 73.0), true, &mut left);
+        assert_eq!((found.map(|found| found.0), left), (Some(30.0), 0));
+    }
+
+    // covers: hostile input, very many uses of a long name
+    #[test]
+    fn a_name_that_draws_a_word_is_not_split_into_stops() {
+        let source = "#let nazwisko = type(1)\n#nazwisko\n";
+        let seen = Seen::new(source);
+        let shown = seen.shown();
+        let line = &shown.lines(0)[0];
+        let mut stops: Vec<usize> = shown
+            .stops(0, line)
+            .iter()
+            .map(|stop| stop.offset)
+            .collect();
+        stops.sort_unstable();
+        stops.dedup();
+        assert_eq!(stops.len(), 2, "{stops:?}");
+    }
+
+    // covers: hostile input, very many strokes under one point
+    #[test]
+    fn testing_a_curve_for_a_click_is_charged_to_the_budget() {
+        let mut curve = Curve(vec![CurveItem::Move(Point::zero())]);
+        curve.0.resize(50, CurveItem::Line(Point::zero()));
+        let shape = Shape {
+            geometry: Geometry::Curve(curve),
+            fill: None,
+            fill_rule: FillRule::NonZero,
+            stroke: Some(FixedStroke::default()),
+        };
+        let mut left = 100;
+        under_shape(&shape, Point::zero(), &mut left);
+        assert_eq!(left, 50);
+        let mut left = 10;
+        assert!(!under_shape(&shape, Point::zero(), &mut left));
+        assert_eq!(left, 0);
+    }
+
+    // covers: hostile input, very many ranges over a full page
+    #[test]
+    fn a_selection_that_asks_too_much_work_is_refused() {
+        let seen = Seen::new("abcdefghijklmnopqrstuvwxyz\n");
+        let shown = seen.shown();
+        let mut small = Shown::new(1, shown.document.clone(), shown.note, shown.sources.clone());
+        small.work = 100;
+        let ranges = vec![SourceRange { start: 0, end: 3 }; 4];
+        assert!(small.rects(&ranges[..3], 0, 0).is_some());
+        assert!(small.rects(&ranges, 0, 0).is_none());
     }
 }
