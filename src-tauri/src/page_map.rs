@@ -1865,7 +1865,7 @@ impl Shown {
         let mut lines: Vec<&Line> = self
             .lines(page)
             .iter()
-            .filter(|line| !in_code(line))
+            .filter(|line| !line.furniture && !in_code(line))
             .collect();
         if lines.is_empty() {
             if self.text().is_empty() {
@@ -1881,7 +1881,7 @@ impl Shown {
         let below = lines.iter().all(|line| y > line.bounds.bottom);
         if below {
             let pages = self.document.pages().len();
-            if (page + 1..pages).all(|page| self.lines(page).is_empty()) {
+            if (page + 1..pages).all(|page| self.lines(page).iter().all(|line| line.furniture)) {
                 return Some(self.text().len());
             }
             let last = lines.pop()?;
@@ -2032,6 +2032,7 @@ impl Shown {
                 let all = (0..self.document.pages().len()).flat_map(|other| {
                     self.lines(other)
                         .iter()
+                        .filter(|line| !line.furniture)
                         .filter_map(move |line| Some((away(other, line)?, other, line)))
                 });
                 let nearest = all
