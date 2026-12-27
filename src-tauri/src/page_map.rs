@@ -2439,10 +2439,17 @@ impl Shown {
                 !line.furniture && self.noted(page, line).any(|(_, run, _)| run.direct)
             })
         };
-        // A later column has lines of an earlier one beside it or lower.
+        // A later column has lines of an earlier one beside it or lower, or
+        // one with a column break between.
+        let own = body().find(|line| line.bounds.left == of.left && line.bounds.top == of.top);
         let later = self.syntax().columned
             && body().any(|line| {
-                line.bounds.right <= of.left + 1.0 && line.baseline >= baseline - 0.6 * line.size
+                let broken = line
+                    .written
+                    .zip(own.and_then(|own| own.written))
+                    .is_some_and(|(from, to)| self.syntax().broken_between(from, to));
+                line.bounds.right <= of.left + 1.0
+                    && (broken || line.baseline >= baseline - 0.6 * line.size)
             });
         if later {
             return body()
@@ -2916,14 +2923,28 @@ impl Shown {
             }
             MoveStep::Up | MoveStep::Down => {
                 let up = step == MoveStep::Up;
-                let target = self.line_beyond(up, page, baseline, current, stay.x);
+                let target = self.line_beyond(up, page, (from.x, baseline), current, stay.x);
                 match target {
                     Some((other, line)) => {
                         let stop = self
                             .stops(other, line)
                             .into_iter()
                             .min_by(|a, b| (a.x - stay.x).abs().total_cmp(&(b.x - stay.x).abs()));
-                        stop.map_or(stay.clone(), |stop| on(other, line, stop))
+                        let Some(stop) = stop else {
+                            return stay;
+                        };
+                        let mut moved = on(other, line, stop);
+                        // The place kept from a column is none of the next
+                        // one: from there on the caret keeps to where it is.
+                        let left = current.map(|at| &lines[at]).is_some_and(|current| {
+                            other == page
+                                && (line.bounds.left > current.bounds.right
+                                    || current.bounds.left > line.bounds.right)
+                        });
+                        if left && self.syntax().columned {
+                            moved.x = moved.place.map_or(moved.x, |place| place.x);
+                        }
+                        moved
                     }
                     None => {
                         let edge = if up {
@@ -2956,7 +2977,7 @@ impl Shown {
         &self,
         up: bool,
         page: usize,
-        baseline: f64,
+        (stands, baseline): (f64, f64),
         current: Option<usize>,
         x: f64,
     ) -> Option<(usize, &Line)> {
@@ -2964,12 +2985,19 @@ impl Shown {
             |a: &Line, b: &Line| a.bounds.left <= b.bounds.right && b.bounds.left <= a.bounds.right;
         let lines = self.lines(page);
         // With no line of its own, the caret goes by the line nearest in
-        // height.
+        // height, one under or over it before one of another column.
         let runs = runs(lines, self.syntax());
         let run = current
             .or_else(|| {
-                let far = |line: &Line| (line.baseline - baseline).abs();
-                (0..lines.len()).min_by(|&a, &b| far(&lines[a]).total_cmp(&far(&lines[b])))
+                let far = |line: &Line| {
+                    // Where the caret stands, not the place kept from lines before.
+                    let aside = line.bounds.left > stands + 1.0 || line.bounds.right < stands - 1.0;
+                    (aside, (line.baseline - baseline).abs())
+                };
+                (0..lines.len()).min_by(|&a, &b| {
+                    let (a, b) = (far(&lines[a]), far(&lines[b]));
+                    a.partial_cmp(&b).unwrap_or(Ordering::Equal)
+                })
             })
             .map(|at| runs[at]);
         let current = current.map(|at| &lines[at]);
