@@ -6182,4 +6182,31 @@ Last words.
         let seen = Seen::new(source);
         near(place(&seen, find(source, "\nDalej")).x, LEFT);
     }
+
+    // covers: spec 0027 criterion 18, blank lines between page breaks
+    #[test]
+    fn a_blank_line_after_a_page_break_at_the_start_is_on_the_second_page() {
+        let seen = Seen::new("#pagebreak()\n\n#pagebreak()\nb\n");
+        assert_eq!(place(&seen, 13).page, 1);
+    }
+
+    // covers: spec 0027 criterion 18, two blank lines between page breaks
+    #[test]
+    fn two_blank_lines_between_page_breaks_are_two_places() {
+        let source = "a\n#pagebreak()\n\n\n#pagebreak()\nb";
+        let seen = Seen::new(source);
+        let at = find(source, "\n\n\n#pagebreak") + 1;
+        let (first, second) = (place(&seen, at), place(&seen, at + 1));
+        assert_eq!((first.page, second.page), (1, 1));
+        near(first.x, LEFT);
+        assert!(second.y > first.y + 10.0, "{first:?} {second:?}");
+    }
+
+    // covers: spec 0027 criterion 18, a column break before a page break
+    #[test]
+    fn a_blank_line_between_a_column_break_and_a_page_break_stays_on_its_page() {
+        let source = "#set page(columns: 2)\na\n#colbreak()\n\n#pagebreak()\nb";
+        let seen = Seen::new(source);
+        assert_eq!(place(&seen, find(source, "\n#pagebreak")).page, 0);
+    }
 }
