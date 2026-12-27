@@ -7126,11 +7126,17 @@ Last words.
 
     // covers: spec 0027 criterion 22, a line that ends in a picture
     #[test]
-    fn home_and_end_work_after_a_picture_that_ends_a_line() {
-        let source = "Ala #image(\"a.svg\", width: 1cm)";
-        let seen = Seen::with_files(source, &[("a.svg", PICTURE)]);
-        let end = source.len() as u32;
-        let home = step(&seen, end, MoveStep::LineStart, None);
-        assert_eq!(home.offset, 0);
+    fn home_works_after_a_picture_that_ends_a_line() {
+        // A picture is a block of its own, one in a box is part of the line.
+        for (source, start) in [
+            ("Ala #image(\"a.svg\", width: 1cm)", 4),
+            ("Ala #box(image(\"a.svg\", width: 1cm))", 0),
+        ] {
+            let seen = Seen::with_files(source, &[("a.svg", PICTURE)]);
+            let end = source.len() as u32;
+            let home = step(&seen, end, MoveStep::LineStart, None);
+            assert_eq!(home.offset, start, "{source}");
+            assert!(home.place.unwrap().x < place(&seen, end).x, "{source}");
+        }
     }
 }
