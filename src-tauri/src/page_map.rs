@@ -7242,4 +7242,30 @@ Last words.
             assert!(home.place.unwrap().x < place(&seen, end).x, "{source}");
         }
     }
+
+    // covers: spec 0027 criterion 22, a table in a note with columns
+    #[test]
+    fn down_under_a_table_of_a_column_does_not_go_up_to_its_other_cell() {
+        let source =
+            "#set page(columns: 2)\nSrodek\n\n#table(columns: 2, [raz \\ dwa \\ trzy], [b])\n";
+        let seen = Seen::new(source);
+        let end = source.len() as u32;
+        assert_eq!(step(&seen, end, MoveStep::Down, None).offset, end);
+        let three = find(source, "trzy");
+        let from = place(&seen, three);
+        let caret = step(&seen, three, MoveStep::Down, None).place.unwrap();
+        assert!(caret.y >= from.y, "{caret:?} from {from:?}");
+    }
+
+    // covers: spec 0027 criterion 18, spaces after a block closed on its own line
+    #[test]
+    fn a_space_after_the_closing_line_of_a_block_moves_the_caret() {
+        let source = "#block[\n  dom\n]   ";
+        let seen = Seen::new(source);
+        let end = source.len() as u32;
+        for offset in end - 2..=end {
+            let (before, after) = (place(&seen, offset - 1), place(&seen, offset));
+            assert!(after.x > before.x + 1.0, "{offset}: {after:?}");
+        }
+    }
 }
