@@ -5733,4 +5733,11 @@ Last words.
         shown.caret(find(source, "komentarz"), Some(&near));
         assert_eq!(shown.counted.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
+
+    // covers: spec 0027 criterion 18, the size of the body text
+    #[test]
+    fn the_body_size_is_the_commonest_size_of_direct_text() {
+        let seen = Seen::new("#set text(size: 14pt)\n= Tytul\nZwykly dluzszy tekst.\n");
+        near(seen.shown().body_size(), 14.0);
+    }
 }
