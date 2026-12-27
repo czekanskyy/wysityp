@@ -5637,4 +5637,20 @@ Last words.
         near(caret.x, LEFT);
         assert!(caret.y < 100.0, "{caret:?}");
     }
+
+    // covers: spec 0027 criterion 18, a drawing inside a footnote
+    #[test]
+    fn a_drawing_in_a_footnote_is_no_neighbour_outside_it() {
+        let source = "A#footnote[#rect(width: 1cm, height: 1cm)]\n\nB\n";
+        let seen = Seen::new(source);
+        let (a, b) = (
+            seen.glyph_at(0),
+            seen.glyph_at(find(source, "B\n") as usize),
+        );
+        let caret = place(&seen, find(source, "\nB"));
+        assert!(
+            baseline(caret) > a.baseline && baseline(caret) < b.baseline,
+            "{caret:?}"
+        );
+    }
 }
