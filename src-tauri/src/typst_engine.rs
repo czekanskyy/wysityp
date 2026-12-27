@@ -2520,6 +2520,52 @@ entrypoint = \"lib.typ\"
         assert_eq!(typeset(None, 2).caret_ms, 0.0);
     }
 
+    // covers: spec 0027, offsets count the byte order mark the page keeps
+    #[test]
+    fn offsets_of_a_note_with_a_byte_order_mark_count_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = packageless_engine();
+        // The mark is 0..3, Zażółć 3..13, the space 13, #{1} from 14.
+        let typeset = |source: &str, revision| {
+            let request = TypesetRequest {
+                source: source.to_string(),
+                revision,
+                caret: Some(15),
+                settled: true,
+                ..TypesetRequest::default()
+            };
+            engine
+                .typeset(dir.path(), "note.typ", &request, &PdfDefaults::default())
+                .unwrap()
+        };
+        let range = |caret: Option<PageCaret>| {
+            let code = caret.and_then(|caret| caret.code).expect("code");
+            (code.start, code.end)
+        };
+        let opened = typeset("\u{feff}Zażółć #{1}\n", 1);
+        assert_eq!(range(opened.caret), (14, 18));
+        let start = engine.page_caret(1, 3, None).unwrap().place.unwrap();
+        let second = engine.page_caret(1, 5, None).unwrap().place.unwrap();
+        assert!(second.x > start.x);
+        let hit = engine
+            .page_hit(1, 0, start.x + 0.5, start.y + 6.0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(hit.offset, Some(3));
+        let moved = engine
+            .page_move(1, 5, MoveStep::LineStart, None, None)
+            .unwrap();
+        assert_eq!(moved.offset, 3);
+        let ranges = [SourceRange { start: 3, end: 4 }];
+        let lit = engine.page_rects(1, &ranges, 0, 0).unwrap();
+        assert!((lit[0][0].x - start.x).abs() < 0.05);
+
+        let failed = typeset("\u{feff}Zażółć #nic\n", 2);
+        assert_eq!(range(failed.caret), (14, 18));
+        let diagnostic = &failed.diagnostics[0];
+        assert_eq!((diagnostic.start, diagnostic.end), (15, 18));
+    }
+
     fn stale<T: std::fmt::Debug>(answer: AppResult<T>) {
         match answer {
             Err(AppError::StaleRevision) => {}
