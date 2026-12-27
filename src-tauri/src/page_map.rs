@@ -1571,6 +1571,10 @@ impl<'a> Probe<'a> {
                 };
                 let (start, end) = collector.part(node, within, glyph);
                 start as usize..end as usize
+            } else if node.gap && matches!(glyph, "-" | "\u{ad}") {
+                // The hyphen of a break that took the span of a space.
+                let at = (node.start as usize + within).min(node.end as usize);
+                at..at
             } else {
                 node.start as usize..node.end as usize
             }
@@ -1660,8 +1664,10 @@ impl<'a> Probe<'a> {
                 let (span, within) = glyph.span;
                 let along = if width > 0.0 { (x - left) / width } else { 0.0 };
                 let met = self.met(span, usize::from(within), drawn, along);
+                // A hyphen typed alone has bytes of its own.
                 if let Some(met) = &met
                     && alone_hyphen(text)
+                    && met.range.is_empty()
                     && met.file == self.note
                 {
                     self.hyphen = Some(met.range.start);
