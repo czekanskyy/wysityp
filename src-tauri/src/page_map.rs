@@ -338,13 +338,15 @@ impl Letter {
     }
 }
 
-/// A drawn image.
+/// A drawn image, or a shape that a call draws.
 struct Picture {
     to_page: Transform,
     at: Point,
     size: Size,
-    /// Where the note made it, when it did.
-    start: Option<usize>,
+    /// The bytes of the note that made it, when the note did.
+    source: Option<Range<usize>>,
+    /// An image, which takes part in lines and selections as a letter does.
+    image: bool,
     /// How many letters were drawn before it.
     after: usize,
     furniture: bool,
@@ -733,6 +735,9 @@ impl Sheet {
         let mut pictures = self.pictures.iter().peekable();
         for index in 0..=self.letters.len() {
             while let Some(picture) = pictures.next_if(|picture| picture.after <= index) {
+                if !picture.image {
+                    continue;
+                }
                 let bounds = picture.bounds();
                 let thing = Thing {
                     bounds,
@@ -814,6 +819,8 @@ struct Node {
     marker: bool,
     /// White space between words or lines.
     gap: bool,
+    /// A call that draws a shape.
+    shape: bool,
 }
 
 /// Everything the lookups ask of the tree, in one walk of it.
@@ -821,7 +828,15 @@ fn index(node: &LinkedNode, syntax: &mut Syntax) {
     let range = node.range();
     syntax.place(node);
     syntax.empty(node);
+    let shape = node.kind() == SyntaxKind::FuncCall
+        && node.children().next().is_some_and(|callee| {
+            matches!(
+                callee.leaf_text().as_str(),
+                "rect" | "square" | "circle" | "ellipse" | "line" | "polygon" | "curve" | "path"
+            )
+        });
     syntax.nodes.push(Node {
+        shape,
         span: node.span().into_raw().get(),
         start: range.start as u32,
         end: range.end as u32,
@@ -863,6 +878,8 @@ struct Syntax {
     /// The `footnote` calls. What is written in one is drawn at the foot of
     /// the page.
     footnotes: Vec<Range<usize>>,
+    /// Whether the note can have more than one column.
+    columned: bool,
     /// Where each `pagebreak` and `colbreak` call starts, in order.
     breaks: Vec<usize>,
     /// Where each list item and heading with nothing in it starts, in
@@ -892,13 +909,25 @@ impl Syntax {
             SyntaxKind::FuncCall => {
                 let callee = node.children().next();
                 match callee.as_ref().map(|callee| callee.leaf_text().as_str()) {
-                    Some("pagebreak" | "colbreak") => self.breaks.push(node.offset()),
+                    Some(call @ ("pagebreak" | "colbreak")) => {
+                        self.columned |= call == "colbreak";
+                        self.breaks.push(node.offset());
+                    }
                     Some("footnote") => self.footnotes.push(node.range()),
+                    Some("columns") => self.columned = true,
                     _ => {}
                 }
             }
             SyntaxKind::Named => {
                 let name = node.children().next();
+                // `columns:` of the page rule; a table's is no column of text.
+                let page = node.parent().and_then(|args| args.parent());
+                self.columned |= name
+                    .as_ref()
+                    .is_some_and(|name| name.leaf_text() == "columns")
+                    && page.is_some_and(|rule| {
+                        rule.children().any(|child| child.leaf_text() == "page")
+                    });
                 if name.is_some_and(|name| {
                     matches!(
                         name.leaf_text().as_str(),
@@ -1209,6 +1238,50 @@ impl Collector<'_> {
         self.left = self.left.saturating_sub(text.glyphs.len());
     }
 
+    fn picture(
+        &mut self,
+        node: Option<Node>,
+        to_page: Transform,
+        at: Point,
+        size: Size,
+        image: bool,
+    ) {
+        let source = node.map(|node| node.start as usize..node.end as usize);
+        let furniture = self.furniture.is_some()
+            || source
+                .as_ref()
+                .is_some_and(|source| self.syntax.in_furniture(source.start));
+        self.sheet.pictures.push(Picture {
+            to_page,
+            at,
+            size,
+            source,
+            image,
+            after: self.sheet.letters.len(),
+            furniture,
+        });
+    }
+
+    /// The corner and size of a shape, from where it is drawn.
+    fn shape_box(&mut self, geometry: &Geometry) -> (Point, Size) {
+        let (min, max) = match geometry {
+            Geometry::Line(to) => (
+                Point::new(to.x.min(Abs::zero()), to.y.min(Abs::zero())),
+                Point::new(to.x.max(Abs::zero()), to.y.max(Abs::zero())),
+            ),
+            Geometry::Rect(size) => (Point::zero(), Point::new(size.x, size.y)),
+            Geometry::Curve(curve) => {
+                self.left = self.left.saturating_sub(curve.0.len());
+                if curve.0.len() > MAX_SEGMENTS {
+                    return (Point::zero(), Size::zero());
+                }
+                let bounds = curve.bbox(None);
+                (bounds.min, bounds.max)
+            }
+        };
+        (min, Size::new(max.x - min.x, max.y - min.y))
+    }
+
     fn frame(&mut self, frame: &Frame, to_page: Transform) {
         let Some(back) = to_page.invert().filter(|back| finite(*back)) else {
             return;
@@ -1230,17 +1303,14 @@ impl Collector<'_> {
                 }
                 FrameItem::Text(text) => self.text_item(*at, text, to_page, back),
                 FrameItem::Image(_, size, span) => {
-                    let start = self.origin(*span).1.map(|node| node.start as usize);
-                    let furniture = self.furniture.is_some()
-                        || start.is_some_and(|start| self.syntax.in_furniture(start));
-                    self.sheet.pictures.push(Picture {
-                        to_page,
-                        at: *at,
-                        size: *size,
-                        start,
-                        after: self.sheet.letters.len(),
-                        furniture,
-                    });
+                    let node = self.origin(*span).1;
+                    self.picture(node, to_page, *at, *size, true);
+                }
+                FrameItem::Shape(shape, span) => {
+                    if let Some(node) = self.origin(*span).1.filter(|node| node.shape) {
+                        let (from, size) = self.shape_box(&shape.geometry);
+                        self.picture(Some(node), to_page, *at + from, size, false);
+                    }
                 }
                 FrameItem::Tag(Tag::Start(content, _)) => match content.func().name() {
                     "list" | "enum" => self.lists.extend(OpenList::new(content)),
@@ -1301,7 +1371,7 @@ impl Collector<'_> {
                         self.entry = None;
                     }
                 }
-                FrameItem::Shape(..) | FrameItem::Link(..) => {}
+                FrameItem::Link(..) => {}
             }
         }
     }
@@ -1466,6 +1536,25 @@ type Spot = (usize, usize);
 
 /// A caret place, with the letter it was derived from, when one was.
 type Derived = (CaretPlace, Option<Spot>);
+
+/// A letter or a picture beside an offset that draws nothing itself.
+struct Side {
+    page: usize,
+    /// The letter, when it is one.
+    spot: Option<Spot>,
+    /// The caret before it and after it.
+    left: CaretPlace,
+    right: CaretPlace,
+    /// The baseline that lines below it, or above it, are counted from.
+    above: f64,
+    below: f64,
+    /// Where a line that goes on under it starts.
+    indent: f64,
+    /// The box its column is told from.
+    around: Bounds,
+    /// The byte of the note that faces the offset.
+    source: usize,
+}
 
 /// A place along a line that a move can end at.
 struct Stop {
@@ -1759,12 +1848,6 @@ impl Shown {
             .find(|line| line.items.contains(&index) || line.trail.contains(&index))
     }
 
-    /// The left edge of the page line that holds this letter.
-    fn line_left(&self, spot: Spot) -> f64 {
-        self.line_of(spot)
-            .map_or_else(|| self.caret_on(spot, 0.0).x, |line| line.note_left)
-    }
-
     /// A caret with its baseline here, held inside the page.
     fn caret_at(&self, page: usize, x: f64, baseline: f64, size: f64) -> CaretPlace {
         let height = (ASCENDER + DESCENDER) * size;
@@ -1794,6 +1877,8 @@ impl Shown {
         let (start, end) = source_line(text, offset);
         let (mut before, mut after) = (Vec::new(), Vec::new());
         let (mut reached, mut begins) = (0, usize::MAX);
+        // How many letters of the body have each size.
+        let mut sizes: Vec<(f32, usize)> = Vec::new();
         // Neighbours are text of the body written where it is drawn, unless
         // the page has no direct text at all.
         let direct = self.letters().any(|(spot, _)| {
@@ -1802,6 +1887,12 @@ impl Shown {
         });
         for (spot, letter) in self.letters() {
             let run = self.item(spot).0;
+            if run.direct && !run.furniture {
+                match sizes.iter_mut().find(|(size, _)| *size == run.size) {
+                    Some((_, count)) => *count += 1,
+                    None => sizes.push((run.size, 1)),
+                }
+            }
             if direct && (!run.placed || run.furniture) {
                 continue;
             }
@@ -1824,26 +1915,59 @@ impl Shown {
                 after.push(spot);
             }
         }
-        let mut prev = self.choose(&before, near);
-        let next = self.choose(&after, near);
+        let size = sizes
+            .into_iter()
+            .max_by_key(|(_, count)| *count)
+            .map_or(SIZE, |(size, _)| f64::from(size));
+        let mut prev = self
+            .choose(&before, near)
+            .map(|spot| self.side_of_letter(spot));
+        let mut next = self
+            .choose(&after, near)
+            .map(|spot| self.side_of_letter(spot));
+        // A picture or a shape that a call draws can be nearer in the source
+        // than any letter.
+        let (letters_end, letters_start) = (reached, begins);
+        for (page, sheet) in self.sheets().iter().enumerate() {
+            for picture in &sheet.pictures {
+                let Some(own) = picture.source.clone() else {
+                    continue;
+                };
+                let apart = own.end <= offset || own.start >= offset;
+                if picture.furniture || !apart || !self.syntax().placed(own.start) {
+                    continue;
+                }
+                let written = self.code_around(&own).unwrap_or_else(|| own.clone());
+                if written.end <= offset && own.start >= letters_end && written.end > reached {
+                    reached = written.end;
+                    prev = Some(self.side_of_picture(page, picture, written.end, size));
+                } else if written.start >= offset
+                    && own.start < letters_start
+                    && written.start < begins
+                {
+                    begins = written.start;
+                    next = Some(self.side_of_picture(page, picture, written.start, size));
+                }
+            }
+        }
         // After a page or column break the text goes on elsewhere. A weak
         // one with nothing after it draws no page, and then does not count.
         let mut from = 0;
         let breaks = self.syntax().breaks_between(reached, offset);
-        if let Some(last) = prev
+        if let Some(last) = &prev
             && let Some(&at) = breaks.last()
         {
             if next.is_some() {
                 (prev, from) = (None, line_number(text, at) + 1);
             } else {
                 // Each break starts a page, as far as there are pages.
-                let page = (last.0 + breaks.len()).min(self.document.pages().len() - 1);
-                if page > last.0 {
+                let page = (last.page + breaks.len()).min(self.document.pages().len() - 1);
+                if page > last.page {
                     return Some((self.top_left(page, 0), None));
                 }
             }
         }
-        let gap = prev.map_or("", |_| &text[reached..offset]);
+        let gap = prev.as_ref().map_or("", |_| &text[reached..offset]);
         // After a `\` the caret is where the next page line starts.
         let trimmed = gap.trim_end();
         let broken = trimmed.ends_with('\\') && !trimmed.ends_with("\\\\");
@@ -1851,36 +1975,88 @@ impl Shown {
         if broken && (lines_on == 0 || (lines_on == 1 && next.is_none())) {
             let prev = prev?;
             if let Some(next) = next {
-                return Some((self.caret_on(next, 0.0), Some(next)));
+                return Some((next.left, next.spot));
             }
-            let (baseline, size) = self.baseline_of(prev);
-            let baseline = baseline + LINE * size;
-            let place = self.caret_at(prev.0, self.line_left(prev), baseline, size);
+            let baseline = prev.above + LINE * size;
+            let place = self.caret_at(prev.page, prev.indent, baseline, size);
             return Some((place, None));
         }
-        let prev_here = prev.filter(|_| reached > start);
-        let next_here = next.filter(|_| begins <= end);
+        let prev_here = prev.as_ref().filter(|_| reached > start);
+        let next_here = next.as_ref().filter(|_| begins <= end);
         if let Some(prev) = prev_here
+            && let Some(spot) = prev.spot
             && !gap.is_empty()
             && gap.chars().all(|c| c == ' ' || c == '\t')
             && next_here.is_none()
         {
             // Spaces at the end of a line are not drawn, so add their width.
-            let (_, letter) = self.item(prev);
-            let space = self.sheets()[prev.0].space(letter);
+            let (_, letter) = self.item(spot);
+            let space = self.sheets()[spot.0].space(letter);
             let along = f64::from(letter.width) + gap.len() as f64 * space;
-            let mut caret = self.caret_beside(prev, along);
-            let sheet = self.document.pages().get(prev.0);
+            let mut caret = self.caret_beside(spot, along);
+            let sheet = self.document.pages().get(spot.0);
             let right = sheet.map_or(f64::MAX, |sheet| sheet.frame.width().to_pt());
             caret.x = caret.x.min(right);
-            return Some((caret, Some(prev)));
+            return Some((caret, Some(spot)));
         }
         // An offset that touches a neighbour was answered before this, so here
         // both sides of a marker are the same place on the page.
         match (prev_here, next_here) {
-            (_, Some(next)) => Some((self.caret_on(next, 0.0), Some(next))),
-            (Some(prev), None) => Some((self.after_written(prev, gap), Some(prev))),
-            (None, None) => Some((self.on_empty_line(offset, from, prev, next), None)),
+            (_, Some(next)) => Some((next.left, next.spot)),
+            (Some(prev), None) => {
+                let place = match prev.spot {
+                    Some(spot) => self.after_written(spot, gap),
+                    None => prev.right,
+                };
+                Some((place, prev.spot))
+            }
+            (None, None) => {
+                let caret = self.on_empty_line(offset, from, prev, next, size);
+                Some((caret, None))
+            }
+        }
+    }
+
+    fn side_of_letter(&self, spot: Spot) -> Side {
+        let (_, letter) = self.item(spot);
+        let line = self.line_of(spot);
+        let baseline = self.baseline_of(spot).0;
+        let around = line.map_or_else(
+            || {
+                let (run, letter) = self.item(spot);
+                run.bounds(letter)
+            },
+            |line| line.bounds,
+        );
+        Side {
+            page: spot.0,
+            spot: Some(spot),
+            left: self.caret_on(spot, 0.0),
+            right: self.caret_on(spot, 1.0),
+            above: baseline,
+            below: baseline,
+            indent: line.map_or_else(|| self.caret_on(spot, 0.0).x, |line| line.note_left),
+            around,
+            source: letter.start as usize,
+        }
+    }
+
+    /// A picture stands beside an offset with a caret as high as a line of
+    /// text, at its bottom. `source` is the edge of its call that faces the
+    /// offset.
+    fn side_of_picture(&self, page: usize, picture: &Picture, source: usize, size: f64) -> Side {
+        let around = picture.bounds();
+        let at = |x: f64| self.caret_at(page, x, around.bottom - DESCENDER * size, size);
+        Side {
+            page,
+            spot: None,
+            left: at(around.left),
+            right: at(around.right),
+            above: around.bottom,
+            below: around.top + ASCENDER * size,
+            indent: around.left,
+            around,
+            source,
         }
     }
 
@@ -1903,58 +2079,105 @@ impl Shown {
         caret
     }
 
-    /// The place on a source line that nothing is drawn from.
+    /// The place on a source line that nothing is drawn from, with a caret of
+    /// the size of the body text.
     /// `from` is the first source line to count when there is no `prev`.
     fn on_empty_line(
         &self,
         offset: usize,
         from: usize,
-        prev: Option<Spot>,
-        next: Option<Spot>,
+        prev: Option<Side>,
+        next: Option<Side>,
+        size: f64,
     ) -> CaretPlace {
         let text = self.text();
         let here = line_number(text, offset);
-        let line_of = |spot: Spot| line_number(text, self.item(spot).1.start as usize);
-        let first = prev.map_or(from, |spot| line_of(spot) + 1);
-        let last = next.map_or(usize::MAX, line_of);
+        let line_of = |side: &Side| line_number(text, side.source);
+        let first = prev.as_ref().map_or(from, |side| line_of(side) + 1);
+        let last = next.as_ref().map_or(usize::MAX, line_of);
         // The blank lines between the neighbours, and which of them this is.
+        // A line of hidden marks or of code goes with the blank one above it.
         let (mut count, mut nth) = (0, None);
         for (number, line) in text.split('\n').enumerate().take(last).skip(first) {
             if line.trim().is_empty() {
-                if number == here {
+                if number <= here {
                     nth = Some(count);
                 }
                 count += 1;
+            } else if number == here && count == 0 {
+                break;
             }
         }
         let Some(nth) = nth else {
-            // A line of hidden marks or of code only.
             return match (prev, next) {
-                (Some(prev), _) => self.caret_on(prev, 1.0),
-                (None, Some(next)) => self.caret_on(next, 0.0),
+                (Some(prev), _) => prev.right,
+                (None, Some(next)) => next.left,
                 (None, None) => self.top_left(0, 0),
             };
         };
         let step = f64::from(nth as u32 + 1);
         match (prev, next) {
             (Some(prev), next) => {
-                let (above, size) = self.baseline_of(prev);
+                let above = prev.above;
                 let below = next
-                    .filter(|next| next.0 == prev.0)
-                    .map(|next| self.baseline_of(next).0)
+                    .filter(|next| next.page == prev.page)
+                    .map(|next| next.below)
                     .filter(|&below| below > above);
                 let baseline = match below {
                     Some(below) => above + (below - above) * step / f64::from(count as u32 + 1),
                     None => above + LINE * size * step,
                 };
-                self.caret_at(prev.0, self.line_left(prev), baseline, size)
+                let left = self.column_left(prev.page, prev.around, above);
+                self.caret_at(prev.page, left, baseline, size)
             }
             (None, Some(next)) => {
-                let (below, size) = self.baseline_of(next);
-                let baseline = below - LINE * size * f64::from((count - nth) as u32);
-                self.caret_at(next.0, self.line_left(next), baseline, size)
+                let below = next.below;
+                // Where there is no room above, they stay with what follows.
+                let top = self.top_left(next.page, 0).y + ASCENDER * size;
+                let baseline =
+                    (below - LINE * size * f64::from((count - nth) as u32)).max(top.min(below));
+                let left = self.column_left(next.page, next.around, below);
+                self.caret_at(next.page, left, baseline, size)
             }
             (None, None) => self.top_left(0, nth),
+        }
+    }
+
+    /// The left edge of the column that holds `of`, a box with this baseline.
+    /// It is the page's margin in the first column, never the left of a
+    /// centred line.
+    fn column_left(&self, page: usize, of: Bounds, baseline: f64) -> f64 {
+        let body = || {
+            self.lines(page).iter().filter(|line| {
+                !line.furniture && self.noted(page, line).any(|(_, run, _)| run.direct)
+            })
+        };
+        // A later column has lines of an earlier one beside it or lower.
+        let later = self.syntax().columned
+            && body().any(|line| {
+                line.bounds.right <= of.left + 1.0 && line.baseline >= baseline - 0.6 * line.size
+            });
+        if later {
+            return body()
+                .filter(|line| line.bounds.left <= of.right && of.left <= line.bounds.right)
+                .map(|line| line.bounds.left)
+                .fold(of.left, f64::min);
+        }
+        let Some(sheet) = self.document.pages().get(page) else {
+            return of.left;
+        };
+        if let Some(margin) = self.sheets()[page].margin {
+            return margin;
+        }
+        let size = sheet.frame.size();
+        let default = size.x.min(size.y).to_pt() * 2.5 / 21.0;
+        let middle = size.x.to_pt() / 2.0;
+        let centred =
+            |line: &Line| ((line.bounds.left + line.bounds.right) / 2.0 - middle).abs() < 2.0;
+        let least = body().map(|line| line.bounds.left).reduce(f64::min);
+        match least {
+            Some(least) if least <= default || !body().all(centred) => least,
+            _ => default,
         }
     }
 
@@ -2520,7 +2743,8 @@ impl Shown {
             }
         }
         for picture in &sheet.pictures {
-            if picture.start.is_some_and(|start| range.contains(&start)) {
+            let start = picture.source.as_ref().map(|source| source.start);
+            if picture.image && start.is_some_and(|start| range.contains(&start)) {
                 let bounds = picture.bounds();
                 rects.push(rect(bounds.left, bounds.right, bounds.top, bounds.bottom));
             }
