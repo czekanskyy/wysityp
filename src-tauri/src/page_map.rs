@@ -4296,6 +4296,14 @@ Przed *mocnym* słowem.\n\
         let hit = small.hit(0, last.x + 1.0, last.baseline - 3.0);
         // What lies past the budget is not known, so nothing stands for it.
         assert!(offset_of(hit).is_none());
+
+        // The budget of a click is for its page alone: here only the walk of
+        // the pages runs out, on the second.
+        let seen = Seen::new("abcdefgh\n#pagebreak()\nijklmnop\n");
+        let shown = seen.shown();
+        let mut small = Shown::new(1, shown.document.clone(), shown.note, shown.sources.clone());
+        small.budget = 14;
+        assert!(offset_of(small.hit(1, 500.0, 600.0)).is_none());
     }
 
     // covers: hostile input, a stroked curve of very many segments
@@ -5120,7 +5128,9 @@ Tekst po łamaniu strony.
         let text = seen.glyph_at(0);
         let caret = place(&seen, 7);
         near(caret.x, LEFT);
-        assert!(baseline(caret) > text.baseline + 2.0, "{caret:?}");
+        let rule = seen.shown().sheets()[0].pictures[0].bounds();
+        near(caret.y + caret.height, rule.bottom);
+        assert!(rule.bottom > text.baseline, "{caret:?}");
         assert!(place(&seen, source.len() as u32).y > caret.y);
     }
 
