@@ -12,11 +12,11 @@ use std::sync::{Arc, OnceLock};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use typst_layout::PagedDocument;
-use typst_library::foundations::Content;
+use typst_library::foundations::{Content, StyleChain};
 use typst_library::introspection::{Location, Tag};
 use typst_library::layout::{Abs, Frame, FrameItem, Point, Size, Transform};
 use typst_library::model::{Destination, EnumElem, ListElem};
-use typst_library::pdf::{PdfMarkerTag, PdfMarkerTagKind};
+use typst_library::pdf::{ArtifactElem, ArtifactKind, PdfMarkerTag, PdfMarkerTagKind};
 use typst_library::text::{FontInstance, TextItem};
 use typst_library::visualize::{Curve, CurveItem, FillRule, FixedStroke, Geometry, Shape};
 use typst_syntax::{FileId, LinkedNode, Source, Span, SyntaxKind, VirtualRoot};
@@ -253,6 +253,10 @@ struct Run {
     origin: Origin,
     /// Not inside a code expression.
     direct: bool,
+    /// Written where it is drawn, not in a `#let`, `#set` or `#show`.
+    placed: bool,
+    /// In a page header, footer, background or foreground.
+    furniture: bool,
     /// The place of an empty item or heading, which draws nothing.
     empty: bool,
 }
@@ -274,12 +278,29 @@ impl Letter {
     }
 }
 
-/// An image drawn from the note.
+/// A drawn image.
 struct Picture {
     to_page: Transform,
     at: Point,
     size: Size,
-    start: usize,
+    /// Where the note made it, when it did.
+    start: Option<usize>,
+    /// How many letters were drawn before it.
+    after: usize,
+    furniture: bool,
+}
+
+impl Picture {
+    fn bounds(&self) -> Bounds {
+        let (x, y) = (self.at.x.to_pt(), self.at.y.to_pt());
+        Bounds::around(
+            self.to_page,
+            x,
+            y,
+            x + self.size.x.to_pt(),
+            y + self.size.y.to_pt(),
+        )
+    }
 }
 
 /// A box on a page, in points.
@@ -343,13 +364,126 @@ impl Run {
     }
 }
 
-/// One drawn line of note text.
+/// One drawn line that holds text of the note.
 struct Line {
     /// Indexes of its letters among those of the page, as drawn.
     items: Vec<usize>,
+    /// Spaces of the note where the line wraps, which are not an end of it.
+    trail: Vec<usize>,
+    /// Around everything on it.
+    bounds: Bounds,
+    /// The left edge of its first letter of the note.
+    note_left: f64,
+    baseline: f64,
+    size: f64,
+    /// The first letter drawn on it.
+    first: usize,
+    furniture: bool,
+    /// The furthest end of its letters of the note.
+    reached: Option<usize>,
+}
+
+/// Something that takes part in building lines.
+struct Thing {
     bounds: Bounds,
     baseline: f64,
     size: f64,
+    furniture: bool,
+    /// The letter it is, when it is one.
+    letter: Option<usize>,
+    /// Its bytes of the note, when it is a letter of the note.
+    note: Option<Range<usize>>,
+}
+
+/// The lines being built, and the order they were last written to.
+#[derive(Default)]
+struct Lines {
+    lines: Vec<Line>,
+    recent: Vec<usize>,
+}
+
+impl Lines {
+    /// The place in `recent` of the line this goes on, when it goes on one.
+    fn joined(&self, thing: &Thing, syntax: &Syntax) -> Option<usize> {
+        let size = thing.size;
+        let fits = |line: &Line| {
+            let overlaps = thing.bounds.left < line.bounds.right - 0.1 * size
+                && thing.bounds.right > line.bounds.left + 0.1 * size;
+            let size = if overlaps {
+                line.size.min(size)
+            } else {
+                line.size.max(size)
+            };
+            line.furniture == thing.furniture && (thing.baseline - line.baseline).abs() < 0.6 * size
+        };
+        // Letters come in drawing order, so only the last lines are looked
+        // at. Every line would be quadratic in the letters.
+        let mut recent = self.recent.iter().enumerate().rev().take(LOOK_BACK);
+        let (at, &last) = recent.next()?;
+        let line = &self.lines[last];
+        // The line last written to goes on over any gap to its right, unless
+        // a column break lies between.
+        let broken = line
+            .reached
+            .zip(thing.note.as_ref())
+            .is_some_and(|(reached, note)| syntax.broken_between(reached, note.start));
+        if fits(line) && thing.bounds.right >= line.bounds.left - size && !broken {
+            return Some(at);
+        }
+        // An earlier one only when all that was drawn since lies in the gap
+        // up to this letter, such as a fraction.
+        let mut since = line.bounds;
+        for (at, &index) in recent {
+            let line = &self.lines[index];
+            let slack = 0.5 * line.size.max(size);
+            if fits(line)
+                && since.left >= line.bounds.right - slack
+                && since.right <= thing.bounds.left + slack
+            {
+                return Some(at);
+            }
+            since.add(line.bounds);
+        }
+        None
+    }
+
+    fn add(&mut self, thing: Thing, syntax: &Syntax) {
+        let index = match self.joined(&thing, syntax) {
+            Some(at) => {
+                let index = self.recent.remove(at);
+                let line = &mut self.lines[index];
+                line.bounds.add(thing.bounds);
+                if thing.size > line.size {
+                    (line.size, line.baseline) = (thing.size, thing.baseline);
+                }
+                index
+            }
+            None => {
+                self.lines.push(Line {
+                    items: Vec::new(),
+                    trail: Vec::new(),
+                    bounds: thing.bounds,
+                    note_left: f64::INFINITY,
+                    baseline: thing.baseline,
+                    size: thing.size,
+                    first: usize::MAX,
+                    furniture: thing.furniture,
+                    reached: None,
+                });
+                self.lines.len() - 1
+            }
+        };
+        self.recent.push(index);
+        let line = &mut self.lines[index];
+        if let Some(letter) = thing.letter {
+            line.items.push(letter);
+            line.first = line.first.min(letter);
+        }
+        if let Some(note) = thing.note {
+            line.note_left = line.note_left.min(thing.bounds.left);
+            line.reached = line.reached.max(Some(note.end));
+        }
+    }
 }
 
 /// What one page shows.
@@ -475,6 +609,8 @@ impl Sheet {
             descender: (DESCENDER * size) as f32,
             origin: Origin::Note,
             direct: true,
+            placed: true,
+            furniture: false,
             empty: true,
         };
         self.letters.push(Letter {
@@ -487,57 +623,51 @@ impl Sheet {
         self.runs.push(run);
     }
 
-    /// Group the letters of the note into page lines: near the same baseline
-    /// and no further apart than a column gutter. A justified space counts
-    /// its stretch in its width, so it leaves no gap.
-    fn make_lines(&self, text: &str) -> Vec<Line> {
-        let mut lines: Vec<Line> = Vec::new();
-        for (index, letter) in self.letters.iter().enumerate() {
-            let run = self.run(letter);
-            if run.origin != Origin::Note {
-                continue;
-            }
-            let size = f64::from(run.size);
-            let bounds = run.bounds(letter);
-            let baseline = run.baseline_at(letter.x);
-            let joins = |line: &Line| {
-                let size = line.size.max(size);
-                if (baseline - line.baseline).abs() >= 0.6 * size {
-                    return false;
-                }
-                bounds.left <= line.bounds.right + 1.5 * size
-                    && bounds.right >= line.bounds.left - 1.5 * size
-            };
-            // Letters come in drawing order, so only the last lines are
-            // looked at. Every line would be quadratic in the letters.
-            let from = lines.len().saturating_sub(LOOK_BACK);
-            let found = lines[from..].iter().rposition(joins).map(|at| from + at);
-            match found {
-                Some(at) => {
-                    let line = &mut lines[at];
-                    line.items.push(index);
-                    line.bounds.add(bounds);
-                    if size > line.size {
-                        (line.size, line.baseline) = (size, baseline);
-                    }
-                }
-                None => lines.push(Line {
-                    items: vec![index],
+    /// Group what is drawn into page lines, in drawing order. Lines with no
+    /// letter of the note are dropped.
+    fn make_lines(&self, text: &str, syntax: &Syntax) -> Vec<Line> {
+        let mut lines = Lines::default();
+        let mut pictures = self.pictures.iter().peekable();
+        for index in 0..=self.letters.len() {
+            while let Some(picture) = pictures.next_if(|picture| picture.after <= index) {
+                let bounds = picture.bounds();
+                let thing = Thing {
                     bounds,
-                    baseline,
-                    size,
-                }),
+                    baseline: bounds.bottom,
+                    size: SIZE,
+                    furniture: picture.furniture,
+                    letter: None,
+                    note: None,
+                };
+                lines.add(thing, syntax);
             }
+            let Some(letter) = self.letters.get(index) else {
+                break;
+            };
+            let run = self.run(letter);
+            let thing = Thing {
+                bounds: run.bounds(letter),
+                baseline: run.baseline_at(letter.x),
+                size: f64::from(run.size),
+                furniture: run.furniture,
+                letter: Some(index),
+                note: (run.origin == Origin::Note).then(|| letter.range()),
+            };
+            lines.add(thing, syntax);
         }
+        let mut lines = lines.lines;
+        lines.retain(|line| line.reached.is_some());
         // A space where a line wraps is not an end of that line.
         for line in &mut lines {
-            while line.items.len() > 1
-                && line.items.last().is_some_and(|&at| {
-                    text.get(self.letters[at].range())
+            let space = |at: usize| {
+                let letter = &self.letters[at];
+                self.run(letter).origin == Origin::Note
+                    && text
+                        .get(letter.range())
                         .is_some_and(|part| part.trim().is_empty())
-                })
-            {
-                line.items.pop();
+            };
+            while line.items.len() > 1 && line.items.last().is_some_and(|&at| space(at)) {
+                line.trail.extend(line.items.pop());
             }
         }
         lines.sort_by(|a, b| {
@@ -580,6 +710,8 @@ struct Node {
     end: u32,
     /// Whether glyphs add their offset to its start.
     text: bool,
+    /// A node whose own glyphs are a number or a marker, not its text.
+    marker: bool,
 }
 
 fn index(node: &LinkedNode, found: &mut Vec<Node>) {
@@ -589,6 +721,13 @@ fn index(node: &LinkedNode, found: &mut Vec<Node>) {
         start: range.start as u32,
         end: range.end as u32,
         text: matches!(node.kind(), SyntaxKind::Text | SyntaxKind::MathText),
+        marker: matches!(
+            node.kind(),
+            SyntaxKind::Heading
+                | SyntaxKind::ListItem
+                | SyntaxKind::EnumItem
+                | SyntaxKind::TermItem
+        ),
     });
     for child in node.children() {
         index(&child, found);
@@ -603,6 +742,13 @@ struct Syntax {
     nodes: Vec<Node>,
     /// The bytes that are code, in order.
     code: Vec<Range<usize>>,
+    /// Definitions and rules, whose content is drawn somewhere else.
+    moved: Vec<Range<usize>>,
+    /// The `header`, `footer`, `background` and `foreground` arguments of
+    /// the page. Typst tags all but the foreground.
+    furniture: Vec<Range<usize>>,
+    /// Where each `pagebreak` and `colbreak` call starts, in order.
+    breaks: Vec<usize>,
 }
 
 impl Syntax {
@@ -614,8 +760,55 @@ impl Syntax {
         // pass over sorted nodes.
         syntax.nodes.sort_by_key(|node| node.span);
         code_ranges(&root, &mut syntax.code);
+        syntax.places(&root);
         syntax.code.sort_by_key(|range| range.start);
         syntax
+    }
+
+    fn places(&mut self, node: &LinkedNode) {
+        match node.kind() {
+            SyntaxKind::LetBinding | SyntaxKind::SetRule | SyntaxKind::ShowRule => {
+                self.moved.push(node.range());
+            }
+            SyntaxKind::FuncCall => {
+                let callee = node.children().next();
+                if callee.is_some_and(|callee| {
+                    matches!(callee.leaf_text().as_str(), "pagebreak" | "colbreak")
+                }) {
+                    self.breaks.push(node.offset());
+                }
+            }
+            SyntaxKind::Named => {
+                let name = node.children().next();
+                if name.is_some_and(|name| {
+                    matches!(
+                        name.leaf_text().as_str(),
+                        "header" | "footer" | "background" | "foreground"
+                    )
+                }) {
+                    self.furniture.push(node.range());
+                }
+            }
+            _ => {}
+        }
+        for child in node.children() {
+            self.places(&child);
+        }
+    }
+
+    /// Whether what starts at this byte is drawn where it is written.
+    fn placed(&self, offset: usize) -> bool {
+        !self.moved.iter().any(|range| range.contains(&offset))
+    }
+
+    fn in_furniture(&self, offset: usize) -> bool {
+        self.furniture.iter().any(|range| range.contains(&offset))
+    }
+
+    /// Whether a page or column break is called from `from` to before `to`.
+    fn broken_between(&self, from: usize, to: usize) -> bool {
+        let first = self.breaks.partition_point(|&at| at < from);
+        self.breaks.get(first).is_some_and(|&at| at < to)
     }
 
     fn node(&self, span: Span) -> Option<Node> {
@@ -694,6 +887,8 @@ struct Collector<'a> {
     /// The span last looked up, and its node.
     last: Option<(Span, Option<Node>)>,
     lists: Vec<OpenList>,
+    /// The header, footer or background the walk is inside.
+    furniture: Option<Location>,
     sheet: Sheet,
     /// Empty bodies of list items of the note, with where they start.
     bodies: Vec<(usize, Point, Transform)>,
@@ -755,6 +950,8 @@ impl Collector<'_> {
             descender: -metrics.descender.at(text.size).to_pt() as f32,
             origin: Origin::Generated,
             direct: false,
+            placed: false,
+            furniture: false,
             empty: false,
         };
         let first = self.sheet.runs.len() as u32;
@@ -768,12 +965,21 @@ impl Collector<'_> {
                 Some((last, node)) if last == span => node,
                 _ => {
                     let (origin, node) = self.origin(span);
-                    let direct = node.is_some_and(|node| !self.syntax.in_code(node.start as usize));
-                    self.sheet.runs.push(Run {
+                    let mut run = Run {
                         origin,
-                        direct,
+                        furniture: self.furniture.is_some(),
                         ..shared
-                    });
+                    };
+                    if let Some(found) = node {
+                        let start = found.start as usize;
+                        if found.marker {
+                            run.origin = Origin::Generated;
+                        }
+                        run.direct = !self.syntax.in_code(start);
+                        run.placed = self.syntax.placed(start);
+                        run.furniture |= self.syntax.in_furniture(start);
+                    }
+                    self.sheet.runs.push(run);
                     current = Some((span, node));
                     node
                 }
@@ -818,14 +1024,17 @@ impl Collector<'_> {
                 }
                 FrameItem::Text(text) => self.text_item(*at, text, to_page, back),
                 FrameItem::Image(_, size, span) => {
-                    if let (_, Some(node)) = self.origin(*span) {
-                        self.sheet.pictures.push(Picture {
-                            to_page,
-                            at: *at,
-                            size: *size,
-                            start: node.start as usize,
-                        });
-                    }
+                    let start = self.origin(*span).1.map(|node| node.start as usize);
+                    let furniture = self.furniture.is_some()
+                        || start.is_some_and(|start| self.syntax.in_furniture(start));
+                    self.sheet.pictures.push(Picture {
+                        to_page,
+                        at: *at,
+                        size: *size,
+                        start,
+                        after: self.sheet.letters.len(),
+                        furniture,
+                    });
                 }
                 FrameItem::Tag(Tag::Start(content, _)) => match content.func().name() {
                     "list" | "enum" => self.lists.extend(OpenList::new(content)),
@@ -849,8 +1058,25 @@ impl Collector<'_> {
                         }
                     }
                     "artifact" => {
-                        let x = at.transform(to_page).x.to_pt();
-                        self.sheet.margin.get_or_insert(x);
+                        let kind = content
+                            .to_packed::<ArtifactElem>()
+                            .map(|artifact| artifact.kind.get(StyleChain::default()));
+                        // Other artifacts wrap line numbers and the like.
+                        if matches!(kind, Some(ArtifactKind::Header | ArtifactKind::Footer)) {
+                            let x = at.transform(to_page).x.to_pt();
+                            self.sheet.margin.get_or_insert(x);
+                        }
+                        if matches!(
+                            kind,
+                            Some(
+                                ArtifactKind::Header
+                                    | ArtifactKind::Footer
+                                    | ArtifactKind::Watermark
+                                    | ArtifactKind::Background
+                            )
+                        ) {
+                            self.furniture = self.furniture.or(content.location());
+                        }
                     }
                     _ => {}
                 },
@@ -858,6 +1084,9 @@ impl Collector<'_> {
                     let ended = |list: &OpenList| list.location == Some(*location);
                     if let Some(at) = self.lists.iter().rposition(ended) {
                         self.lists.truncate(at);
+                    }
+                    if self.furniture == Some(*location) {
+                        self.furniture = None;
                     }
                 }
                 FrameItem::Shape(..) | FrameItem::Link(..) => {}
@@ -902,6 +1131,7 @@ impl<'a> Probe<'a> {
                     syntax: self.syntax,
                     last: None,
                     lists: Vec::new(),
+                    furniture: None,
                     sheet: Sheet::default(),
                     bodies: Vec::new(),
                     headings: Vec::new(),
@@ -1106,6 +1336,7 @@ impl Shown {
                 syntax: self.syntax(),
                 last: None,
                 lists: Vec::new(),
+                furniture: None,
                 sheet: Sheet::default(),
                 bodies: Vec::new(),
                 headings: Vec::new(),
@@ -1152,7 +1383,9 @@ impl Shown {
     /// The lines of one page.
     fn lines(&self, page: usize) -> &[Line] {
         self.sheets().get(page).map_or(&[], |sheet| {
-            sheet.lines.get_or_init(|| sheet.make_lines(self.text()))
+            sheet
+                .lines
+                .get_or_init(|| sheet.make_lines(self.text(), self.syntax()))
         })
     }
 
@@ -1246,17 +1479,29 @@ impl Shown {
             .map(|spot| self.caret_on(spot, 1.0))
     }
 
+    /// The letters of the note on a line, without its wrapping spaces.
+    fn noted<'a>(
+        &'a self,
+        page: usize,
+        line: &'a Line,
+    ) -> impl Iterator<Item = (Spot, &'a Run, &'a Letter)> + Clone {
+        line.items.iter().filter_map(move |&index| {
+            let (run, letter) = self.item((page, index));
+            (run.origin == Origin::Note).then_some(((page, index), run, letter))
+        })
+    }
+
     /// The line that holds this letter.
     fn line_of(&self, (page, index): Spot) -> Option<&Line> {
         self.lines(page)
             .iter()
-            .find(|line| line.items.contains(&index))
+            .find(|line| line.items.contains(&index) || line.trail.contains(&index))
     }
 
     /// The left edge of the page line that holds this letter.
     fn line_left(&self, spot: Spot) -> f64 {
         self.line_of(spot)
-            .map_or_else(|| self.caret_on(spot, 0.0).x, |line| line.bounds.left)
+            .map_or_else(|| self.caret_on(spot, 0.0).x, |line| line.note_left)
     }
 
     /// A caret with its baseline here, held inside the page.
@@ -1519,7 +1764,7 @@ impl Shown {
 
     /// The offsets at the left and right ends of a line.
     fn ends(&self, page: usize, line: &Line) -> (usize, usize) {
-        let spots = line.items.iter().map(|&index| self.item((page, index)));
+        let spots = self.noted(page, line).map(|(_, run, letter)| (run, letter));
         let left = spots
             .clone()
             .min_by(|a, b| a.0.bounds(a.1).left.total_cmp(&b.0.bounds(b.1).left));
@@ -1536,11 +1781,7 @@ impl Shown {
     /// The nearer end of the nearest line of note text of a page, for a
     /// click on nothing.
     fn nearest_end(&self, page: usize, x: f64, y: f64) -> Option<usize> {
-        let in_code = |line: &Line| {
-            line.items
-                .iter()
-                .all(|&index| !self.item((page, index)).0.direct)
-        };
+        let in_code = |line: &Line| self.noted(page, line).all(|(_, run, _)| !run.direct);
         let mut lines: Vec<&Line> = self
             .lines(page)
             .iter()
@@ -1583,9 +1824,7 @@ impl Shown {
     fn stops(&self, page: usize, line: &Line) -> Vec<Stop> {
         let text = self.text();
         let mut stops = Vec::new();
-        for &index in &line.items {
-            let spot = (page, index);
-            let (run, letter) = self.item(spot);
+        for (spot, run, letter) in self.noted(page, line) {
             let range = letter.range();
             let mut stop = |offset: usize, part: f64| {
                 stops.push(Stop {
@@ -1795,8 +2034,7 @@ impl Shown {
         };
         for line in self.lines(page) {
             let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
-            for &index in &line.items {
-                let (run, letter) = self.item((page, index));
+            for (_, run, letter) in self.noted(page, line) {
                 let own = letter.range();
                 if !run.empty && own.start < range.end && range.start < own.end {
                     let bounds = run.bounds(letter);
@@ -1809,16 +2047,8 @@ impl Shown {
             }
         }
         for picture in &sheet.pictures {
-            if range.contains(&picture.start) {
-                let (x, y) = (picture.at.x.to_pt(), picture.at.y.to_pt());
-                let size = picture.size;
-                let bounds = Bounds::around(
-                    picture.to_page,
-                    x,
-                    y,
-                    x + size.x.to_pt(),
-                    y + size.y.to_pt(),
-                );
+            if picture.start.is_some_and(|start| range.contains(&start)) {
+                let bounds = picture.bounds();
                 rects.push(rect(bounds.left, bounds.right, bounds.top, bounds.bottom));
             }
         }
