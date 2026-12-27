@@ -6755,4 +6755,63 @@ Last words.
             );
         }
     }
+
+    // covers: spec 0027 criterion 18, a blank line under what a call drew
+    #[test]
+    fn a_blank_line_after_a_call_is_under_all_that_it_drew() {
+        for (source, lowest) in [
+            ("#table(columns: 2, [raz \\ dwa \\ trzy], [b])\n\n", "trzy"),
+            (
+                "#figure(caption: figure.caption(position: top, [Napis]), table(columns: 2, [c], [dol]))\n\n",
+                "dol",
+            ),
+            (
+                "#quote(block: true, attribution: [Autorka])[Cytat]\n\n",
+                "Autorka",
+            ),
+        ] {
+            let seen = Seen::new(source);
+            let caret = place(&seen, source.len() as u32 - 1);
+            let glyphs = seen.glyphs();
+            // The page number at the foot is no line of the body.
+            let body = glyphs.iter().filter(|g| g.baseline < 700.0);
+            let low = body.map(|g| g.baseline).fold(0.0, f64::max);
+            assert!(
+                !glyphs.is_empty() && caret.y > low,
+                "{lowest}: {caret:?} {low}"
+            );
+        }
+    }
+
+    // covers: spec 0027 criterion 18, a blank line under an outline
+    #[test]
+    fn a_blank_line_after_an_outline_is_between_its_entries_and_what_follows() {
+        let source = "#outline()\n\n= Jeden\n\n= Dwa\n\n= Trzy\n";
+        let seen = Seen::new(source);
+        let glyphs = seen.glyphs();
+        let lines = |first: &str| {
+            let found = glyphs.iter().filter(|g| g.text == first);
+            found.map(|g| g.baseline).collect::<Vec<_>>()
+        };
+        // The last entry and, under it, the first heading.
+        let (entry, heading) = (lines("T")[0], lines("J")[1]);
+        let caret = place(&seen, find(source, "\n= Jeden"));
+        assert!(
+            entry < caret.y && caret.y < heading,
+            "{caret:?} {entry} {heading}"
+        );
+    }
+
+    // covers: spec 0027 criterion 18, spaces after a hidden closing marker
+    #[test]
+    fn a_space_after_a_closing_marker_moves_the_caret() {
+        for source in ["*abc*   ", "`abc`   ", "$a b$   ", "#align(center)[abc]   "] {
+            let seen = Seen::new(source);
+            let end = source.len() as u32;
+            for offset in end - 2..=end {
+                let (before, after) = (place(&seen, offset - 1), place(&seen, offset));
+                assert!(after.x > before.x + 1.0, "{source:?} {offset}: {after:?}");
+            }
+        }
+    }
 }
