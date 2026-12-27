@@ -6235,4 +6235,17 @@ Last words.
         let seen = Seen::new(source);
         assert_eq!(place(&seen, find(source, "\n#pagebreak")).page, 0);
     }
+
+    // covers: spec 0027 criterion 22, down from the foot of a fraction
+    #[test]
+    fn down_from_the_denominator_of_the_last_equation_does_not_go_up() {
+        let source = "aaaa\n\n$ a/b = c $\n";
+        let seen = Seen::new(source);
+        let b = find(source, "b =");
+        let below = place(&seen, b);
+        let caret = step(&seen, b, MoveStep::Down, None)
+            .place
+            .expect("a place");
+        assert!(caret.y > below.y, "{caret:?} from {below:?}");
+    }
 }
