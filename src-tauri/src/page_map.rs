@@ -5597,4 +5597,22 @@ Last words.
         let seen = Seen::new("aaa\n#pagebreak()\n$ x $\n");
         assert_eq!(offset_of(seen.click_at(0, 10.0, 600.0)), Some(3));
     }
+
+    // covers: spec 0027 criterion 22, a line after a tall equation
+    #[test]
+    fn down_meets_the_short_line_after_an_equation_with_a_fraction() {
+        let full = "slowo ".repeat(30);
+        for equation in ["$ a/b = c $", "$ sum_(i=1)^n i = n $"] {
+            let source = format!("{full}\n\n{equation}\n\nDalej\n\n{full}\n");
+            let seen = Seen::new(&source);
+            let (short, after) = (find(&source, "Dalej"), find(&source, "Dalej") + 5);
+            let mut offset = 0;
+            let mut met = false;
+            for _ in 0..8 {
+                offset = step(&seen, offset, MoveStep::Down, Some(400.0)).offset;
+                met |= (short..=after).contains(&offset);
+            }
+            assert!(met, "{equation}");
+        }
+    }
 }
