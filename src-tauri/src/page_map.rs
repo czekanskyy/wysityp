@@ -3068,13 +3068,13 @@ impl Shown {
         let mut left = MAX_RECTS;
         let length = self.text().len();
         let pages = page_pixels::view(first, last, self.document.pages().len());
-        // Each range looks at every letter of the pages in view.
-        let letters: usize = pages
+        // Each range looks at every letter and drawing of the pages in view.
+        let looked_at: usize = pages
             .clone()
             .filter_map(|page| self.sheets().get(page))
-            .map(|sheet| sheet.letters.len())
+            .map(|sheet| sheet.letters.len() + sheet.pictures.len())
             .sum();
-        if ranges.len().saturating_mul(letters) > self.work {
+        if ranges.len().saturating_mul(looked_at) > self.work {
             return None;
         }
         ranges
