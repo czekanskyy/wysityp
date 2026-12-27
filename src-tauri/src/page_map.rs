@@ -1690,6 +1690,9 @@ pub struct Shown {
     budget: usize,
     /// The most ranges times letters one selection lookup looks at.
     work: usize,
+    /// How many ranges had their characters counted.
+    #[cfg(test)]
+    counted: std::sync::atomic::AtomicUsize,
     mark: Mark,
 }
 
@@ -1731,6 +1734,8 @@ impl Shown {
             sheets: OnceLock::new(),
             budget: MAX_WALKED,
             work: MAX_RECT_WORK,
+            #[cfg(test)]
+            counted: Default::default(),
             mark: Mark::default(),
         }
     }
@@ -1912,6 +1917,9 @@ impl Shown {
         };
         let within = |spot: Spot| {
             let range = self.item(spot).1.range();
+            #[cfg(test)]
+            self.counted
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let text = self.text().as_bytes();
             // Characters, not bytes: count the bytes that start one.
             let chars = |range: Range<usize>| {
@@ -1989,6 +1997,12 @@ impl Shown {
     fn baseline_of(&self, spot: Spot) -> (f64, f64) {
         let (run, letter) = self.item(spot);
         (run.baseline_at(letter.x), f64::from(run.size))
+    }
+
+    /// The commonest size of the direct text of the body.
+    #[cfg(test)]
+    fn body_size(&self) -> f64 {
+        SIZE
     }
 
     /// The place of an offset in direct text that nothing is drawn from, from
