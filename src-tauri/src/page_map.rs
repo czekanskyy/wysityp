@@ -5681,7 +5681,10 @@ Last words.
                 );
                 let seen = Seen::new(&source);
                 let body = seen.glyphs().into_iter().filter(|glyph| {
-                    glyph.page == 0 && glyph.size > 10.0 && glyph.text.trim() != ""
+                    glyph.page == 0
+                        && glyph.size > 10.0
+                        && glyph.baseline < f64::from(height) - 5.0
+                        && !glyph.text.trim().is_empty()
                 });
                 let last =
                     body.max_by(|a, b| (a.baseline, a.x).partial_cmp(&(b.baseline, b.x)).unwrap())?;
