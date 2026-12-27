@@ -442,9 +442,10 @@ lasts 16.7 ms.
 
 **Under load our own part gets close to the limit.** The 15 ms, and the place with 16, come from the
 burst of run 13 at 2 pixels per point with the page live, while a compiler of another project ran and
-the processor load was 89%. With no compiler (runs 6 and 10) the burst was at 4.3 to 6.3 ms over all
-places and at most 7.8 at one place. Single letters were at 5.7 to 11 ms in the same two runs, so they
-do not follow the load.
+the processor load was 89%. At the 95th percentile with no compiler (runs 6 and 10) the burst was at
+4.3 to 6.3 ms over all places and at most 7.8 at one place. Single letters were at 5.7 to 11 ms in the
+same two runs, which is no less than under load. Their median does follow the load: 3.5 to 4.4 ms in
+the calm run 10 and 5.7 to 6.9 ms in run 12.
 
 **Letters over the limit.** The slowest letter of our own part was over 16 ms in 15 of the 104 cells,
 with 17 to 33 ms, 13 of them of single letters. How many letters that were is not in the output. To
