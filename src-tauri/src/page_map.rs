@@ -891,6 +891,12 @@ struct Node {
     shape: bool,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The bytes read to tell whether a letter is white space.
+    static TRIMMED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Everything the lookups ask of the tree, in one walk of it.
 fn index(node: &LinkedNode, syntax: &mut Syntax) {
     let range = node.range();
@@ -2036,6 +2042,8 @@ impl Shown {
             let text = self.text();
             ending.retain(|&spot| {
                 let range = self.item(spot).1.range();
+                #[cfg(test)]
+                TRIMMED.set(TRIMMED.get() + range.len());
                 !text.get(range).is_some_and(|part| part.trim().is_empty())
             });
         }
@@ -6077,6 +6085,24 @@ Last words.
         shown.counted.store(0, std::sync::atomic::Ordering::Relaxed);
         shown.caret(find(source, "komentarz"), Some(&near));
         assert_eq!(shown.counted.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
+
+    // covers: hostile input, very long white space drawn many times
+    #[test]
+    fn white_space_is_told_without_reading_it_for_each_letter() {
+        let spaces = " ".repeat(10_000);
+        let source = format!("#let x = [a{spaces}b]\n#x #x #x\n");
+        let seen = Seen::new(&source);
+        let shown = seen.shown();
+        let near = PagePlace {
+            page: 0,
+            x: 0.0,
+            y: 0.0,
+        };
+        shown.lines(0);
+        TRIMMED.set(0);
+        shown.caret(find(&source, "b]"), Some(&near));
+        assert!(TRIMMED.get() < 100, "{} bytes", TRIMMED.get());
     }
 
     // covers: spec 0027 criterion 18, the size of the body text
