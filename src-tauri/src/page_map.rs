@@ -4517,4 +4517,32 @@ Tekst po łamaniu strony.
         let middle = find(source, "middle");
         assert!((middle..=middle + 6).contains(&down.offset), "{down:?}");
     }
+
+    // covers: spec 0027 criterion 19, a page with no line of direct text
+    #[test]
+    fn a_click_on_a_page_with_no_lines_answers_the_end_of_the_note() {
+        let source = "aaa\n#pagebreak()\n";
+        let seen = Seen::new(source);
+        assert_eq!(
+            offset_of(seen.click_at(1, 100.0, 100.0)),
+            Some(source.len() as u32)
+        );
+        let source = "#set text(lang: \"pl\")\n";
+        let seen = Seen::new(source);
+        assert_eq!(
+            offset_of(seen.click_at(0, 100.0, 100.0)),
+            Some(source.len() as u32)
+        );
+    }
+
+    // covers: spec 0027 criterion 19, below the text of a page
+    #[test]
+    fn a_click_below_the_text_takes_the_lowest_line() {
+        let source = "a\n\n- \n\nb\n#pagebreak()\nc\n";
+        let seen = Seen::new(source);
+        assert_eq!(
+            offset_of(seen.click_at(0, 100.0, 600.0)),
+            Some(find(source, "b\n") + 1)
+        );
+    }
 }
