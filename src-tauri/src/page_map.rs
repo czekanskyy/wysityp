@@ -6249,4 +6249,16 @@ Last words.
         let caret = step(&seen, b, MoveStep::Down, None).place.expect("a place");
         assert!(caret.y > below.y, "{caret:?} from {below:?}");
     }
+
+    // covers: spec 0027 criterion 22, down from a footnote on the last page
+    #[test]
+    fn down_from_the_last_footnote_does_not_go_up_to_the_end_of_the_note() {
+        let source = "Zdanie.#footnote[Przypis.]\n\nKoniec\n";
+        let seen = Seen::new(source);
+        let note = find(source, "zypis");
+        let from = place(&seen, note);
+        let moved = step(&seen, note, MoveStep::Down, None);
+        assert_eq!(moved.offset, note);
+        assert_eq!(moved.place, Some(from));
+    }
 }
