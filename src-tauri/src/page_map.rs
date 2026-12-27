@@ -16,7 +16,7 @@ use typst_library::introspection::{Location, Tag};
 use typst_library::layout::{Abs, Frame, FrameItem, Point, Size, Transform};
 use typst_library::model::{Destination, EnumElem, ListElem};
 use typst_library::pdf::{PdfMarkerTag, PdfMarkerTagKind};
-use typst_library::text::TextItem;
+use typst_library::text::{FontInstance, TextItem};
 use typst_library::visualize::{Curve, CurveItem, FillRule, FixedStroke, Geometry, Shape};
 use typst_syntax::{FileId, LinkedNode, Source, Span, SyntaxKind, VirtualRoot};
 
@@ -242,8 +242,6 @@ struct Run {
     size: f32,
     ascender: f32,
     descender: f32,
-    /// The width of a space of this font.
-    space: f32,
     origin: Origin,
     /// Not inside a code expression.
     direct: bool,
@@ -353,6 +351,8 @@ struct Sheet {
     /// Every letter, in drawing order.
     letters: Vec<Letter>,
     pictures: Vec<Picture>,
+    /// The font of the runs from each index on.
+    fonts: Vec<(u32, FontInstance)>,
     /// The left edge of the footer, which is the left margin.
     margin: Option<f64>,
     /// Made when a lookup first needs them.
@@ -362,6 +362,23 @@ struct Sheet {
 impl Sheet {
     fn run(&self, letter: &Letter) -> &Run {
         &self.runs[letter.run as usize]
+    }
+
+    /// The width of a space beside this letter. Looked up only when asked,
+    /// since a walk would ask for each run of each page.
+    fn space(&self, letter: &Letter) -> f64 {
+        let after = self
+            .fonts
+            .partition_point(|(first, _)| *first <= letter.run);
+        let em = after
+            .checked_sub(1)
+            .and_then(|at| {
+                let ttf = self.fonts[at].1.ttf();
+                let advance = ttf.glyph_hor_advance(ttf.glyph_index(' ')?)?;
+                Some(f64::from(advance) / f64::from(ttf.units_per_em()))
+            })
+            .unwrap_or(0.25);
+        em * f64::from(self.run(letter).size)
     }
 
     /// The right edge and baseline of the generated text on the line that
@@ -424,7 +441,6 @@ impl Sheet {
             size: size as f32,
             ascender: (ASCENDER * size) as f32,
             descender: (DESCENDER * size) as f32,
-            space: (0.25 * size) as f32,
             origin: Origin::Note,
             direct: true,
             empty: true,
@@ -696,13 +712,6 @@ impl Collector<'_> {
     fn text_item(&mut self, at: Point, text: &TextItem, to_page: Transform, back: Transform) {
         let size = text.size.to_pt();
         let metrics = text.font.metrics();
-        let ttf = text.font.ttf();
-        let space = ttf
-            .glyph_index(' ')
-            .and_then(|id| ttf.glyph_hor_advance(id))
-            .map_or(0.25, |advance| {
-                f64::from(advance) / f64::from(ttf.units_per_em())
-            });
         let shared = Run {
             to_page,
             back,
@@ -710,11 +719,12 @@ impl Collector<'_> {
             size: size as f32,
             ascender: metrics.ascender.at(text.size).to_pt() as f32,
             descender: -metrics.descender.at(text.size).to_pt() as f32,
-            space: (space * size) as f32,
             origin: Origin::Generated,
             direct: false,
             empty: false,
         };
+        let first = self.sheet.runs.len() as u32;
+        self.sheet.fonts.push((first, text.font.clone()));
         let mut x = at.x.to_pt();
         let mut current: Option<(Span, Option<Node>)> = None;
         for glyph in &text.glyphs {
@@ -1269,8 +1279,9 @@ impl Shown {
             && next_here.is_none()
         {
             // Spaces at the end of a line are not drawn, so add their width.
-            let (run, letter) = self.item(prev);
-            let along = f64::from(letter.width) + gap.len() as f64 * f64::from(run.space);
+            let (_, letter) = self.item(prev);
+            let space = self.sheets()[prev.0].space(letter);
+            let along = f64::from(letter.width) + gap.len() as f64 * space;
             let mut caret = self.caret_beside(prev, along);
             let sheet = self.document.pages().get(prev.0);
             let right = sheet.map_or(f64::MAX, |sheet| sheet.frame.width().to_pt());
