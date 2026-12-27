@@ -672,6 +672,8 @@ struct Collector<'a> {
     bodies: Vec<(usize, Point, Transform)>,
     /// Where each heading starts in the note and on the page.
     headings: Vec<(usize, Point, Transform)>,
+    /// What is left of [`MAX_WALKED`].
+    left: usize,
 }
 
 impl Collector<'_> {
@@ -732,7 +734,7 @@ impl Collector<'_> {
         self.sheet.fonts.push((first, text.font.clone()));
         let mut x = at.x.to_pt();
         let mut current: Option<(Span, Option<Node>)> = None;
-        for glyph in &text.glyphs {
+        for glyph in text.glyphs.iter().take(self.left) {
             let width = glyph.x_advance.at(text.size).to_pt();
             let (span, within) = glyph.span;
             let node = match current {
@@ -765,6 +767,7 @@ impl Collector<'_> {
             });
             x += width;
         }
+        self.left = self.left.saturating_sub(text.glyphs.len());
     }
 
     fn frame(&mut self, frame: &Frame, to_page: Transform) {
@@ -773,6 +776,10 @@ impl Collector<'_> {
         };
         let mut items = frame.items().peekable();
         while let Some((at, item)) = items.next() {
+            let Some(left) = self.left.checked_sub(1) else {
+                return;
+            };
+            self.left = left;
             match item {
                 FrameItem::Group(group) => {
                     let inner = to_page
@@ -842,6 +849,8 @@ struct Probe<'a> {
     letter: Option<Met>,
     other: Option<Met>,
     link: Option<&'a Destination>,
+    /// What is left of [`MAX_WALKED`].
+    left: usize,
 }
 
 /// Something under a click that the source made.
@@ -869,6 +878,7 @@ impl<'a> Probe<'a> {
                     sheet: Sheet::default(),
                     bodies: Vec::new(),
                     headings: Vec::new(),
+                    left: 0,
                 };
                 let (start, end) = collector.part(node, within, length);
                 start as usize..end as usize
@@ -888,6 +898,10 @@ impl<'a> Probe<'a> {
         // In the coordinates of this frame.
         let local = self.click.transform(back);
         for (at, item) in frame.items() {
+            let Some(left) = self.left.checked_sub(1) else {
+                return;
+            };
+            self.left = left;
             match item {
                 FrameItem::Group(group) => {
                     let moved = to_page.pre_concat(Transform::translate(at.x, at.y));
@@ -936,7 +950,7 @@ impl<'a> Probe<'a> {
             return;
         }
         let mut left = 0.0;
-        for glyph in &text.glyphs {
+        for glyph in text.glyphs.iter().take(self.left) {
             let width = glyph.x_advance.at(text.size).to_pt();
             if x >= left && x <= left + width {
                 let (span, within) = glyph.span;
@@ -946,6 +960,7 @@ impl<'a> Probe<'a> {
             }
             left += width;
         }
+        self.left = self.left.saturating_sub(text.glyphs.len());
     }
 }
 
@@ -1067,6 +1082,7 @@ impl Shown {
                 sheet: Sheet::default(),
                 bodies: Vec::new(),
                 headings: Vec::new(),
+                left: self.budget,
             };
             let mut sheets = Vec::new();
             for page in self.document.pages() {
@@ -1438,6 +1454,7 @@ impl Shown {
             letter: None,
             other: None,
             link: None,
+            left: self.budget,
         };
         probe.frame(&sheet.frame, Transform::identity());
         let mut hit = PageHit::default();
