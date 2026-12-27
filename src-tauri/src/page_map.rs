@@ -3649,7 +3649,7 @@ impl Shown {
         let text = self.text();
         // The sides of each letter of a line, the selected part of it, and
         // none for one that is not selected. Kept to fill once for each line.
-        let mut spans: Vec<(f64, f64, Option<(f64, f64)>)> = Vec::new();
+        let mut spans: Vec<Sides> = Vec::new();
         for line in self.lines(page) {
             spans.clear();
             for (_, run, letter) in self.noted(page, line) {
@@ -3709,6 +3709,9 @@ impl Shown {
         }
     }
 }
+
+/// The left and right of a letter, and of its selected part when it has one.
+type Sides = (f64, f64, Option<(f64, f64)>);
 
 /// The most characters a ligature stands for.
 const LIGATURE: usize = 16;
