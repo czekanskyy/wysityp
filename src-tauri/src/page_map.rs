@@ -4584,4 +4584,31 @@ Tekst po łamaniu strony.
             assert!(offset > 70_000, "{offset}");
         }
     }
+
+    // covers: spec 0027 criterion 20, a break between words of two places
+    #[test]
+    fn words_from_a_definition_do_not_split_at_an_earlier_break() {
+        let source = "#set page(columns: 2)\n#let k = [Uwaga:]\na\n#colbreak()\n#k tekst\n";
+        let seen = Seen::new(source);
+        let home = step(&seen, find(source, "tekst") + 2, MoveStep::LineStart, None);
+        assert_eq!(home.offset, find(source, "#k tekst"));
+    }
+
+    // covers: spec 0027 criterion 19, on a heading number
+    #[test]
+    fn a_click_on_the_right_half_of_a_heading_number_is_at_the_heading_start() {
+        let source = "#set heading(numbering: \"1.\")\n= Abc\n";
+        let seen = Seen::new(source);
+        let one = seen.glyphs().into_iter().find(|g| g.text == "1").unwrap();
+        let hit = seen.click_at(0, one.x + one.width * 0.75, one.baseline - 3.0);
+        assert_eq!(offset_of(hit), Some(find(source, "Abc")));
+    }
+
+    // covers: spec 0027 criterion 18, two page breaks
+    #[test]
+    fn a_caret_after_two_page_breaks_is_on_the_third_page() {
+        let source = "aaa\n#pagebreak()\n#pagebreak()\n";
+        let seen = Seen::new(source);
+        assert_eq!(place(&seen, source.len() as u32).page, 2);
+    }
 }
