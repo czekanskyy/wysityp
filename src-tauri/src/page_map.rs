@@ -1747,6 +1747,7 @@ pub struct Shown {
     /// caret needs them all, since one source place can be drawn on several
     /// pages.
     sheets: OnceLock<Vec<Sheet>>,
+    body: OnceLock<f64>,
     budget: usize,
     /// The most ranges times letters one selection lookup looks at.
     work: usize,
@@ -1792,6 +1793,7 @@ impl Shown {
             sources,
             syntax: OnceLock::new(),
             sheets: OnceLock::new(),
+            body: OnceLock::new(),
             budget: MAX_WALKED,
             work: MAX_RECT_WORK,
             #[cfg(test)]
@@ -2080,10 +2082,22 @@ impl Shown {
         (run.baseline_at(letter.x), f64::from(run.size))
     }
 
-    /// The commonest size of the direct text of the body.
-    #[cfg(test)]
+    /// The commonest size of the direct text of the body, told once for the
+    /// shown document.
     fn body_size(&self) -> f64 {
-        SIZE
+        *self.body.get_or_init(|| {
+            let mut sizes: HashMap<u32, usize> = HashMap::new();
+            for (spot, _) in self.letters() {
+                let run = self.item(spot).0;
+                if run.direct && !run.furniture {
+                    *sizes.entry(run.size.to_bits()).or_default() += 1;
+                }
+            }
+            sizes
+                .into_iter()
+                .max_by_key(|&(size, count)| (count, size))
+                .map_or(SIZE, |(size, _)| f64::from(f32::from_bits(size)))
+        })
     }
 
     /// The place of an offset in direct text that nothing is drawn from, from
@@ -2093,8 +2107,6 @@ impl Shown {
         let (start, end) = source_line(text, offset);
         let (mut before, mut after) = (Vec::new(), Vec::new());
         let (mut reached, mut begins) = (0, usize::MAX);
-        // How many letters of the body have each size.
-        let mut sizes: Vec<(f32, usize)> = Vec::new();
         // Neighbours are text of the body written where it is drawn, unless
         // the page has no direct text at all.
         let direct = self.letters().any(|(spot, _)| {
@@ -2103,12 +2115,6 @@ impl Shown {
         });
         for (spot, letter) in self.letters() {
             let run = self.item(spot).0;
-            if run.direct && !run.furniture {
-                match sizes.iter_mut().find(|(size, _)| *size == run.size) {
-                    Some((_, count)) => *count += 1,
-                    None => sizes.push((run.size, 1)),
-                }
-            }
             if direct && (!run.placed || run.furniture) {
                 continue;
             }
@@ -2131,10 +2137,7 @@ impl Shown {
                 after.push(spot);
             }
         }
-        let size = sizes
-            .into_iter()
-            .max_by_key(|(_, count)| *count)
-            .map_or(SIZE, |(size, _)| f64::from(size));
+        let size = self.body_size();
         let mut prev = self
             .choose(&before, near)
             .map(|spot| self.side_of_letter(spot));
