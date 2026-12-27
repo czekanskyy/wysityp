@@ -7006,12 +7006,14 @@ Last words.
     fn an_empty_note_starts_at_the_margins_of_its_page_rule() {
         for (rule, left, top) in [
             ("margin: 2cm", 56.69, 56.69),
+            ("numbering: none, margin: 2cm", 56.69, 56.69),
             ("margin: (x: 30pt, y: 1in)", 30.0, 72.0),
             ("margin: (left: 10mm, top: 40pt, rest: 90pt)", 28.35, 40.0),
         ] {
             let source = format!("#set page({rule})\n\n");
             let seen = Seen::new(&source);
-            let caret = place(&seen, source.len() as u32);
+            // The first of the two empty lines.
+            let caret = place(&seen, source.len() as u32 - 1);
             near(caret.x, left);
             assert!((caret.y - top).abs() < 2.0, "{rule}: {caret:?}");
         }
