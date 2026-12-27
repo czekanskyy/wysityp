@@ -2425,13 +2425,15 @@ impl Shown {
         let block = self
             .note_source()
             .and_then(|source| block_around(source, offset));
+        // Beside one another only columns keep their lines apart.
+        let columned = self.syntax().columned;
         let within = block.and_then(|block| {
             self.lines(page)
                 .iter()
                 .filter(|line| {
                     !line.furniture
-                        && line.bounds.left <= of.right
-                        && of.left <= line.bounds.right
+                        && (!columned
+                            || line.bounds.left <= of.right && of.left <= line.bounds.right)
                         && self
                             .noted(page, line)
                             .any(|(_, _, letter)| block.contains(&(letter.start as usize)))
