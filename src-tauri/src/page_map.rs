@@ -782,9 +782,12 @@ struct Node {
     marker: bool,
 }
 
-fn index(node: &LinkedNode, found: &mut Vec<Node>) {
+/// Everything the lookups ask of the tree, in one walk of it.
+fn index(node: &LinkedNode, syntax: &mut Syntax) {
     let range = node.range();
-    found.push(Node {
+    syntax.place(node);
+    syntax.empty(node);
+    syntax.nodes.push(Node {
         span: node.span().into_raw().get(),
         start: range.start as u32,
         end: range.end as u32,
@@ -798,7 +801,7 @@ fn index(node: &LinkedNode, found: &mut Vec<Node>) {
         ),
     });
     for child in node.children() {
-        index(&child, found);
+        index(&child, syntax);
     }
 }
 
@@ -817,23 +820,26 @@ struct Syntax {
     furniture: Vec<Range<usize>>,
     /// Where each `pagebreak` and `colbreak` call starts, in order.
     breaks: Vec<usize>,
+    /// Where each list item and heading with nothing in it starts, in
+    /// order, a heading with its level.
+    empty_items: Vec<usize>,
+    empty_headings: Vec<(usize, usize)>,
 }
 
 impl Syntax {
     fn new(source: &Source) -> Self {
         let root = LinkedNode::new(source.root());
         let mut syntax = Self::default();
-        index(&root, &mut syntax.nodes);
+        index(&root, &mut syntax);
         // Numbers grow in source order, which an edit keeps, so this is one
         // pass over sorted nodes.
         syntax.nodes.sort_by_key(|node| node.span);
         code_ranges(&root, &mut syntax.code);
-        syntax.places(&root);
         syntax.code.sort_by_key(|range| range.start);
         syntax
     }
 
-    fn places(&mut self, node: &LinkedNode) {
+    fn place(&mut self, node: &LinkedNode) {
         match node.kind() {
             SyntaxKind::LetBinding | SyntaxKind::SetRule | SyntaxKind::ShowRule => {
                 self.moved.push(node.range());
@@ -859,8 +865,27 @@ impl Syntax {
             }
             _ => {}
         }
-        for child in node.children() {
-            self.places(&child);
+    }
+
+    /// Note a list item or a heading with nothing written in it.
+    fn empty(&mut self, node: &LinkedNode) {
+        let bare = || {
+            !node.children().any(|child| {
+                child.kind() == SyntaxKind::Markup && child.children().next().is_some()
+            })
+        };
+        match node.kind() {
+            SyntaxKind::ListItem | SyntaxKind::EnumItem if bare() => {
+                self.empty_items.push(node.offset());
+            }
+            SyntaxKind::Heading if bare() => {
+                let level = node
+                    .children()
+                    .find(|child| child.kind() == SyntaxKind::HeadingMarker)
+                    .map_or(1, |marker| marker.len());
+                self.empty_headings.push((node.offset(), level));
+            }
+            _ => {}
         }
     }
 
@@ -1341,29 +1366,6 @@ pub struct Shown {
     mark: Mark,
 }
 
-/// The empty list items and headings of the note, in source order.
-fn empty_elements(node: &LinkedNode, items: &mut Vec<usize>, headings: &mut Vec<(usize, usize)>) {
-    let bare = || {
-        !node
-            .children()
-            .any(|child| child.kind() == SyntaxKind::Markup && child.children().next().is_some())
-    };
-    match node.kind() {
-        SyntaxKind::ListItem | SyntaxKind::EnumItem if bare() => items.push(node.offset()),
-        SyntaxKind::Heading if bare() => {
-            let level = node
-                .children()
-                .find(|child| child.kind() == SyntaxKind::HeadingMarker)
-                .map_or(1, |marker| marker.len());
-            headings.push((node.offset(), level));
-        }
-        _ => {}
-    }
-    for child in node.children() {
-        empty_elements(&child, items, headings);
-    }
-}
-
 /// The start of the source line that holds the offset, and its end.
 fn source_line(text: &str, offset: usize) -> (usize, usize) {
     let start = text.as_bytes()[..offset]
@@ -1427,14 +1429,12 @@ impl Shown {
     fn sheets(&self) -> &[Sheet] {
         self.sheets.get_or_init(|| {
             let text = self.text();
-            let (mut items, mut headings) = (Vec::new(), Vec::new());
-            if let Some(source) = self.note_source() {
-                empty_elements(&LinkedNode::new(source.root()), &mut items, &mut headings);
-            }
+            let syntax = self.syntax();
+            let (items, headings) = (&syntax.empty_items, &syntax.empty_headings);
             let mut collector = Collector {
                 note: self.note,
                 text,
-                syntax: self.syntax(),
+                syntax,
                 last: None,
                 lists: Vec::new(),
                 furniture: None,
