@@ -17,7 +17,7 @@ use typst_library::introspection::{Location, Tag};
 use typst_library::layout::{Abs, Frame, FrameItem, Point, Size, Transform};
 use typst_library::model::{Destination, EnumElem, FootnoteEntry, ListElem};
 use typst_library::pdf::{ArtifactElem, ArtifactKind, PdfMarkerTag, PdfMarkerTagKind};
-use typst_library::text::{FontInstance, TextItem};
+use typst_library::text::{FontInstance, Glyph, TextItem};
 use typst_library::visualize::{Curve, CurveItem, FillRule, FixedStroke, Geometry, Shape};
 use typst_syntax::{FileId, LinkedNode, Source, Span, SyntaxKind, VirtualRoot};
 
@@ -1018,6 +1018,16 @@ fn code_ranges(markup: &LinkedNode, found: &mut Vec<Range<usize>>) {
     }
 }
 
+/// The text of a glyph, when its place can be told. A glyph counts its bytes
+/// in sixteen bits, which a very long line fills up.
+fn told<'a>(text: &'a TextItem, glyph: &Glyph) -> Option<&'a str> {
+    let range = glyph.range();
+    if range.end >= usize::from(u16::MAX) || glyph.span.1 == u16::MAX {
+        return None;
+    }
+    text.text.get(range)
+}
+
 /// Whether these glyphs are one hyphen on its own, as Typst draws the one it
 /// adds at a line break.
 fn alone_hyphen(text: &TextItem) -> bool {
@@ -1123,6 +1133,11 @@ impl Collector<'_> {
         for glyph in text.glyphs.iter().take(self.left) {
             let width = glyph.x_advance.at(text.size).to_pt();
             let (span, within) = glyph.span;
+            // A glyph whose place cannot be told takes no part.
+            let Some(glyph_text) = told(text, glyph) else {
+                x += width;
+                continue;
+            };
             let node = match current {
                 Some((last, node)) if last == span => node,
                 _ => {
@@ -1156,9 +1171,7 @@ impl Collector<'_> {
                 }
             };
             let (start, end) = match node {
-                Some(node) if node.text => {
-                    self.part(node, usize::from(within), &text.text[glyph.range()])
-                }
+                Some(node) if node.text => self.part(node, usize::from(within), glyph_text),
                 // The hyphen of a break, drawn alone, can take the span of
                 // the space where its line ends.
                 Some(node) if node.gap && alone_hyphen(text) => {
@@ -1298,6 +1311,9 @@ struct Probe<'a> {
     /// The offset of the hyphen of a break under the click, until the text
     /// after it tells whether it starts a line.
     hyphen: Option<usize>,
+    /// Whether something under the click could not be told, so that no
+    /// other place may stand for it.
+    cut: bool,
     /// What is left of [`MAX_WALKED`].
     left: usize,
 }
@@ -1395,7 +1411,7 @@ impl<'a> Probe<'a> {
     fn text_item(&mut self, point: Point, text: &TextItem) {
         if let Some(at) = self.hyphen
             && let Some(glyph) = text.glyphs.first()
-            && let Some(drawn) = text.text.get(glyph.range())
+            && let Some(drawn) = told(text, glyph)
             && let Some(next) = self.met(glyph.span.0, usize::from(glyph.span.1), drawn, false)
             && next.file == self.note
         {
@@ -1414,10 +1430,12 @@ impl<'a> Probe<'a> {
         let mut left = 0.0;
         for glyph in text.glyphs.iter().take(self.left) {
             let width = glyph.x_advance.at(text.size).to_pt();
-            if x >= left && x <= left + width {
+            let under = x >= left && x <= left + width;
+            let drawn = under.then(|| told(text, glyph)).flatten();
+            self.cut |= under && drawn.is_none();
+            if let Some(drawn) = drawn {
                 let (span, within) = glyph.span;
                 let right = x > left + width / 2.0;
-                let drawn = &text.text[glyph.range()];
                 let met = self.met(span, usize::from(within), drawn, right);
                 if let Some(met) = &met
                     && alone_hyphen(text)
@@ -2028,6 +2046,7 @@ impl Shown {
             other: None,
             link: None,
             hyphen: None,
+            cut: false,
             left: self.budget,
         };
         probe.frame(&sheet.frame, Transform::identity());
@@ -2050,6 +2069,7 @@ impl Shown {
                 hit.code = self.code_around(&met.range).map(source_range);
             }
             Some(met) => hit.file = Some(self.file_name(met.file)),
+            None if probe.cut => {}
             None => {
                 hit.offset = self.nearest_end(index, x, y).map(|offset| offset as u32);
                 hit.code = hit.offset.and_then(|offset| {
