@@ -2743,6 +2743,27 @@ entrypoint = \"lib.typ\"
         all_stale(&engine, 1);
     }
 
+    // covers: spec 0027, one folder written two ways
+    #[test]
+    fn a_folder_is_closed_whatever_the_case_and_separators_of_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let other = PathBuf::from(
+            dir.path()
+                .to_string_lossy()
+                .to_uppercase()
+                .replace('\\', "/"),
+        );
+        typed(&engine, dir.path(), &request("Ala\n", 1, 1.0));
+        let late = engine.ticket();
+        engine.close_folder(&other);
+        all_stale(&engine, 1);
+        let mut again = request("Ala\n", 2, 1.0);
+        again.ticket = Some(late);
+        let _ = engine.typeset(dir.path(), "note.typ", &again, &PdfDefaults::default());
+        all_stale(&engine, 2);
+    }
+
     // covers: spec 0027, a compile that was running at the close
     #[test]
     fn a_compile_from_before_the_close_does_not_bring_the_page_back() {
@@ -2752,7 +2773,7 @@ entrypoint = \"lib.typ\"
         let mut late = request("Ala\n", 1, 1.0);
         late.ticket = Some(engine.ticket());
         engine.close_folder(dir.path());
-        typed(&engine, dir.path(), &late);
+        stale(engine.typeset(dir.path(), "note.typ", &late, &PdfDefaults::default()));
         all_stale(&engine, 1);
         // The folder of a loose note was not closed.
         late.revision = 2;
