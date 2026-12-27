@@ -22,8 +22,6 @@ use typst_library::text::{FontInstance, Glyph, TextItem};
 use typst_library::visualize::{Curve, CurveItem, FillRule, FixedStroke, Geometry, Shape};
 use typst_syntax::{FileId, LinkedNode, Source, Span, SyntaxKind, VirtualRoot, ast};
 
-use crate::page_pixels;
-
 /// A point on one page.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct PagePlace {
@@ -3301,7 +3299,7 @@ impl Shown {
                 // A caret with no letter of its own is on an empty line, and
                 // the line near it is another.
                 let Some(line) = own.map(|at| &lines[at]) else {
-                    return stay;
+                    return self.beside_picture(offset, step, from).unwrap_or(stay);
                 };
                 let stop = self.ends(page, line).map(|(start, end)| {
                     if step == MoveStep::LineStart {
@@ -3355,8 +3353,12 @@ impl Shown {
                         let place = self.derived(edge as u32, near).0.place;
                         // The end of the note can be drawn above the caret,
                         // as above a footnote: down never goes up to it.
-                        let higher =
-                            |place: CaretPlace| (place.page, place.y) < (from.page, from.y - 2.0);
+                        // By baselines: a bigger letter starts higher on
+                        // the same line.
+                        let higher = |place: CaretPlace| {
+                            let below = place.height * ASCENDER / (ASCENDER + DESCENDER);
+                            (place.page, place.y + below) < (from.page, baseline - 2.0)
+                        };
                         if !up && place.is_some_and(higher) {
                             return stay;
                         }
@@ -3369,6 +3371,64 @@ impl Shown {
                 }
             }
         }
+    }
+
+    /// Home or End right after a picture that ends a source line: on the
+    /// page line that holds it, else the picture is the line.
+    fn beside_picture(&self, offset: u32, step: MoveStep, from: CaretPlace) -> Option<PageMove> {
+        let page = from.page as usize;
+        let here = offset as usize;
+        let (line_start, _) = source_line(self.text(), here);
+        let middle = from.y + from.height * 0.5;
+        let (source, bounds) = self
+            .sheets()
+            .get(page)?
+            .pictures
+            .iter()
+            .find_map(|picture| {
+                let source = picture.source.as_ref()?;
+                let bounds = picture.bounds();
+                let ends = source.end <= here && source.start >= line_start;
+                (picture.image
+                    && ends
+                    && (bounds.right - from.x).abs() < 0.5
+                    && bounds.top <= middle
+                    && middle <= bounds.bottom + from.height)
+                    .then_some((source, bounds))
+            })?;
+        let held = self.lines(page).iter().find(|line| {
+            line.bounds.top <= bounds.top + 0.5
+                && line.bounds.bottom >= bounds.bottom - 0.5
+                && line.bounds.left <= bounds.left + 0.5
+                && line.bounds.right >= bounds.right - 0.5
+        });
+        if let Some(line) = held {
+            let (start, end) = self.ends(page, line)?;
+            let stop = if step == MoveStep::LineStart {
+                start
+            } else {
+                end
+            };
+            let place = self.caret_on_line(page, line, &stop);
+            return Some(PageMove {
+                offset: stop.offset as u32,
+                x: stop.x,
+                place: Some(place),
+            });
+        }
+        if step == MoveStep::LineEnd {
+            return None;
+        }
+        let call = self.code_around(source).unwrap_or_else(|| source.clone());
+        let place = CaretPlace {
+            x: bounds.left,
+            ..from
+        };
+        Some(PageMove {
+            offset: call.start as u32,
+            x: place.x,
+            place: Some(place),
+        })
     }
 
     /// The line a step up or down goes to. It is the nearest line of the page
@@ -3512,7 +3572,10 @@ impl Shown {
         }
         let mut left = MAX_RECTS;
         let length = self.text().len();
-        let pages = page_pixels::view(first, last, self.document.pages().len());
+        // All the pages asked for: the limits here are of the rectangles and
+        // the work, not of one answer's pictures.
+        let count = self.document.pages().len();
+        let pages = (first as usize).min(count)..(last as usize).saturating_add(1).min(count);
         // Each range looks at every letter and drawing of the pages in view.
         let looked_at: usize = pages
             .clone()
