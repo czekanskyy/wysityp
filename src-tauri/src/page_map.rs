@@ -4975,7 +4975,7 @@ Tekst po łamaniu strony.
                 (offset, place, x) = (moved.offset, to, Some(moved.x));
             }
             let goal = if up { 0 } else { source.len() };
-            if !up && (!ended || offset as usize != goal) {
+            if !ended || (!up && offset as usize != goal) {
                 found.push(format!("3 {step:?} ends at {}", excerpt(offset as usize)));
             }
             for &(page, baseline, size) in &lines {
@@ -4994,6 +4994,14 @@ Tekst po łamaniu strony.
     // covers: spec 0027 criteria 16 to 22, over one whole note
     #[test]
     fn a_whole_lecture_note_keeps_the_rules_of_places_and_moves() {
+        // The note does break a compound word after its hyphen.
+        let glyphs = Seen::new(LECTURE).glyphs();
+        assert!(
+            glyphs
+                .iter()
+                .any(|g| g.text == "-" && (g.x - 30.0).abs() < 0.1),
+            "no repeated hyphen"
+        );
         let found = swept(LECTURE);
         assert!(found.is_empty(), "{}\n{}", found.len(), found.join("\n"));
     }
