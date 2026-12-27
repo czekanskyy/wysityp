@@ -5653,4 +5653,17 @@ Last words.
             "{caret:?}"
         );
     }
+
+    // covers: spec 0027 criterion 18, spaces after a picture
+    #[test]
+    fn spaces_after_a_picture_move_the_caret() {
+        let source = "#image(\"a.svg\")   ";
+        let seen = Seen::with_files(source, &[("a.svg", PICTURE)]);
+        let picture = seen.shown().sheets()[0].pictures[0].bounds();
+        // A space of the body text is a quarter of its 11 pt.
+        near(
+            place(&seen, source.len() as u32).x,
+            picture.right + 3.0 * 2.75,
+        );
+    }
 }
