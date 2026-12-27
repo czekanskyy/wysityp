@@ -273,6 +273,10 @@ const MAX_SEGMENTS: usize = 10_000;
 /// How much more a point above or below a line counts than one beside it,
 /// when a click looks for the nearest line.
 const UPRIGHT: f64 = 4.0;
+/// The most ranges one selection lookup takes, far over the few hundred a
+/// spelling check of a visible page needs, and the most rectangles it answers.
+const MAX_RANGES: usize = 4096;
+const MAX_RECTS: usize = 1 << 16;
 /// The text size of an empty note.
 const SIZE: f64 = 11.0;
 /// The longest stroke width and side, in points, a click is tested against.
@@ -2287,8 +2291,18 @@ impl Shown {
         caret
     }
 
-    /// The selection rectangles of each range, on pages `first..=last`.
-    pub fn rects(&self, ranges: &[SourceRange], first: u32, last: u32) -> Vec<Vec<PageRect>> {
+    /// The selection rectangles of each range, on pages `first..=last`, or
+    /// none for more ranges or rectangles than one lookup takes.
+    pub fn rects(
+        &self,
+        ranges: &[SourceRange],
+        first: u32,
+        last: u32,
+    ) -> Option<Vec<Vec<PageRect>>> {
+        if ranges.len() > MAX_RANGES {
+            return None;
+        }
+        let mut left = MAX_RECTS;
         let length = self.text().len();
         let pages = page_pixels::view(first, last, self.document.pages().len());
         ranges
@@ -2298,12 +2312,16 @@ impl Shown {
                 let (start, end) = (inward(range.start), inward(range.end));
                 let mut rects = Vec::new();
                 if start >= end || end > length {
-                    return rects;
+                    return Some(rects);
                 }
                 for page in pages.clone() {
                     self.page_rects(page, start..end, &mut rects);
+                    if rects.len() > left {
+                        return None;
+                    }
                 }
-                rects
+                left = left.checked_sub(rects.len())?;
+                Some(rects)
             })
             .collect()
     }
@@ -3639,7 +3657,7 @@ Przed *mocnym* słowem.\n\
         small.budget = 12;
         let (first, last) = (seen.glyph_at(0), seen.glyph_at(25));
         let all = [SourceRange { start: 0, end: 26 }];
-        let rect = small.rects(&all, 0, 0)[0][0];
+        let rect = small.rects(&all, 0, 0).unwrap()[0][0];
         near(rect.x, first.x);
         assert!(rect.x + rect.width < last.x, "{rect:?}");
         assert!(small.caret(26, None).place.is_some());

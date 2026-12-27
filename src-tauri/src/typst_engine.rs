@@ -568,7 +568,10 @@ impl Engine {
         first: u32,
         last: u32,
     ) -> AppResult<Vec<Vec<PageRect>>> {
-        Ok(self.current(revision)?.rects(ranges, first, last))
+        let shown = self.current(revision)?;
+        shown
+            .rects(ranges, first, last)
+            .ok_or(AppError::TooManyRects)
     }
 
     /// Compile the note through the PDF main file, so the page is the PDF.
