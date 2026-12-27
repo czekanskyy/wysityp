@@ -4437,4 +4437,37 @@ Tekst po łamaniu strony.
             "{blank:?}"
         );
     }
+
+    const PICTURE: &str = "<svg xmlns='http://www.w3.org/2000/svg' width='200pt' height='150pt'><rect width='200' height='150'/></svg>";
+
+    // covers: spec 0027 criterion 18, a picture on a line of its own
+    #[test]
+    fn a_caret_beside_a_picture_of_its_own_line_is_at_the_picture() {
+        let source = "Tekst\n\n#image(\"a.svg\")\n\n";
+        let seen = Seen::with_files(source, &[("a.svg", PICTURE)]);
+        let picture = seen.shown().sheets()[0].pictures[0].bounds();
+        let height = 1.14 * 11.0;
+        for (offset, x) in [(7, picture.left), (22, picture.right)] {
+            let caret = place(&seen, offset);
+            near(caret.x, x);
+            near(caret.height, height);
+            near(caret.y + caret.height, picture.bottom);
+        }
+        let one = place(&seen, 23);
+        let two = place(&seen, 24);
+        assert!(baseline(one) > picture.bottom, "{one:?}");
+        assert!(two.y > one.y, "{two:?}");
+    }
+
+    // covers: spec 0027 criterion 18, a shape a call draws
+    #[test]
+    fn a_caret_before_a_rule_on_its_own_line_is_at_its_left_edge() {
+        let source = "Tekst\n\n#line(length: 100%)\n\n";
+        let seen = Seen::new(source);
+        let text = seen.glyph_at(0);
+        let caret = place(&seen, 7);
+        near(caret.x, LEFT);
+        assert!(baseline(caret) > text.baseline + 2.0, "{caret:?}");
+        assert!(place(&seen, source.len() as u32).y > caret.y);
+    }
 }
