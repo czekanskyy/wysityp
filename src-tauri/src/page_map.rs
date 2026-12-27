@@ -5590,4 +5590,11 @@ Last words.
         let to = shown.caret(49, Some(&near)).place.expect("a place");
         at_x(to, b.x, &b);
     }
+
+    // covers: spec 0027 criterion 19, under a page before pages of code only
+    #[test]
+    fn a_click_under_a_page_stays_on_it_when_later_pages_draw_only_code() {
+        let seen = Seen::new("aaa\n#pagebreak()\n$ x $\n");
+        assert_eq!(offset_of(seen.click_at(0, 10.0, 600.0)), Some(3));
+    }
 }
