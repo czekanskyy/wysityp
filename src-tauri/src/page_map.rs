@@ -1254,6 +1254,9 @@ impl<'a> Probe<'a> {
 /// An occurrence of something on a page: the page and the letter.
 type Spot = (usize, usize);
 
+/// A caret place, with the letter it was derived from, when one was.
+type Derived = (CaretPlace, Option<Spot>);
+
 /// A place along a line that a move can end at.
 struct Stop {
     x: f64,
@@ -1477,7 +1480,7 @@ impl Shown {
     }
 
     /// The place drawn from exactly this offset.
-    fn exact(&self, offset: usize, near: Option<&PagePlace>) -> Option<CaretPlace> {
+    fn exact(&self, offset: usize, near: Option<&PagePlace>) -> Option<Derived> {
         let (mut starting, mut inside, mut ending) = (Vec::new(), Vec::new(), Vec::new());
         for (spot, letter) in self.letters() {
             let range = letter.range();
@@ -1493,7 +1496,7 @@ impl Shown {
             // The place of a break is before the next line's first letter
             // and after the hyphen.
             let part = if self.item(spot).1.added() { 1.0 } else { 0.0 };
-            return Some(self.caret_on(spot, part));
+            return Some((self.caret_on(spot, part), Some(spot)));
         }
         if let Some(spot) = self.choose(&inside, near) {
             let range = self.item(spot).1.range();
@@ -1506,10 +1509,10 @@ impl Shown {
                     .count()
             };
             let part = chars(range.start..offset) as f64 / chars(range.clone()).max(1) as f64;
-            return Some(self.caret_on(spot, part));
+            return Some((self.caret_on(spot, part), Some(spot)));
         }
         self.choose(&ending, near)
-            .map(|spot| self.caret_on(spot, 1.0))
+            .map(|spot| (self.caret_on(spot, 1.0), Some(spot)))
     }
 
     /// The letters of the note on a line, without its wrapping spaces.
@@ -1561,7 +1564,7 @@ impl Shown {
 
     /// The place of an offset in direct text that nothing is drawn from, from
     /// its neighbours in the source and on the page.
-    fn between(&self, offset: usize, near: Option<&PagePlace>) -> Option<CaretPlace> {
+    fn between(&self, offset: usize, near: Option<&PagePlace>) -> Option<Derived> {
         let text = self.text();
         let (start, end) = source_line(text, offset);
         let (mut before, mut after) = (Vec::new(), Vec::new());
@@ -1593,11 +1596,12 @@ impl Shown {
         if broken && (lines_on == 0 || (lines_on == 1 && next.is_none())) {
             let prev = prev?;
             if let Some(next) = next {
-                return Some(self.caret_on(next, 0.0));
+                return Some((self.caret_on(next, 0.0), Some(next)));
             }
             let (baseline, size) = self.baseline_of(prev);
             let baseline = baseline + LINE * size;
-            return Some(self.caret_at(prev.0, self.line_left(prev), baseline, size));
+            let place = self.caret_at(prev.0, self.line_left(prev), baseline, size);
+            return Some((place, None));
         }
         let prev_here = prev.filter(|_| reached > start);
         let next_here = next.filter(|_| begins <= end);
@@ -1614,14 +1618,14 @@ impl Shown {
             let sheet = self.document.pages().get(prev.0);
             let right = sheet.map_or(f64::MAX, |sheet| sheet.frame.width().to_pt());
             caret.x = caret.x.min(right);
-            return Some(caret);
+            return Some((caret, Some(prev)));
         }
         // An offset that touches a neighbour was answered before this, so here
         // both sides of a marker are the same place on the page.
         match (prev_here, next_here) {
-            (_, Some(next)) => Some(self.caret_on(next, 0.0)),
-            (Some(prev), None) => Some(self.caret_on(prev, 1.0)),
-            (None, None) => Some(self.on_empty_line(offset, prev, next)),
+            (_, Some(next)) => Some((self.caret_on(next, 0.0), Some(next))),
+            (Some(prev), None) => Some((self.caret_on(prev, 1.0), Some(prev))),
+            (None, None) => Some((self.on_empty_line(offset, prev, next), None)),
         }
     }
 
@@ -1693,22 +1697,28 @@ impl Shown {
 
     /// Where the caret for a place in the note goes.
     pub fn caret(&self, offset: u32, near: Option<&PagePlace>) -> PageCaret {
+        self.derived(offset, near).0
+    }
+
+    /// [`Shown::caret`], with the letter its place was derived from.
+    fn derived(&self, offset: u32, near: Option<&PagePlace>) -> (PageCaret, Option<Spot>) {
         let Some(source) = self.note_source() else {
-            return PageCaret::default();
+            return Default::default();
         };
         let offset = offset as usize;
         if !source.text().is_char_boundary(offset) {
-            return PageCaret::default();
+            return Default::default();
         }
         let code = code_at(source, offset);
         let mut place = self.exact(offset, near);
         if place.is_none() && code.is_none() {
             place = self.between(offset, near);
         }
-        PageCaret {
-            place,
+        let caret = PageCaret {
+            place: place.map(|derived| derived.0),
             code: code.map(source_range),
-        }
+        };
+        (caret, place.and_then(|derived| derived.1))
     }
 
     /// The code around something drawn from these bytes of the note.
@@ -1948,7 +1958,8 @@ impl Shown {
         x: Option<f64>,
         near: Option<&PagePlace>,
     ) -> PageMove {
-        let caret = self.caret(offset, near).place;
+        let (caret, spot) = self.derived(offset, near);
+        let caret = caret.place;
         let keep = x.filter(|x| x.is_finite());
         let stay = PageMove {
             offset,
@@ -1966,7 +1977,13 @@ impl Shown {
             let aside = (line.bounds.left - from.x).max(from.x - line.bounds.right);
             ((line.baseline - baseline).abs(), aside.max(0.0))
         };
-        let current = lines
+        // The line of the letter the caret came from, else one close to it.
+        let own = spot.and_then(|(_, letter)| {
+            lines
+                .iter()
+                .position(|line| line.items.contains(&letter) || line.trail.contains(&letter))
+        });
+        let near_by = lines
             .iter()
             .enumerate()
             .filter(|(_, line)| {
@@ -1979,6 +1996,7 @@ impl Shown {
                     .unwrap_or(Ordering::Equal)
             })
             .map(|(at, _)| at);
+        let current = own.or(near_by);
         let on = |page: usize, line: &Line, stop: Stop| {
             let place = self.caret_on_line(page, line, &stop);
             PageMove {
@@ -2012,45 +2030,9 @@ impl Shown {
             }
             MoveStep::Up | MoveStep::Down => {
                 let up = step == MoveStep::Up;
-                // How far a line is in the direction of the step.
-                let away = |other: usize, line: &Line| {
-                    let beyond = if up {
-                        other < page || (other == page && line.baseline < baseline - 2.0)
-                    } else {
-                        other > page || (other == page && line.baseline > baseline + 2.0)
-                    };
-                    let apart_from = current.is_none_or(|at| {
-                        other != page
-                            || (line.baseline - lines[at].baseline).abs() >= 0.6 * line.size
-                    });
-                    // Fewer pages first, then the nearer baseline.
-                    (beyond && apart_from).then(|| {
-                        let sign = if up { -1.0 } else { 1.0 };
-                        (other.abs_diff(page), sign * line.baseline)
-                    })
-                };
-                let all = (0..self.document.pages().len()).flat_map(|other| {
-                    self.lines(other)
-                        .iter()
-                        .filter(|line| !line.furniture)
-                        .filter_map(move |line| Some((away(other, line)?, other, line)))
-                });
-                let nearest = all
-                    .clone()
-                    .map(|(far, ..)| far)
-                    .min_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-                let aside = |line: &Line| {
-                    (line.bounds.left - stay.x)
-                        .max(stay.x - line.bounds.right)
-                        .max(0.0)
-                };
-                // Of the lines at that height, the one nearest sideways.
-                let target = nearest.and_then(|(pages, height)| {
-                    all.filter(|((far, at), ..)| *far == pages && (at - height).abs() < 2.0)
-                        .min_by(|a, b| aside(a.2).total_cmp(&aside(b.2)))
-                });
+                let target = self.line_beyond(up, page, baseline, current, stay.x);
                 match target {
-                    Some((_, other, line)) => {
+                    Some((other, line)) => {
                         let stop = self
                             .stops(other, line)
                             .into_iter()
@@ -2077,6 +2059,88 @@ impl Shown {
                 }
             }
         }
+    }
+
+    /// The line a step up or down goes to. It is the nearest line of the page
+    /// in that direction that is under or over the current line or the kept
+    /// place. Else the page goes on in another column: the next line drawn
+    /// (or the one drawn before), and the top (or bottom) line of its column.
+    /// Else the first column of the next page, or the last of the one before.
+    fn line_beyond(
+        &self,
+        up: bool,
+        page: usize,
+        baseline: f64,
+        current: Option<usize>,
+        x: f64,
+    ) -> Option<(usize, &Line)> {
+        let across =
+            |a: &Line, b: &Line| a.bounds.left <= b.bounds.right && b.bounds.left <= a.bounds.right;
+        let lines = self.lines(page);
+        let current = current.map(|at| &lines[at]);
+        let aside = |line: &Line| (line.bounds.left - x).max(x - line.bounds.right).max(0.0);
+        let beyond = lines.iter().filter(|line| {
+            let past = if up {
+                line.baseline < baseline - 2.0
+            } else {
+                line.baseline > baseline + 2.0
+            };
+            let same_row = current
+                .is_some_and(|current| (line.baseline - current.baseline).abs() < 0.6 * line.size);
+            past && !same_row && !line.furniture
+        });
+        let under = beyond.filter(|line| {
+            aside(line) == 0.0 || current.is_some_and(|current| across(current, line))
+        });
+        let distance = |line: &Line| (line.baseline - baseline).abs();
+        let nearest = under.min_by(|a, b| {
+            // Lines at one height count as equally near.
+            let (a_far, b_far) = (distance(a), distance(b));
+            if (a_far - b_far).abs() < 2.0 {
+                aside(a).total_cmp(&aside(b))
+            } else {
+                a_far.total_cmp(&b_far)
+            }
+        });
+        if let Some(line) = nearest {
+            return Some((page, line));
+        }
+        // The line at this end of the column of the line drawn next.
+        let column = |page: usize, next: &dyn Fn(&Line) -> bool| {
+            let lines = self.lines(page);
+            let body = lines.iter().filter(|line| !line.furniture && next(line));
+            let drawn = if up {
+                body.max_by_key(|line| line.first)
+            } else {
+                body.min_by_key(|line| line.first)
+            }?;
+            let column = lines
+                .iter()
+                .filter(|line| !line.furniture && next(line) && across(drawn, line));
+            let end = if up {
+                column.max_by(|a, b| a.baseline.total_cmp(&b.baseline))
+            } else {
+                column.min_by(|a, b| a.baseline.total_cmp(&b.baseline))
+            }?;
+            Some((page, end))
+        };
+        let other_column = current.and_then(|current| {
+            column(page, &|line| {
+                !across(current, line)
+                    && if up {
+                        line.first < current.first
+                    } else {
+                        line.first > current.first
+                    }
+            })
+        });
+        other_column.or_else(|| {
+            if up {
+                (0..page).rev().find_map(|other| column(other, &|_| true))
+            } else {
+                (page + 1..self.document.pages().len()).find_map(|other| column(other, &|_| true))
+            }
+        })
     }
 
     /// The caret of a stop of a line.
