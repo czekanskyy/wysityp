@@ -1110,7 +1110,12 @@ fn runs(lines: &[Line], syntax: &Syntax) -> Vec<usize> {
         let (last, next) = (&lines[pair[0]], &lines[pair[1]]);
         let up = next.baseline < last.baseline - 0.6 * next.size;
         let one = equation(last).is_some() && equation(last) == equation(next);
-        if up && !one {
+        // Columns can start at one height, where only the source tells.
+        let broken = last
+            .written
+            .zip(next.written)
+            .is_some_and(|(from, to)| syntax.broken_between(from, to));
+        if broken || (up && !one) {
             run += 1;
         }
         runs[pair[1]] = run;
