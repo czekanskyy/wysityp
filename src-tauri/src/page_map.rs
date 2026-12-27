@@ -224,6 +224,9 @@ const LOOK_BACK: usize = 64;
 const MAX_WALKED: usize = 1 << 20;
 /// The most curve segments a stroke may have to be a click target.
 const MAX_SEGMENTS: usize = 10_000;
+/// How much more a point above or below a line counts than one beside it,
+/// when a click looks for the nearest line.
+const UPRIGHT: f64 = 4.0;
 /// The text size of an empty note.
 const SIZE: f64 = 11.0;
 /// The longest stroke width and side, in points, a click is tested against.
@@ -1872,7 +1875,7 @@ impl Shown {
     /// click on nothing.
     fn nearest_end(&self, page: usize, x: f64, y: f64) -> Option<usize> {
         let in_code = |line: &Line| self.noted(page, line).all(|(_, run, _)| !run.direct);
-        let mut lines: Vec<&Line> = self
+        let lines: Vec<&Line> = self
             .lines(page)
             .iter()
             .filter(|line| !line.furniture && !in_code(line))
@@ -1886,7 +1889,7 @@ impl Shown {
         let beside = |line: &Line| {
             let above = (line.bounds.top - y).max(y - line.bounds.bottom).max(0.0);
             let aside = (line.bounds.left - x).max(x - line.bounds.right).max(0.0);
-            above.hypot(aside)
+            (above * UPRIGHT).hypot(aside)
         };
         let below = lines.iter().all(|line| y > line.bounds.bottom);
         if below {
