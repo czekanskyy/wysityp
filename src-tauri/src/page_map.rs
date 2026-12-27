@@ -5666,4 +5666,34 @@ Last words.
             picture.right + 3.0 * 2.75,
         );
     }
+
+    // covers: spec 0027 criterion 20, a word cut by the end of a page
+    #[test]
+    fn a_hyphen_at_the_end_of_a_page_is_not_taken_for_a_repeated_one() {
+        let word = "niezapominajkowy ".repeat(40);
+        // The heights are tried until a page ends inside a word.
+        let (seen, hyphen) = (100..220)
+            .find_map(|height| {
+                let source = format!(
+                    "#set page(width: 130pt, height: {height}pt, margin: 10pt)\n\
+                     #set text(lang: \"pl\", hyphenate: true)\n#set par(justify: true)\n\
+                     A#footnote[B] {word}\n"
+                );
+                let seen = Seen::new(&source);
+                let body = seen.glyphs().into_iter().filter(|glyph| {
+                    glyph.page == 0 && glyph.size > 10.0 && glyph.text.trim() != ""
+                });
+                let last =
+                    body.max_by(|a, b| (a.baseline, a.x).partial_cmp(&(b.baseline, b.x)).unwrap())?;
+                matches!(last.text.as_str(), "-" | "\u{ad}").then_some((seen, last))
+            })
+            .expect("a height at which a page ends inside a word");
+        let start = seen
+            .glyphs()
+            .into_iter()
+            .find(|glyph| glyph.page == 0 && glyph.baseline == hyphen.baseline);
+        let offset = start.and_then(|glyph| glyph.offset).expect("a letter") as u32;
+        let end = step(&seen, offset + 1, MoveStep::LineEnd, None);
+        near(end.x, hyphen.x + hyphen.width);
+    }
 }
