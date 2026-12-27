@@ -4491,4 +4491,30 @@ Tekst po łamaniu strony.
         let c = seen.glyph_at(find(source, "cccc") as usize);
         near(place(&seen, source.len() as u32 - 1).x, c.x);
     }
+
+    // covers: spec 0027 criterion 22, a centred line is not stepped over
+    #[test]
+    fn down_and_up_meet_a_centred_line() {
+        let source = "a\n\n#align(center)[middle]\n\nb\n";
+        let seen = Seen::new(source);
+        let down = step(&seen, 0, MoveStep::Down, None);
+        let middle = find(source, "middle");
+        assert!((middle..=middle + 6).contains(&down.offset), "{down:?}");
+        let up = step(&seen, find(source, "b\n"), MoveStep::Up, None);
+        assert!((middle..=middle + 6).contains(&up.offset), "{up:?}");
+
+        // Cells of one, two and three lines.
+        let source = "a\n\n#table(columns: 3, [x], [y \\ y], [z \\ z \\ z])\n\nb\n";
+        let seen = Seen::new(source);
+        let down = step(&seen, 0, MoveStep::Down, None);
+        assert_eq!(down.offset, find(source, "x]"));
+
+        // Two columns with a centred line in the first.
+        let source = "#set page(columns: 2)\na\n\n#align(center)[middle]\n\nb\n\
+                      #colbreak()\nprawa\n\ndalej\n";
+        let seen = Seen::new(source);
+        let down = step(&seen, find(source, "a\n"), MoveStep::Down, None);
+        let middle = find(source, "middle");
+        assert!((middle..=middle + 6).contains(&down.offset), "{down:?}");
+    }
 }
