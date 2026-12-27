@@ -3096,12 +3096,16 @@ impl Shown {
             }?;
             Some((page, end))
         };
-        // Without columns, what stands apart on a page is no column: the rows
-        // of a fraction, say.
-        let split = stood.filter(|_| self.syntax().columned);
-        let other_column = split.map(|at| &lines[at]).and_then(|current| {
+        // What stands apart in the same run is no column: the rows of a
+        // fraction, or a centred equation.
+        let same = |line: &Line| {
+            let at = lines.iter().position(|other| std::ptr::eq(other, line));
+            run == at.map(|at| runs[at])
+        };
+        let other_column = stood.map(|at| &lines[at]).and_then(|current| {
             column(page, &|line| {
                 !across(current, line)
+                    && !same(line)
                     && if up {
                         line.first < current.first
                     } else {
