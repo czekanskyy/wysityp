@@ -241,29 +241,6 @@ fn difference(old: &[u8], new: &[u8], width: u32) -> (u32, u32, u32, u32) {
 /// failed tries cached.
 type Attempt = Result<(u32, u32, Vec<u8>, Buffers), (UndrawnReason, Vec<Buffers>)>;
 
-/// The picture of a page at `density`, or at one close to it, each tried
-/// within the pixel bounds and past the guard, always in the same order.
-fn attempt(page: &Page, density: f64) -> Attempt {
-    let size = page.frame.size();
-    let bound = drawn_density(f64::MAX, size.x.to_pt(), size.y.to_pt());
-    let mut failed = Vec::new();
-    for part in TRIES {
-        let Some(buffers) = inspect(page, (density * part).min(bound)) else {
-            continue;
-        };
-        match picture(page, (density * part).min(bound)) {
-            Some((width, height, rgba)) => return Ok((width, height, rgba, buffers)),
-            None => failed.push(buffers),
-        }
-    }
-    let reason = if failed.is_empty() {
-        UndrawnReason::TooLarge
-    } else {
-        UndrawnReason::Renderer
-    };
-    Err((reason, failed))
-}
-
 /// The last pixels sent for one page.
 struct Kept {
     hash: String,
@@ -292,6 +269,14 @@ pub struct Pictures {
     cached_bytes: u64,
     cache_budget: u64,
     freed: usize,
+    /// The most pixels one answer draws.
+    answer_budget: u64,
+    /// The densities a test makes the renderer fail at.
+    #[cfg(test)]
+    pub refused: fn(f64) -> bool,
+    /// The density of each try, with how often the caches were freed before.
+    #[cfg(test)]
+    pub tried: Vec<(f64, usize)>,
 }
 
 impl Default for Pictures {
@@ -303,6 +288,11 @@ impl Default for Pictures {
             cached_bytes: 0,
             cache_budget: MAX_CACHED_BYTES,
             freed: 0,
+            answer_budget: MAX_ANSWER_PIXELS,
+            #[cfg(test)]
+            refused: |_| false,
+            #[cfg(test)]
+            tried: Vec::new(),
         }
     }
 }
@@ -322,6 +312,15 @@ impl Pictures {
     pub fn with_cache_budget(bytes: u64) -> Self {
         Self {
             cache_budget: bytes,
+            ..Self::default()
+        }
+    }
+
+    /// A store that draws at most this many pixels in one answer.
+    #[cfg(test)]
+    pub fn with_answer_budget(pixels: u64) -> Self {
+        Self {
+            answer_budget: pixels,
             ..Self::default()
         }
     }
@@ -366,6 +365,34 @@ impl Pictures {
         }
     }
 
+    /// The picture of a page at `density`, or at one close to it, each tried
+    /// within the pixel bounds and past the guard, always in the same order.
+    fn attempt(&mut self, page: &Page, density: f64) -> Attempt {
+        let size = page.frame.size();
+        let bound = drawn_density(f64::MAX, size.x.to_pt(), size.y.to_pt());
+        let mut failed = Vec::new();
+        for part in TRIES {
+            let Some(buffers) = inspect(page, (density * part).min(bound)) else {
+                continue;
+            };
+            #[cfg(test)]
+            self.tried.push(((density * part).min(bound), self.freed));
+            let drawn = picture(page, (density * part).min(bound));
+            #[cfg(test)]
+            let drawn = drawn.filter(|_| !(self.refused)((density * part).min(bound)));
+            match drawn {
+                Some((width, height, rgba)) => return Ok((width, height, rgba, buffers)),
+                None => failed.push(buffers),
+            }
+        }
+        let reason = if failed.is_empty() {
+            UndrawnReason::TooLarge
+        } else {
+            UndrawnReason::Renderer
+        };
+        Err((reason, failed))
+    }
+
     /// What brings the page's pictures of `pages` up to date: nothing for a
     /// page it already holds, the changed rectangle when it holds the picture
     /// kept here, and the whole page otherwise. A page that cannot be drawn is
@@ -397,10 +424,10 @@ impl Pictures {
                 out.undrawn.push(undrawn(index, UndrawnReason::TooLarge));
                 continue;
             };
-            if drawn + count > MAX_ANSWER_PIXELS {
+            if drawn + count > self.answer_budget {
                 break;
             }
-            let (width, height, rgba, buffers) = match attempt(page, used) {
+            let (width, height, rgba, buffers) = match self.attempt(page, used) {
                 Ok(picture) => picture,
                 Err((reason, failed)) => {
                     // A failed try has cached what it drew before it failed.

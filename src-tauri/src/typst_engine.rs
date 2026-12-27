@@ -2370,6 +2370,37 @@ entrypoint = \"lib.typ\"
         assert_eq!(pictures.freed(), 1);
     }
 
+    // covers: spec 0027 criterion 52, a failed try is counted before the next
+    #[test]
+    fn each_failed_try_is_counted_before_the_next_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "#rect(width: 100%, fill: gradient.linear(red, blue))";
+        typed(&engine, dir.path(), &request(source, 1, 1.0));
+        let document = engine.shown_document().expect("a shown document");
+        let mut pictures = Pictures::with_cache_budget(9_000);
+        pictures.refused = |_| true;
+        pictures.draw(&document, &[0], 1.0, &[]);
+        let freed: Vec<usize> = pictures.tried.iter().map(|tried| tried.1).collect();
+        assert_eq!(freed, [0, 1, 2, 3]);
+    }
+
+    // covers: spec 0027 criterion 52, what failed tries drew counts too
+    #[test]
+    fn the_pixels_of_failed_tries_count_against_the_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "a\n#pagebreak()\nb";
+        typed(&engine, dir.path(), &request(source, 1, 1.0));
+        let document = engine.shown_document().expect("a shown document");
+        // An A4 page is half a million pixels at 1 pixel per point.
+        let mut pictures = Pictures::with_answer_budget(1_500_000);
+        pictures.refused = |_| true;
+        let drawn = pictures.draw(&document, &[0, 1], 1.0, &[]);
+        assert_eq!(drawn.undrawn.len(), 1);
+        assert_eq!(pictures.tried.len(), 4);
+    }
+
     // covers: spec 0027 criterion 51
     #[test]
     fn a_figure_with_no_kind_is_numbered_by_what_its_body_holds() {
