@@ -959,12 +959,11 @@ impl Syntax {
         self.breaks.get(first).is_some_and(|&at| at < to)
     }
 
-    /// Where the last break called from `from` to before `to` starts.
-    fn last_break(&self, from: usize, to: usize) -> Option<usize> {
+    /// Where the breaks called from `from` to before `to` start.
+    fn breaks_between(&self, from: usize, to: usize) -> &[usize] {
+        let start = self.breaks.partition_point(|&at| at < from);
         let end = self.breaks.partition_point(|&at| at < to);
-        end.checked_sub(1)
-            .map(|last| self.breaks[last])
-            .filter(|&at| at >= from)
+        &self.breaks[start..end.max(start)]
     }
 
     fn node(&self, span: Span) -> Option<Node> {
@@ -1830,13 +1829,18 @@ impl Shown {
         // After a page or column break the text goes on elsewhere. A weak
         // one with nothing after it draws no page, and then does not count.
         let mut from = 0;
+        let breaks = self.syntax().breaks_between(reached, offset);
         if let Some(last) = prev
-            && let Some(at) = self.syntax().last_break(reached, offset)
+            && let Some(&at) = breaks.last()
         {
             if next.is_some() {
                 (prev, from) = (None, line_number(text, at) + 1);
-            } else if last.0 + 1 < self.document.pages().len() {
-                return Some((self.top_left(last.0 + 1, 0), None));
+            } else {
+                // Each break starts a page, as far as there are pages.
+                let page = (last.0 + breaks.len()).min(self.document.pages().len() - 1);
+                if page > last.0 {
+                    return Some((self.top_left(page, 0), None));
+                }
             }
         }
         let gap = prev.map_or("", |_| &text[reached..offset]);
