@@ -4177,7 +4177,8 @@ Tekst po łamaniu strony.
             .match_indices("#footnote[")
             .map(|(at, _)| at..at + source[at..].find(']').unwrap() + 1)
             .collect();
-        let in_footnote = |offset: usize| footnotes.iter().any(|f| f.start < offset && offset < f.end);
+        let in_footnote =
+            |offset: usize| footnotes.iter().any(|f| f.start < offset && offset < f.end);
         let excerpt = |offset: usize| {
             let rest: String = source[offset..].chars().take(12).collect();
             format!("{offset} `{}`", rest.replace('\n', "~"))
@@ -4190,7 +4191,8 @@ Tekst po łamaniu strony.
         };
         let row = |a: &CaretPlace, b: &CaretPlace| {
             a.page == b.page
-                && ((a.y + a.height * 0.5) - (b.y + b.height * 0.5)).abs() < 0.5 * a.height.max(b.height)
+                && ((a.y + a.height * 0.5) - (b.y + b.height * 0.5)).abs()
+                    < 0.5 * a.height.max(b.height)
         };
         let mut found = Vec::new();
 
@@ -4218,7 +4220,8 @@ Tekst po łamaniu strony.
             }
             if let Some(last) = last
                 && (place.page < last.page
-                    || (place.page == last.page && place.y < last.y - last.height.max(place.height)))
+                    || (place.page == last.page
+                        && place.y < last.y - last.height.max(place.height)))
             {
                 found.push(format!(
                     "2 back at {}: {} after {}",
@@ -4240,7 +4243,11 @@ Tekst po łamaniu strony.
             let hit = shown.hit(place.page, place.x, y);
             match hit.and_then(|hit| hit.offset) {
                 _ if blank => {}
-                None => found.push(format!("5 no answer at {}: {}", excerpt(offset), at(&place))),
+                None => found.push(format!(
+                    "5 no answer at {}: {}",
+                    excerpt(offset),
+                    at(&place)
+                )),
                 // A click on what a call draws answers in the call, whose
                 // caret is in the code editor and not on the page.
                 Some(answer) if code_at(parsed, answer as usize).is_some() => {}
@@ -4251,9 +4258,9 @@ Tekst po łamaniu strony.
                         y,
                     };
                     let again = shown.caret(answer, Some(&point)).place;
-                    if !again.is_some_and(|again| {
-                        row(&again, &place) && (again.x - place.x).abs() < 1.0
-                    }) {
+                    if !again
+                        .is_some_and(|again| row(&again, &place) && (again.x - place.x).abs() < 1.0)
+                    {
                         found.push(format!(
                             "5 click at {} {} answers {} at {}",
                             excerpt(offset),
@@ -4309,7 +4316,10 @@ Tekst po łamaniu strony.
             for _ in 0..200 {
                 let moved = shown.step(offset, step, x, Some(&near(&place)));
                 let Some(to) = moved.place else {
-                    found.push(format!("3 {step:?} no place from {}", excerpt(offset as usize)));
+                    found.push(format!(
+                        "3 {step:?} no place from {}",
+                        excerpt(offset as usize)
+                    ));
                     break;
                 };
                 if moved.offset == offset && to == place {
@@ -4362,5 +4372,52 @@ Tekst po łamaniu strony.
     fn a_whole_lecture_note_keeps_the_rules_of_places_and_moves() {
         let found = swept(LECTURE);
         assert!(found.is_empty(), "{}\n{}", found.len(), found.join("\n"));
+    }
+
+    /// A narrow page on which a compound word breaks after its hyphen.
+    const HYPHEN: &str =
+        "#set page(width: 100pt, height: 200pt, margin: 10pt)\nzz zz\\\naaaaaaaa biało-czerwony\n";
+
+    // covers: spec 0027 criterion 20, the hyphen Polish repeats
+    #[test]
+    fn a_hyphen_repeated_at_a_line_start_is_no_stop() {
+        let source = format!("#set text(lang: \"pl\")\n{HYPHEN}");
+        let seen = Seen::new(&source);
+        let c = find(&source, "czerwony");
+        let (b, first) = (
+            seen.glyph_at(find(&source, "biało") as usize),
+            seen.glyph_at(c as usize),
+        );
+        assert!(first.baseline > b.baseline, "the word does not break");
+        let home = step(&seen, c + 3, MoveStep::LineStart, None);
+        assert_eq!(home.offset, c);
+        near(home.x, first.x);
+        near(place(&seen, c).x, first.x);
+        // A click left of the line, and the line below the one above.
+        let beside = seen.click_at(0, 2.0, first.baseline - 3.0);
+        assert_eq!(offset_of(beside), Some(c));
+        let down = step(&seen, find(&source, "aaaa"), MoveStep::Down, None);
+        assert_eq!(down.offset, c);
+    }
+
+    // covers: spec 0027 criterion 22, a break with no space
+    #[test]
+    fn up_goes_on_through_a_break_with_no_space() {
+        let source = HYPHEN;
+        let seen = Seen::new(source);
+        let shown = seen.shown();
+        let c = find(source, "czerwony");
+        let near_to = |place: CaretPlace| PagePlace {
+            page: place.page,
+            x: place.x,
+            y: place.y,
+        };
+        let from = place(&seen, c + 8);
+        let one = shown.step(c + 8, MoveStep::Up, Some(95.0), Some(&near_to(from)));
+        assert_eq!(one.offset, c, "the end of the upper line");
+        let upper = one.place.unwrap();
+        assert!(upper.y < from.y && upper.x > from.x - 20.0, "{upper:?}");
+        let two = shown.step(c, MoveStep::Up, Some(one.x), Some(&near_to(upper)));
+        assert!(two.place.unwrap().y < upper.y, "{two:?}");
     }
 }
