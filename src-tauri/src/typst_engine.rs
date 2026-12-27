@@ -2676,6 +2676,25 @@ entrypoint = \"lib.typ\"
         assert_eq!((diagnostic.start, diagnostic.end), (15, 18));
     }
 
+    // covers: spec 0027, a bound on what one selection lookup asks for
+    #[test]
+    fn too_many_ranges_or_rectangles_are_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+        let source = "a \\\n".repeat(17);
+        typed(&engine, dir.path(), &request(&source, 1, 1.0));
+        let ask = |ranges: usize, end: u32| {
+            let ranges = vec![SourceRange { start: 0, end }; ranges];
+            engine.page_rects(1, &ranges, 0, 0)
+        };
+        assert_eq!(ask(4096, 1).map(|rects| rects.len()).ok(), Some(4096));
+        assert!(matches!(ask(4097, 1), Err(AppError::TooManyRects)));
+        // Seventeen lines for each of the ranges.
+        let all = source.len() as u32;
+        assert_eq!(ask(3_000, all).map(|rects| rects.len()).ok(), Some(3_000));
+        assert!(matches!(ask(4096, all), Err(AppError::TooManyRects)));
+    }
+
     fn stale<T: std::fmt::Debug>(answer: AppResult<T>) {
         match answer {
             Err(AppError::StaleRevision) => {}

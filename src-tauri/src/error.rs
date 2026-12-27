@@ -103,6 +103,8 @@ pub enum AppError {
     /// page matches the prefix.
     #[error("stale-revision: that page is no longer shown")]
     StaleRevision,
+    #[error("too-many-rectangles: a selection of that size is not drawn")]
+    TooManyRects,
     #[error("{0}")]
     Message(String),
 }
