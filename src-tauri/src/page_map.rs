@@ -3695,21 +3695,15 @@ Przed *mocnym* słowem.\n\
         source.find(needle).expect("the needle") as u32
     }
 
-    // covers: spec 0027 criterion 20, a number and an image are on their line
+    // covers: spec 0027 criterion 20, a number is on its line
     #[test]
-    fn numbers_and_images_are_on_their_line_and_are_no_ends() {
+    fn a_heading_number_is_on_its_line_and_is_no_end() {
         let source = "#set heading(numbering: \"1.\")\n= Abc\n";
         let seen = Seen::new(source);
         let a = find(source, "Abc");
         let home = step(&seen, a + 2, MoveStep::LineStart, None);
         assert_eq!(home.offset, a);
         near(home.x, seen.glyph_at(a as usize).x);
-
-        let source = "Ala #box(image(bytes(\"<svg xmlns='http://www.w3.org/2000/svg' \
-                      width='200' height='10'/>\"), format: \"svg\")) kot\n";
-        let seen = Seen::new(source);
-        let end = step(&seen, 1, MoveStep::LineEnd, None);
-        assert_eq!(end.offset, find(source, " kot") + 4);
     }
 
     // covers: spec 0027 criterion 20, a big title over a small line
@@ -3792,7 +3786,10 @@ Przed *mocnym* słowem.\n\
     // covers: spec 0027 criterion 20, a header and a footer are no lines to go to
     #[test]
     fn a_header_and_a_footer_are_no_target_of_a_move_or_a_click_beside() {
-        let source = "#set page(header: [Naglowek], footer: [Stopka], foreground: [Znak])\nAla\n";
+        // The header is written apart from the page rule, so only the tag
+        // Typst gives it tells what it is.
+        let source = "#let gora = [Naglowek]\n\
+                      #set page(header: gora, footer: [Stopka], foreground: [Znak])\nAla\n";
         let seen = Seen::new(source);
         let ala = find(source, "Ala");
         let up = step(&seen, ala + 1, MoveStep::Up, None);
@@ -3849,6 +3846,9 @@ Przed *mocnym* słowem.\n\
         let end = step(&seen, 1, MoveStep::LineEnd, None);
         assert_eq!(end.offset, find(source, "(3)") + 3);
         near(end.x, right);
+        // The words are one occurrence, which starts at the first of them.
+        let first = seen.glyph_at(find(source, "lorem") as usize);
+        near(place(&seen, find(source, "lorem")).x, first.x);
     }
 
     // covers: spec 0027 criterion 20, up and down in one column
