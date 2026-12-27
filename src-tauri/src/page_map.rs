@@ -5052,9 +5052,13 @@ Last words.
 
     /// The rules of a whole note, each break of one in words.
     fn swept(source: &str) -> Vec<String> {
+        swept_with(source, &[])
+    }
+
+    fn swept_with(source: &str, files: &[(&str, &str)]) -> Vec<String> {
         // In columns the text goes on up and to the right.
         let columns = source.contains("columns: 2)\n");
-        let seen = Seen::new(source);
+        let seen = Seen::with_files(source, files);
         let shown = seen.shown();
         let pages = shown.document.pages();
         let parsed = shown.note_source().unwrap();
@@ -5293,7 +5297,33 @@ Last words.
             }
         }
 
-        // 3: down to the end, and up again.
+        // 9: two blank lines that follow each other are two places, as long
+        // as the page has room.
+        let mut start = 0;
+        let mut above: Option<CaretPlace> = None;
+        for line in source.split('\n') {
+            let blank = line.trim().is_empty() && code_at(parsed, start).is_none();
+            let place = blank
+                .then(|| shown.caret(start as u32, None).place)
+                .flatten();
+            if let (Some(a), Some(b)) = (above, place)
+                && a.page == b.page
+                && (a.x - b.x).abs() < 0.1
+                && (a.y - b.y).abs() < 0.1
+                && b.y + b.height < pages[b.page as usize].frame.height().to_pt() - 1.0
+            {
+                found.push(format!(
+                    "9 one place for two blank lines at {}: {}",
+                    excerpt(start),
+                    at(&b)
+                ));
+            }
+            above = place;
+            start += line.len() + 1;
+        }
+
+        // 3: down to the end, and up again. 8: a move that stays in its
+        // column keeps the x it was given.
         let mut lines: Vec<(usize, f64, f64)> = (0..pages.len())
             .flat_map(|page| {
                 shown
@@ -5358,6 +5388,18 @@ Last words.
                         at(&to)
                     ));
                 }
+                let middle = pages[0].frame.width().to_pt() / 2.0;
+                let same_column =
+                    !columns || (to.page == place.page && (to.x < middle) == (place.x < middle));
+                let given = x.unwrap_or(place.x);
+                if same_column && (moved.x - given).abs() > 0.01 {
+                    found.push(format!(
+                        "8 {step:?} from {} {} turns x {given:.0} into {:.0}",
+                        excerpt(offset as usize),
+                        at(&place),
+                        moved.x
+                    ));
+                }
                 visited.push(to);
                 (offset, place, x) = (moved.offset, to, Some(moved.x));
             }
@@ -5402,6 +5444,134 @@ Last words.
                 .into_iter()
                 .map(move |broken| format!("{name}: {broken}"))
         })
+        .collect();
+        assert!(found.is_empty(), "{}\n{}", found.len(), found.join("\n"));
+    }
+
+    /// The pieces of the matrix of notes.
+    const FRAGMENTS: [(&str, &str); 23] = [
+        (
+            "paragraph",
+            "Ten akapit jest na tyle długi, że wypełnia kilka wierszy strony, a potem pisze się go \
+             jeszcze trochę dalej, aby ostatni wiersz był krótszy.",
+        ),
+        ("short", "Krótko"),
+        ("heading", "== Nagłówek"),
+        ("list", "- raz\n  - w środku\n- dwa"),
+        ("enum", "+ krok\n+ drugi krok"),
+        ("equation", "$ E = m c^2 $"),
+        ("fraction", "$ a/b = c $"),
+        ("cases", "$ f = cases(1 \"dla\" x, 0 \"inaczej\") $"),
+        ("image", "#image(\"a.svg\", width: 2cm)"),
+        (
+            "figure",
+            "#figure(rect(width: 2cm, height: 1cm), caption: [Podpis])",
+        ),
+        ("table", "#table(columns: 2, [a], [dwa \\ wiersze])"),
+        ("footnote", "Zdanie z przypisem.#footnote[Przypis.]"),
+        ("centred", "#align(center)[na środku]"),
+        (
+            "block",
+            "#block(inset: (left: 2em))[\n  wcięty\n\n  dalej\n]",
+        ),
+        ("line", "#line(length: 100%)"),
+        ("include", "#include \"part.typ\""),
+        ("url", "Zobacz https://typst.app teraz."),
+        (
+            "compound",
+            "Nad miastem powiewa flaga biało-czerwono-biało-czerwona.",
+        ),
+        ("backslash", "Wiersz złamany \\"),
+        ("blanks", "\n"),
+        ("pagebreak", "#pagebreak()"),
+        ("colbreak", "#colbreak()"),
+        ("math", "Wzór $a^2 + b^2$ w tekście."),
+    ];
+
+    /// A note of the matrix: two fragments, with a short line before,
+    /// between and after them, or with nothing before and after.
+    fn matrix_note(first: &str, then: &str, columns: bool, bare: bool) -> String {
+        let fragment = |name: &str| {
+            let found = FRAGMENTS.iter().find(|(own, _)| *own == name);
+            found.unwrap_or_else(|| panic!("no fragment {name}")).1
+        };
+        let columns = if columns { ", columns: 2" } else { "" };
+        let mut parts = vec![fragment(first), "Środek", fragment(then)];
+        if !bare {
+            parts.insert(0, "Początek");
+            parts.push("Koniec");
+        }
+        format!(
+            "#set page(width: 300pt, height: 500pt, margin: 30pt{columns})\n\n{}\n",
+            parts.join("\n\n")
+        )
+    }
+
+    fn matrix_swept((first, then, columns, bare): (&str, &str, bool, bool)) -> Vec<String> {
+        let files = [("a.svg", PICTURE), ("part.typ", "Z innego pliku.")];
+        let source = matrix_note(first, then, columns, bare);
+        let found = std::panic::catch_unwind(|| swept_with(&source, &files))
+            .unwrap_or_else(|_| vec!["0 panic".into()]);
+        let columns = if columns { 2 } else { 1 };
+        let bare = if bare { " bare" } else { "" };
+        found
+            .into_iter()
+            .map(|broken| format!("{first}+{then} {columns}{bare}: {broken}"))
+            .collect()
+    }
+
+    // covers: spec 0027 criteria 17 to 22, over notes built from fragments
+    #[test]
+    #[ignore = "more than a thousand notes, run by hand"]
+    fn every_pair_of_fragments_keeps_the_rules_of_places_and_moves() {
+        let mut notes = Vec::new();
+        for columns in [false, true] {
+            let names = FRAGMENTS
+                .iter()
+                .map(|(name, _)| *name)
+                .filter(|&name| columns || name != "colbreak");
+            for first in names.clone() {
+                for then in names.clone() {
+                    notes.push((first, then, columns, false));
+                    if [first, then].iter().any(|name| name.ends_with("break")) {
+                        notes.push((first, then, columns, true));
+                    }
+                }
+            }
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let found = std::sync::Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while let Some(&note) =
+                        notes.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                    {
+                        let broken = matrix_swept(note);
+                        found.lock().unwrap().extend(broken);
+                    }
+                });
+            }
+        });
+        let mut found = found.into_inner().unwrap();
+        found.sort();
+        println!("{} notes, {} broken rules", notes.len(), found.len());
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
+
+    // covers: spec 0027 criteria 17 to 22, over a few notes of the matrix
+    #[test]
+    fn some_pairs_of_fragments_keep_the_rules_of_places_and_moves() {
+        let found: Vec<String> = [
+            ("footnote", "short", false, false),
+            ("pagebreak", "fraction", false, true),
+            ("fraction", "equation", true, false),
+            ("centred", "backslash", true, false),
+            ("list", "heading", false, false),
+            ("include", "table", true, false),
+        ]
+        .into_iter()
+        .flat_map(matrix_swept)
         .collect();
         assert!(found.is_empty(), "{}\n{}", found.len(), found.join("\n"));
     }
