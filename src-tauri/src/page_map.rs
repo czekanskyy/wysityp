@@ -772,20 +772,26 @@ impl Sheet {
         self.runs.push(run);
     }
 
+    /// Whether a letter is white space: a node of its own, looked up once,
+    /// or a space between words inside a node of text.
+    fn blank(&self, letter: &Letter, text: &str) -> bool {
+        let run = self.run(letter);
+        if run.gap || !run.text {
+            return run.gap;
+        }
+        let range = letter.range();
+        #[cfg(test)]
+        TRIMMED.set(TRIMMED.get() + range.len());
+        text.get(range)
+            .is_some_and(|part| !part.is_empty() && part.trim().is_empty())
+    }
+
     /// Group what is drawn into page lines, in drawing order. Lines with no
     /// letter of the note are dropped.
     fn make_lines(&self, text: &str, syntax: &Syntax) -> Vec<Line> {
-        // White space is a node of its own, looked up once, or a space
-        // between words inside a node of text.
         let space = |at: usize| {
             let letter = &self.letters[at];
-            let run = self.run(letter);
-            run.origin == Origin::Note
-                && (run.gap
-                    || run.text
-                        && text
-                            .get(letter.range())
-                            .is_some_and(|part| !part.is_empty() && part.trim().is_empty()))
+            self.run(letter).origin == Origin::Note && self.blank(letter, text)
         };
         let mut lines = Lines::default();
         let mut pictures = self.pictures.iter().peekable();
@@ -2040,11 +2046,9 @@ impl Shown {
         // The space swallowed where a line wraps is no second place either.
         if !starting.is_empty() {
             let text = self.text();
-            ending.retain(|&spot| {
-                let range = self.item(spot).1.range();
-                #[cfg(test)]
-                TRIMMED.set(TRIMMED.get() + range.len());
-                !text.get(range).is_some_and(|part| part.trim().is_empty())
+            ending.retain(|&(page, index)| {
+                let sheet = &self.sheets()[page];
+                !sheet.blank(&sheet.letters[index], text)
             });
         }
         starting
