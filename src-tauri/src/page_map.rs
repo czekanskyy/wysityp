@@ -4126,4 +4126,241 @@ Przed *mocnym* słowem.\n\
             }
         }
     }
+
+    /// A lecture note with what a real one has.
+    const LECTURE: &str = r#"#set text(lang: "pl")
+#set page(width: 260pt, height: 400pt, margin: 30pt)
+#set heading(numbering: "1.")
+#set par(justify: true)
+
+#align(center)[Notatki z wykładu]
+
+= Wstęp
+
+Pierwszy akapit z dłuższym zdaniem, które na pewno złamie się na kilka wierszy wąskiej strony, bo jest długie. Zobacz https://typst.app teraz, a nad miastem powiewa duża flaga biało-czerwona i jeszcze jedna czerwono-biało-czerwona.
+
+- punkt pierwszy
+  - punkt zagnieżdżony
+- punkt drugi
+
++ krok pierwszy
++ krok drugi
+
+Wzór w tekście $a^2 + b^2$ oraz osobno:
+
+$ E = m c^2 $
+
+#image(bytes("<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='40' height='20'/></svg>"), format: "svg", width: 3cm)
+
+#figure(rect(width: 2cm, height: 1cm), caption: [Podpis rysunku])
+
+Zdanie z przypisem.#footnote[Treść przypisu.]
+
+Wymuszone \
+złamanie wiersza.
+
+#pagebreak()
+
+== Druga część
+
+Tekst po łamaniu strony.
+
+"#;
+
+    /// The rules of a whole note, each break of one in words.
+    fn swept(source: &str) -> Vec<String> {
+        let seen = Seen::new(source);
+        let shown = seen.shown();
+        let pages = shown.document.pages();
+        let parsed = shown.note_source().unwrap();
+        let footnotes: Vec<Range<usize>> = source
+            .match_indices("#footnote[")
+            .map(|(at, _)| at..at + source[at..].find(']').unwrap() + 1)
+            .collect();
+        let in_footnote = |offset: usize| footnotes.iter().any(|f| f.start < offset && offset < f.end);
+        let excerpt = |offset: usize| {
+            let rest: String = source[offset..].chars().take(12).collect();
+            format!("{offset} `{}`", rest.replace('\n', "~"))
+        };
+        let at = |caret: &CaretPlace| format!("p{} {:.0},{:.0}", caret.page, caret.x, caret.y);
+        let near = |caret: &CaretPlace| PagePlace {
+            page: caret.page,
+            x: caret.x,
+            y: caret.y,
+        };
+        let row = |a: &CaretPlace, b: &CaretPlace| {
+            a.page == b.page
+                && ((a.y + a.height * 0.5) - (b.y + b.height * 0.5)).abs() < 0.5 * a.height.max(b.height)
+        };
+        let mut found = Vec::new();
+
+        // 1 and 2: every offset of direct text, in order.
+        let direct: Vec<usize> = (0..=source.len())
+            .filter(|&at| source.is_char_boundary(at) && code_at(parsed, at).is_none())
+            .collect();
+        let mut last: Option<CaretPlace> = None;
+        for &offset in &direct {
+            let Some(place) = shown.caret(offset as u32, None).place else {
+                found.push(format!("1 no place at {}", excerpt(offset)));
+                continue;
+            };
+            let size = pages[place.page as usize].frame.size();
+            let (width, height) = (size.x.to_pt(), size.y.to_pt());
+            if place.x < -0.5
+                || place.x > width + 0.5
+                || place.y < -0.5
+                || place.y + place.height > height + 0.5
+            {
+                found.push(format!("1 outside at {}: {}", excerpt(offset), at(&place)));
+            }
+            if in_footnote(offset) {
+                continue;
+            }
+            if let Some(last) = last
+                && (place.page < last.page
+                    || (place.page == last.page && place.y < last.y - last.height.max(place.height)))
+            {
+                found.push(format!(
+                    "2 back at {}: {} after {}",
+                    excerpt(offset),
+                    at(&place),
+                    at(&last)
+                ));
+            }
+            last = Some(place);
+
+            // 5: a click there. A blank line draws nothing to click: there
+            // a click answers with an end of the nearest line (criterion 19).
+            let start = source[..offset].rfind('\n').map_or(0, |at| at + 1);
+            let blank = source[start..]
+                .split('\n')
+                .next()
+                .is_some_and(|line| line.trim().is_empty());
+            let y = place.y + place.height * 0.5;
+            let hit = shown.hit(place.page, place.x, y);
+            match hit.and_then(|hit| hit.offset) {
+                _ if blank => {}
+                None => found.push(format!("5 no answer at {}: {}", excerpt(offset), at(&place))),
+                // A click on what a call draws answers in the call, whose
+                // caret is in the code editor and not on the page.
+                Some(answer) if code_at(parsed, answer as usize).is_some() => {}
+                Some(answer) => {
+                    let point = PagePlace {
+                        page: place.page,
+                        x: place.x,
+                        y,
+                    };
+                    let again = shown.caret(answer, Some(&point)).place;
+                    if !again.is_some_and(|again| {
+                        row(&again, &place) && (again.x - place.x).abs() < 1.0
+                    }) {
+                        found.push(format!(
+                            "5 click at {} {} answers {} at {}",
+                            excerpt(offset),
+                            at(&place),
+                            excerpt(answer as usize),
+                            again.map_or("none".into(), |again| at(&again))
+                        ));
+                    }
+                }
+            }
+
+            // 4: Home and End stay on their line.
+            let go = |offset: u32, step: MoveStep, from: &CaretPlace| {
+                shown.step(offset, step, None, Some(&near(from)))
+            };
+            for (first, then) in [
+                (MoveStep::LineStart, MoveStep::LineEnd),
+                (MoveStep::LineEnd, MoveStep::LineStart),
+            ] {
+                let one = go(offset as u32, first, &place);
+                let two = one.place.map(|p| (p, go(one.offset, then, &p)));
+                let ok = two.and_then(|(p, two)| two.place.map(|q| (p, q)));
+                if !ok.is_some_and(|(p, q)| row(&place, &p) && row(&p, &q)) {
+                    found.push(format!(
+                        "4 {first:?} from {} {}: {:?}",
+                        excerpt(offset),
+                        at(&place),
+                        ok.map(|(p, q)| (at(&p), at(&q)))
+                    ));
+                }
+            }
+        }
+
+        // 3: down to the end, and up again.
+        let mut lines: Vec<(usize, f64, f64)> = (0..pages.len())
+            .flat_map(|page| {
+                shown
+                    .lines(page)
+                    .iter()
+                    .filter(|line| !line.furniture)
+                    .map(move |line| (page, line.baseline, line.size))
+            })
+            .collect();
+        lines.sort_by(|a, b| (a.0, a.1).partial_cmp(&(b.0, b.1)).unwrap());
+        for (step, start) in [(MoveStep::Down, 0), (MoveStep::Up, source.len())] {
+            let up = step == MoveStep::Up;
+            let first = direct.iter().copied().find(|&a| a >= start).unwrap() as u32;
+            let mut offset = first;
+            let mut place = shown.caret(offset, None).place.unwrap();
+            let mut x = None;
+            let mut visited = vec![place];
+            let mut ended = false;
+            for _ in 0..200 {
+                let moved = shown.step(offset, step, x, Some(&near(&place)));
+                let Some(to) = moved.place else {
+                    found.push(format!("3 {step:?} no place from {}", excerpt(offset as usize)));
+                    break;
+                };
+                if moved.offset == offset && to == place {
+                    ended = true;
+                    break;
+                }
+                if visited.contains(&to) {
+                    found.push(format!(
+                        "3 {step:?} repeats {} from {}",
+                        at(&to),
+                        excerpt(offset as usize)
+                    ));
+                    break;
+                }
+                let back = if up {
+                    to.page > place.page || (to.page == place.page && to.y > place.y + 2.0)
+                } else {
+                    to.page < place.page || (to.page == place.page && to.y < place.y - 2.0)
+                };
+                if back {
+                    found.push(format!(
+                        "3 {step:?} turns from {} {} to {}",
+                        excerpt(offset as usize),
+                        at(&place),
+                        at(&to)
+                    ));
+                }
+                visited.push(to);
+                (offset, place, x) = (moved.offset, to, Some(moved.x));
+            }
+            let goal = if up { 0 } else { source.len() };
+            if !up && (!ended || offset as usize != goal) {
+                found.push(format!("3 {step:?} ends at {}", excerpt(offset as usize)));
+            }
+            for &(page, baseline, size) in &lines {
+                let met = visited.iter().any(|caret| {
+                    let line = caret.y + caret.height * ASCENDER / (ASCENDER + DESCENDER);
+                    caret.page as usize == page && (line - baseline).abs() < 0.6 * size
+                });
+                if !met {
+                    found.push(format!("3 {step:?} misses p{page} line at {baseline:.0}"));
+                }
+            }
+        }
+        found
+    }
+
+    // covers: spec 0027 criteria 16 to 22, over one whole note
+    #[test]
+    fn a_whole_lecture_note_keeps_the_rules_of_places_and_moves() {
+        let found = swept(LECTURE);
+        assert!(found.is_empty(), "{}\n{}", found.len(), found.join("\n"));
+    }
 }
