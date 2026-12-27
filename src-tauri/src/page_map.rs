@@ -276,6 +276,11 @@ impl Letter {
     fn range(&self) -> Range<usize> {
         self.start as usize..self.end as usize
     }
+
+    /// Whether this is the hyphen of a break, drawn and yet of no bytes.
+    fn added(&self) -> bool {
+        self.start == self.end && self.width > 0.0
+    }
 }
 
 /// A drawn image.
@@ -925,8 +930,11 @@ impl Collector<'_> {
 
     /// The bytes a glyph of a text node stands for. Text that was recased or
     /// replaced can count past its node or into a character, so both ends are
-    /// held inside the node and moved to character boundaries.
-    fn part(&self, node: Node, within: usize, length: usize) -> (u32, u32) {
+    /// held inside the node and moved to character boundaries. The hyphen
+    /// Typst adds at a line break is not in the source: it stands for the
+    /// place of the break.
+    fn part(&self, node: Node, within: usize, glyph: &str) -> (u32, u32) {
+        let length = glyph.len();
         let mut start = (node.start as usize + within).min(node.end as usize);
         while !self.text.is_char_boundary(start) {
             start -= 1;
@@ -934,6 +942,9 @@ impl Collector<'_> {
         let mut end = (start + length).min(node.end as usize);
         while !self.text.is_char_boundary(end) {
             end += 1;
+        }
+        if matches!(glyph, "-" | "\u{ad}") && !self.text[start..].starts_with(glyph) {
+            end = start;
         }
         (start as u32, end as u32)
     }
@@ -986,7 +997,7 @@ impl Collector<'_> {
             };
             let (start, end) = match node {
                 Some(node) if node.text => {
-                    self.part(node, usize::from(within), glyph.range().len())
+                    self.part(node, usize::from(within), &text.text[glyph.range()])
                 }
                 Some(node) => (node.start, node.end),
                 None => (0, 0),
@@ -1120,7 +1131,7 @@ struct Met {
 }
 
 impl<'a> Probe<'a> {
-    fn met(&self, span: Span, within: usize, length: usize, right: bool) -> Option<Met> {
+    fn met(&self, span: Span, within: usize, glyph: &str, right: bool) -> Option<Met> {
         let file = span.id()?;
         let range = if file == self.note {
             let node = self.syntax.node(span)?;
@@ -1137,7 +1148,7 @@ impl<'a> Probe<'a> {
                     headings: Vec::new(),
                     left: 0,
                 };
-                let (start, end) = collector.part(node, within, length);
+                let (start, end) = collector.part(node, within, glyph);
                 start as usize..end as usize
             } else {
                 node.start as usize..node.end as usize
@@ -1179,12 +1190,12 @@ impl<'a> Probe<'a> {
                 FrameItem::Text(text) => self.text_item(local - *at, text),
                 FrameItem::Shape(shape, span) => {
                     if !span.is_detached() && under_shape(shape, local - *at) {
-                        self.other = self.met(*span, 0, 0, false).or(self.other.take());
+                        self.other = self.met(*span, 0, "", false).or(self.other.take());
                     }
                 }
                 FrameItem::Image(_, size, span) => {
                     if !span.is_detached() && inside(local, *at, *size) {
-                        self.other = self.met(*span, 0, 0, false).or(self.other.take());
+                        self.other = self.met(*span, 0, "", false).or(self.other.take());
                     }
                 }
                 FrameItem::Link(destination, size) => {
@@ -1212,7 +1223,8 @@ impl<'a> Probe<'a> {
             if x >= left && x <= left + width {
                 let (span, within) = glyph.span;
                 let right = x > left + width / 2.0;
-                let met = self.met(span, usize::from(within), glyph.range().len(), right);
+                let drawn = &text.text[glyph.range()];
+                let met = self.met(span, usize::from(within), drawn, right);
                 self.letter = met.or(self.letter.take());
             }
             left += width;
@@ -1460,7 +1472,10 @@ impl Shown {
             }
         }
         if let Some(spot) = self.choose(&starting, near) {
-            return Some(self.caret_on(spot, 0.0));
+            // The place of a break is before the next line's first letter
+            // and after the hyphen.
+            let part = if self.item(spot).1.added() { 1.0 } else { 0.0 };
+            return Some(self.caret_on(spot, part));
         }
         if let Some(spot) = self.choose(&inside, near) {
             let range = self.item(spot).1.range();
@@ -1835,6 +1850,10 @@ impl Shown {
             };
             if run.empty {
                 stop(range.end, 0.0);
+                continue;
+            }
+            if letter.added() {
+                stop(range.end, 1.0);
                 continue;
             }
             // A ligature has a stop before each of its characters.
