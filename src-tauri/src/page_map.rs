@@ -3301,6 +3301,21 @@ Przed *mocnym* słowem.\n\
         assert_eq!(offset_of(beside), Some(call + 5));
     }
 
+    // covers: spec 0027 criterion 20, one piece of one expression
+    #[test]
+    fn a_line_end_after_generated_words_is_at_their_right_edge() {
+        let source = "Ala #lorem(3)\n";
+        let seen = Seen::new(source);
+        let last = seen.glyphs().into_iter().filter(|glyph| glyph.page == 0);
+        let right = last
+            .filter(|glyph| glyph.baseline < 100.0)
+            .map(|glyph| glyph.x + glyph.width)
+            .fold(0.0, f64::max);
+        let end = step(&seen, 1, MoveStep::LineEnd, None);
+        assert_eq!(end.offset, find(source, "(3)") + 3);
+        near(end.x, right);
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
