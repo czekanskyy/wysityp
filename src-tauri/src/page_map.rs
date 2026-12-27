@@ -4420,4 +4420,21 @@ Tekst po łamaniu strony.
         let two = shown.step(c, MoveStep::Up, Some(one.x), Some(&near_to(upper)));
         assert!(two.place.unwrap().y < upper.y, "{two:?}");
     }
+
+    // covers: spec 0027 criterion 18, a footnote ends a paragraph
+    #[test]
+    fn a_caret_beside_a_footnote_call_stays_in_the_body() {
+        let source = "Zdanie.#footnote[Zrodlo.]\n\nDalej\n";
+        let seen = Seen::new(source);
+        let z = seen.glyph_at(0);
+        let d = seen.glyph_at(find(source, "Dalej") as usize);
+        let after = place(&seen, 25);
+        assert!((baseline(after) - z.baseline).abs() < 5.0, "{after:?}");
+        assert!(after.x > seen.glyph_at(6).x + 3.0, "{after:?}");
+        let blank = place(&seen, 26);
+        assert!(
+            baseline(blank) > z.baseline && baseline(blank) < d.baseline,
+            "{blank:?}"
+        );
+    }
 }
