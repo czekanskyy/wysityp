@@ -3395,6 +3395,28 @@ Przed *mocnym* słowem.\n\
         near(caret.x, a.x + a.width + 2.75 + 150.0);
     }
 
+    // covers: spec 0027 criterion 18, after a break the text goes on there
+    #[test]
+    fn a_caret_after_a_page_break_is_where_the_text_will_go_on() {
+        let source = "aaa\n#pagebreak()\n";
+        let seen = Seen::new(source);
+        let caret = place(&seen, 17);
+        assert_eq!(caret.page, 1);
+        near(caret.x, LEFT);
+        assert!(caret.y < 90.0, "{caret:?}");
+
+        let source = "aaa\n#pagebreak()\n\n\nbbb\n";
+        let seen = Seen::new(source);
+        let b = seen.glyph_at(find(source, "bbb") as usize);
+        let caret = place(&seen, find(source, "\n\nbbb") + 1);
+        assert_eq!(caret.page, b.page);
+        assert!(baseline(caret) < b.baseline, "{caret:?}");
+
+        let source = "aaa\n#pagebreak(weak: true)\n";
+        let seen = Seen::new(source);
+        assert_eq!(place(&seen, source.len() as u32).page, 0);
+    }
+
     fn rects(seen: &Seen, ranges: &[(u32, u32)], first: u32, last: u32) -> Vec<Vec<PageRect>> {
         let ranges: Vec<SourceRange> = ranges
             .iter()
