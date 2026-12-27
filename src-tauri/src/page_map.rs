@@ -5706,4 +5706,15 @@ Last words.
         let glyph = seen.glyph_at(hyphen as usize);
         assert_eq!(offset_of(seen.click(&glyph)), Some(hyphen));
     }
+
+    // covers: spec 0027 criterion 18, a blank line of an indented block
+    #[test]
+    fn a_blank_line_in_an_indented_block_starts_with_its_lines() {
+        let source = "#block(inset: 1cm)[Tekst\n\nDalej]\n";
+        let seen = Seen::new(source);
+        near(
+            place(&seen, find(source, "\nDalej")).x,
+            seen.glyph_at(find(source, "Tekst") as usize).x,
+        );
+    }
 }
