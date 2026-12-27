@@ -1014,14 +1014,24 @@ impl Syntax {
             }
             SyntaxKind::Named => {
                 let name = node.children().next();
-                // `columns:` of the page rule; a table's is no column of text.
-                let page = node.parent().and_then(|args| args.parent());
-                self.columned |= name
-                    .as_ref()
-                    .is_some_and(|name| name.leaf_text() == "columns")
-                    && page.is_some_and(|rule| {
-                        rule.children().any(|child| child.leaf_text() == "page")
+                // `columns:` of the page; a table's is no column of text.
+                if !self.columned
+                    && name
+                        .as_ref()
+                        .is_some_and(|name| name.leaf_text() == "columns")
+                {
+                    let rule = node.parent().and_then(|args| args.parent());
+                    self.columned = rule.is_some_and(|rule| {
+                        let target = match rule.kind() {
+                            SyntaxKind::SetRule => rule
+                                .children()
+                                .find(|child| child.kind() == SyntaxKind::Ident),
+                            SyntaxKind::FuncCall => rule.children().next(),
+                            _ => None,
+                        };
+                        target.is_some_and(|target| target.leaf_text() == "page")
                     });
+                }
                 if name.is_some_and(|name| {
                     matches!(
                         name.leaf_text().as_str(),
