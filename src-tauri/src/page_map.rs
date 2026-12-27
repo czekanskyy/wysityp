@@ -6476,4 +6476,119 @@ Last words.
         let end = source.len() as u32;
         assert_eq!(step(&seen, end, MoveStep::Down, None).offset, end);
     }
+
+    /// The offset a click on the left of the first letter of `drawn`
+    /// answers, where the pages draw it for the `nth` time.
+    #[track_caller]
+    fn click_on(seen: &Seen, drawn: &str, nth: usize) -> u32 {
+        let glyphs = seen.glyphs();
+        let mut text = String::new();
+        let starts: Vec<usize> = glyphs
+            .iter()
+            .map(|glyph| {
+                let at = text.len();
+                text.push_str(&glyph.text);
+                at
+            })
+            .collect();
+        let (at, _) = text.match_indices(drawn).nth(nth).expect("drawn text");
+        let glyph = &glyphs[starts.binary_search(&at).expect("a glyph")];
+        offset_of(seen.click(glyph)).expect("an offset")
+    }
+
+    // covers: spec 0027 criterion 17, text that a show rule cuts into pieces
+    #[test]
+    fn a_click_after_a_show_rule_match_answers_the_letter_under_it() {
+        for (source, words) in [
+            (
+                "#show \"Typst\": strong\nKurs Typst na wydziale\n",
+                &["Kurs", "Typst", "na", "wydziale"][..],
+            ),
+            (
+                "#show regex(\" [aiouwz] \"): it => it\nJan i Ola w domu o zmroku\n",
+                &["Jan", "Ola", "domu", "zmroku"][..],
+            ),
+            (
+                "#show \"kot\": strong\nkot ma psa i kota\n",
+                &["ma", "psa", "kota"][..],
+            ),
+        ] {
+            let seen = Seen::new(source);
+            for word in words {
+                let at = source.rfind(word).unwrap() as u32;
+                assert_eq!(click_on(&seen, word, 0), at, "{word} in {source:?}");
+            }
+        }
+    }
+
+    // covers: spec 0027 criterion 17, a caret after a show rule match
+    #[test]
+    fn a_caret_after_a_show_rule_match_is_at_its_letter() {
+        let source = "#show \"Typst\": strong\nKurs Typst na wydziale\n";
+        let seen = Seen::new(source);
+        let w = seen.glyphs().into_iter().find(|g| g.text == "w").unwrap();
+        near(place(&seen, find(source, "wydziale")).x, w.x);
+    }
+
+    // covers: spec 0027 criterion 17, a heading drawn twice and cut by a rule
+    #[test]
+    fn a_heading_with_a_match_answers_both_in_the_outline_and_in_place() {
+        let source = "#show \"ala\": emph\n#outline()\n\n= Tu ala dom\n";
+        let seen = Seen::new(source);
+        for nth in [0, 1] {
+            for word in ["Tu", "ala", "dom"] {
+                assert_eq!(
+                    click_on(&seen, word, nth),
+                    find(source, word),
+                    "{word} {nth}"
+                );
+            }
+        }
+    }
+
+    // covers: spec 0027 criterion 17, a paragraph longer than a span counts
+    #[test]
+    fn a_click_far_into_a_very_long_paragraph_answers_the_letter() {
+        let filler = "ab ".repeat(11_400);
+        let source = format!("Start {filler}Middle {filler}Koniec\n");
+        assert!(source.len() > 68_000);
+        let seen = Seen::new(&source);
+        for word in ["Start", "Middle", "Koniec"] {
+            assert_eq!(click_on(&seen, word, 0), find(&source, word), "{word}");
+        }
+    }
+
+    // covers: spec 0027 criterion 17, recased text
+    #[test]
+    fn a_click_on_recased_text_answers_the_letter_it_came_from() {
+        for (source, drawn, from) in [
+            (
+                "#upper[za\u{17c}\u{f3}\u{142}\u{107} g\u{119}\u{15b}l\u{105}]\n",
+                "G\u{118}\u{15a}",
+                "g\u{119}\u{15b}",
+            ),
+            (
+                "#upper[za\u{17c}\u{f3}\u{142}\u{107} g\u{119}\u{15b}l\u{105}]\n",
+                "\u{118}\u{15a}",
+                "\u{119}\u{15b}",
+            ),
+            ("#upper[stra\u{df}e \u{fb01}] ab\n", "E", "e "),
+            ("#upper[stra\u{df}e \u{fb01}] ab\n", "ab", "ab"),
+            ("#lower[\u{130}AB] c\n", "b", "B"),
+            ("#lower[\u{130}AB] c\n", "c", "c\n"),
+            ("#show \"a\": [\u{17c}\u{f3}\u{142}w]\nxa ya a\n", "y", "ya"),
+            (
+                "#show \"abc\": \"z\"\nabc \u{17c} abc\n",
+                "\u{17c}",
+                "\u{17c}",
+            ),
+        ] {
+            let seen = Seen::new(source);
+            assert_eq!(
+                click_on(&seen, drawn, 0),
+                find(source, from),
+                "{drawn} of {source:?}"
+            );
+        }
+    }
 }
